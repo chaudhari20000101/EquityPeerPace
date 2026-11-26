@@ -1,11 +1,84 @@
-<div align="center">
+# EquityPeerPace — Indian Equity Peer Comparison & Management Guidance Workbench
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+**EquityPeerPace** is an institutional-grade equity peer-comparison and management guidance analysis terminal for Indian listed stocks (NSE/BSE). Compare **1 to 15 peers** side-by-side across synchronized multi-pane charts, Screener.in 1st-level financial statements, 4-quarter management guidance reliability & drift tracking, and a normalized peer strength radar—with **zero-database local persistence** built in.
 
-  <h1>Built with AI Studio</h2>
+---
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## Key Capabilities
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+- **Zero-Database Local Persistence (IndexedDB + Portable JSON):**
+  - Automatically stores fetched stock payloads (5Y weekly prices + 6 Screener financial tables) and your active peer basket in **Browser IndexedDB** (`equitypeerpace-local-db`, with automatic one-time migration from legacy `peerpace-local-db`).
+  - Reopening EquityPeerPace hydrates instantly from local browser storage without re-fetching upstream feeds.
+  - Explicit **Refresh** pulls fresh market prices/financials and overwrites local cache on demand.
+  - 1-click **Save JSON** / **Load JSON** exports and restores your complete workspace (stocks + active basket + guidance history) as a portable `.json` file—ideal for low-cost web hosting with $0 database fees.
+- **Self-Contained Read-Only Interactive HTML Snapshot (`Share HTML`):**
+  - Export your exact active workspace into a single offline-ready `.html` report (`equitypeerpace-snapshot-<TICKERS>-<YYYY-MM-DD>.html`) with zero external CDNs, zero API calls, and zero edit/fetch/export controls.
+  - Recipients retain display-only interactivity offline: synchronized hover crosshairs & tooltips, `1Y`/`3Y`/`5Y`/`Max` + zoom sliders, **Fair Comparison (0% Indexed)**, **Multi Y-Axis (Fit Peers)**, peer show/hide/solo, Peer Matrix & SVG Radar, Guidance Heatmap/Drift toggles, read-only Trail drawer, and Financial Statement tabs.
+- **Resilient Market & Fundamental Data Pipeline:**
+  - 5-year weekly price waterfall (**Yahoo Finance → Moneycontrol → Groww**) plus **Historical Price CSV Upload**.
+  - Screener.in 1st-level financials parser plus offline **Saved Screener HTML Import**.
+- **Synchronized Multi-Pane Analytics (Expanded 8 Default Stack):**
+  - Loads 8 full-width major parameter panes by default (**Stock Price**, **Quarterly Sales**, **Quarterly OPM %**, **Quarterly Net Profit**, **Quarterly EPS**, **Historical P/E**, **ROCE %**, and **Cash from Operating Activity**) with a numbered **Pane Quick-Jump Strip** and **Reset 8 Defaults**.
+  - `1Y` / `3Y` / `5Y` windows, **Fair Comparison (0% Indexed)**, **Multi Y-Axis (Fit Peers)**, **+45-day Reporting Lag**, Solo focus, interactive zoom/pan, and clickable guidance range overlays.
+- **Side-by-Side Peer Matrix & Peer Strength Radar:**
+  - Compares active peers in a side-by-side table + **Peer Strength Radar** across **Revenue Growth (YoY %)**, **OPM (%)**, **Net Profit Margin (%)**, and **EPS Growth (YoY %)** using peer-relative `0–100` normalization (with raw `%` tooltips).
+- **Management Guidance Accountability:**
+  - **4-Quarter Guidance Reliability Heatmap** (`In-Range`, `Beat`, `Missed`, `Untracked`).
+  - **4-Quarter Guidance Drift Trend Chart** plotting `((Actual - Midpoint) / |Midpoint|) × 100` with a `0%` baseline and independent metric toggles (`Sales`, `OPM %`, `Net Profit`, `EPS`).
+  - Qualitative phrase auto-parsing, sector unit drivers, Q1→Q4 revision trails, AI concall extraction, and external **LLM Prompt & Import**.
+- **Built-In Engineering & User Documentation:**
+  - Read `RS`, `FS`, `DS`, `UM`, and `TP` inside `/docs` or directly inside EquityPeerPace via **Docs** in the Top Bar.
 
-</div>
+---
+
+## Documentation Suite
+
+| Document | Scope | Path |
+| :--- | :--- | :--- |
+| **Requirements Specification (RS)** | Business goals, personas, functional & non-functional requirements | [`docs/RS.md`](docs/RS.md) |
+| **Functional Specification (FS)** | Interactive behavior across every workspace view & modal | [`docs/FS.md`](docs/FS.md) |
+| **Design Specification (DS)** | Architecture, IndexedDB & JSON schemas, math formulas, design tokens | [`docs/DS.md`](docs/DS.md) |
+| **User Manual (UM)** | Operator guide, local backup workflow, chart interpretation & troubleshooting | [`docs/UM.md`](docs/UM.md) |
+| **Test Plan (TP)** | Unit test matrix, E2E verification cases, and release quality gates | [`docs/TP.md`](docs/TP.md) |
+
+---
+
+## Local Setup & Commands
+
+### Prerequisites
+- Node.js 20+ and npm
+
+### Install & Run Locally
+```bash
+npm install
+cp .env.example .env   # Optional: set GEMINI_API_KEY for server-side AI guidance extraction
+npm run dev            # Runs Express + Vite on http://localhost:3000
+```
+
+### Run Unit Tests, Lint & Production Build
+```bash
+npx tsx --test src/utils/valuation.test.ts src/utils/guidance.test.ts src/utils/localWorkspaceDb.test.ts src/utils/htmlSnapshotExport.test.ts server/priceBackup.test.ts server/screenerParser.test.ts
+npm run lint
+npm run build
+```
+
+---
+
+## Publishing to GitHub
+
+EquityPeerPace is packaged GitHub-ready (`.gitignore`, `/docs/*.md`, `README.md`). To push to your own GitHub repository:
+
+```bash
+git init
+git add .
+git commit -m "Initial commit: EquityPeerPace equity peer comparison workbench"
+git branch -M main
+git remote add origin https://github.com/<your-username>/EquityPeerPace.git
+git push -u origin main
+```
+
+---
+
+## Low-Cost Hosting Notes
+
+Because EquityPeerPace persists user stocks and guidance locally in **Browser IndexedDB** and portable `.json` files, it requires **no external database** (no Postgres, MongoDB, or Firebase billing). You can host the lightweight Express + Vite bundle on any free/low-cost Node.js container (Render, Railway, Fly.io, Cloud Run, or a small VPS).

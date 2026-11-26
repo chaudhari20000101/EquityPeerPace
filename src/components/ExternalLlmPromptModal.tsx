@@ -1,0 +1,620 @@
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  FileCode2,
+  Upload,
+  X,
+} from 'lucide-react';
+import type { CompanyPeerData, ManagementGuidance } from '../types/financial.ts';
+import {
+  buildBatchPeersGuidancePrompt,
+  buildSingleStockGuidancePrompt,
+  extractPeerPromptContext,
+  parseExternalLlmGuidanceText,
+  type ParsedExternalGuidanceResult,
+} from '../utils/guidancePrompt.ts';
+
+interface ExternalLlmPromptModalProps {
+  isOpen: boolean;
+  peers: CompanyPeerData[];
+  initialTicker: string | null;
+  initialScope?: 'single' | 'batch';
+  apiErrorReason: string | null;
+  existingGuidanceByTicker: Record<string, ManagementGuidance>;
+  onClose: () => void;
+  onConfirmImport: (result: ParsedExternalGuidanceResult) => void;
+}
+
+export function ExternalLlmPromptModal({
+  isOpen,
+  peers,
+  initialTicker,
+  initialScope = 'single',
+  apiErrorReason,
+  existingGuidanceByTicker,
+  onClose,
+  onConfirmImport,
+}: ExternalLlmPromptModalProps) {
+  const [scope, setScope] = useState<'single' | 'batch'>(initialScope);
+  const [selectedTicker, setSelectedTicker] = useState<string>(
+    initialTicker || peers[0]?.ticker || '',
+  );
+  const [copied, setCopied] = useState(false);
+  const [rawJsonInput, setRawJsonInput] = useState('');
+  const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  // Sync defaults whenever the modal opens or target stock changes
+  useEffect(() => {
+    if (!isOpen) return;
+    setScope(initialScope === 'batch' && peers.length > 1 ? 'batch' : 'single');
+    const resolved =
+      initialTicker && peers.some((p) => p.ticker === initialTicker)
+        ? initialTicker
+        : peers[0]?.ticker || '';
+    setSelectedTicker(resolved);
+    setCopied(false);
+    setRawJsonInput('');
+    setUploadedFileName(null);
+  }, [isOpen, initialTicker, initialScope, peers]);
+
+  // Close cleanly on Escape
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const selectedPeer = useMemo(
+    () => peers.find((p) => p.ticker === selectedTicker) ?? peers[0] ?? null,
+    [peers, selectedTicker],
+  );
+
+  const selectedPeerContext = useMemo(
+    () => (selectedPeer ? extractPeerPromptContext(selectedPeer) : null),
+    [selectedPeer],
+  );
+
+  const promptText = useMemo(() => {
+    if (peers.length === 0) return '';
+    if (scope === 'batch' && peers.length > 1) {
+      return buildBatchPeersGuidancePrompt(peers);
+    }
+    return selectedPeer ? buildSingleStockGuidancePrompt(selectedPeer) : '';
+  }, [peers, scope, selectedPeer]);
+
+  // Live validation & preview of pasted/uploaded JSON
+  const parseState = useMemo<{
+    result: ParsedExternalGuidanceResult | null;
+    error: string | null;
+  }>(() => {
+    if (!rawJsonInput.trim()) {
+      return { result: null, error: null };
+    }
+    try {
+      const result = parseExternalLlmGuidanceText(rawJsonInput, {
+        fallbackTicker: scope === 'single' ? selectedPeer?.ticker : undefined,
+        peers,
+      });
+      return { result, error: null };
+    } catch (err) {
+      return {
+        result: null,
+        error: err instanceof Error ? err.message : 'Unable to parse pasted JSON.',
+      };
+    }
+  }, [rawJsonInput, scope, selectedPeer, peers]);
+
+  if (!isOpen || peers.length === 0) return null;
+
+  const handleCopyPrompt = async () => {
+    if (!promptText) return;
+    let success = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(promptText);
+        success = true;
+      }
+    } catch {
+      success = false;
+    }
+
+    if (!success) {
+      // Fallback for restricted iframe clipboard permissions
+      try {
+        const temp = document.createElement('textarea');
+        temp.value = promptText;
+        temp.style.position = 'fixed';
+        temp.style.opacity = '0';
+        document.body.appendChild(temp);
+        temp.select();
+        document.execCommand('copy');
+        document.body.removeChild(temp);
+        success = true;
+      } catch {
+        success = false;
+      }
+    }
+
+    if (success) {
+      setCopied(true);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 2500);
+    }
+  };
+
+  const handleDownloadPromptTxt = () => {
+    if (!promptText) return;
+    const slug =
+      scope === 'batch' && peers.length > 1
+        ? `all-${peers.length}-peers`
+        : (selectedPeer?.ticker || 'stock').toLowerCase();
+    const blob = new Blob([promptText], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `equitypeerpace-llm-prompt-${slug}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleUploadFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : '';
+      setRawJsonInput(text);
+      setUploadedFileName(file.name);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    };
+    reader.readAsText(file);
+  };
+
+  const handleCommitImport = () => {
+    if (!parseState.result) return;
+    onConfirmImport(parseState.result);
+    onClose();
+  };
+
+  const importCount = parseState.result?.importedCount ?? 0;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-900/45"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="external-llm-modal-title"
+      data-testid="external-llm-prompt-modal"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="bg-white border border-slate-200 rounded-md w-full max-w-6xl max-h-[90vh] flex flex-col overflow-hidden">
+        {/* Modal Header */}
+        <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-4 shrink-0">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <FileCode2 className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
+              <h2
+                id="external-llm-modal-title"
+                className="font-display text-base font-bold text-slate-900 truncate"
+              >
+                External LLM Guidance Prompt &amp; JSON Import
+              </h2>
+            </div>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Generate a zero-API research prompt grounded in your Screener actuals, run it in any
+              web-search LLM (ChatGPT, Perplexity, Gemini, Claude), and import the JSON straight back.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close External LLM Prompt modal"
+            data-testid="close-llm-prompt-modal-btn"
+            className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 rounded transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Contextual Auto-Open Banner when triggered by API limit / error */}
+        {apiErrorReason && (
+          <div
+            role="alert"
+            data-testid="llm-modal-api-error-banner"
+            className="px-5 py-2.5 bg-amber-50 border-b border-amber-200 text-xs text-amber-950 flex items-start gap-2.5 shrink-0"
+          >
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="min-w-0 leading-relaxed">
+              <span className="font-semibold">Live API guidance search unavailable:</span>{' '}
+              <span>{apiErrorReason}</span>{' '}
+              <span className="text-amber-800">
+                Use the ready-to-copy prompt below with any web-search LLM, then paste or upload
+                the returned JSON on the right.
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Two-Column Body */}
+        <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
+          {/* LEFT COLUMN: Step 1 & Step 2 — Scope & Prompt Generator */}
+          <div className="p-5 flex flex-col gap-3.5 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                Step 1 · Generate &amp; Copy Prompt
+              </div>
+
+              {/* Scope Switcher: Single Stock vs. All Peers */}
+              <div
+                className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-md"
+                role="tablist"
+                aria-label="Prompt scope"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={scope === 'single'}
+                  data-testid="prompt-scope-single-btn"
+                  onClick={() => setScope('single')}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors whitespace-nowrap cursor-pointer ${
+                    scope === 'single'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Single Stock
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={scope === 'batch'}
+                  disabled={peers.length < 2}
+                  data-testid="prompt-scope-batch-btn"
+                  onClick={() => setScope('batch')}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    scope === 'batch'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  All Peers ({peers.length})
+                </button>
+              </div>
+            </div>
+
+            {/* Target Stock Selector & Embedded Screener Context */}
+            {scope === 'single' && selectedPeer && selectedPeerContext ? (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label
+                    htmlFor="llm-prompt-stock-select"
+                    className="text-xs font-medium text-slate-600 whitespace-nowrap"
+                  >
+                    Target Stock:
+                  </label>
+                  <select
+                    id="llm-prompt-stock-select"
+                    data-testid="llm-prompt-stock-select"
+                    value={selectedPeer.ticker}
+                    onChange={(e) => setSelectedTicker(e.target.value)}
+                    className="h-8 px-2.5 text-xs font-mono font-semibold text-slate-900 bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  >
+                    {peers.map((p) => (
+                      <option key={p.ticker} value={p.ticker}>
+                        {p.ticker} — {p.companyName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="text-[11px] font-mono tabular-nums text-slate-600 leading-relaxed">
+                  <span>
+                    TTM Sales:{' '}
+                    <strong className="text-slate-900">
+                      {selectedPeerContext.ttmSalesCr != null
+                        ? `₹${selectedPeerContext.ttmSalesCr.toLocaleString('en-IN')} Cr`
+                        : '—'}
+                    </strong>
+                  </span>
+                  <span className="mx-1.5 text-slate-300" aria-hidden="true">
+                    ·
+                  </span>
+                  <span>
+                    OPM:{' '}
+                    <strong className="text-slate-900">
+                      {selectedPeerContext.ttmOpmPct != null
+                        ? `${selectedPeerContext.ttmOpmPct}%`
+                        : '—'}
+                    </strong>
+                  </span>
+                  <span className="mx-1.5 text-slate-300" aria-hidden="true">
+                    ·
+                  </span>
+                  <span>
+                    Window:{' '}
+                    <strong className="text-slate-900">
+                      Last {selectedPeerContext.recentQuarters.length}Q +{' '}
+                      {selectedPeerContext.targetForwardYears[0]}–
+                      {selectedPeerContext.targetForwardYears[selectedPeerContext.targetForwardYears.length - 1]}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="text-[11px] font-mono text-slate-600 leading-relaxed">
+                Batch prompt injects Screener TTM baselines &amp; last 4 quarters for all{' '}
+                <strong className="text-slate-900">{peers.length} loaded peers</strong>:{' '}
+                <span className="text-slate-800">{peers.map((p) => p.ticker).join(' · ')}</span>
+              </div>
+            )}
+
+            {/* Prompt Monospace Viewer */}
+            <textarea
+              readOnly
+              value={promptText}
+              data-testid="llm-prompt-textarea"
+              aria-label="Generated external LLM prompt"
+              rows={13}
+              className="w-full flex-1 min-h-[240px] p-3 font-mono text-[11px] leading-relaxed text-slate-800 bg-slate-50 border border-slate-200 rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+
+            {/* Copy / Download Action Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="copy-llm-prompt-btn"
+                  onClick={() => void handleCopyPrompt()}
+                  className={`inline-flex items-center gap-1.5 h-8 px-3.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    copied
+                      ? 'bg-emerald-700 text-white'
+                      : 'bg-blue-700 hover:bg-blue-800 text-white'
+                  }`}
+                >
+                  {copied ? (
+                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>{copied ? 'Copied Prompt' : 'Copy Prompt'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="download-llm-prompt-btn"
+                  onClick={handleDownloadPromptTxt}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Download .txt</span>
+                </button>
+              </div>
+
+              <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                {promptText.length.toLocaleString('en-IN')} chars
+              </span>
+            </div>
+
+            {/* Step 2 Short Instruction */}
+            <div className="pt-2.5 border-t border-slate-200 text-xs text-slate-600 leading-relaxed">
+              <strong className="text-slate-800">Step 2 · Run externally:</strong> Paste into{' '}
+              <span className="font-medium text-slate-800">
+                ChatGPT, Perplexity, Gemini, or Claude
+              </span>{' '}
+              with <strong>Web Search</strong> enabled, then paste or upload the JSON block on the
+              right.
+            </div>
+          </div>
+
+          {/* RIGHT COLUMN: Step 3 — Paste JSON or Upload .json File */}
+          <div className="p-5 flex flex-col gap-3.5 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                Step 3 · Paste JSON or Upload File
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="llm-upload-json-btn"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Upload .json</span>
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".json,.txt,application/json,text/plain"
+                  data-testid="llm-upload-json-input"
+                  onChange={handleUploadFile}
+                  className="hidden"
+                  aria-label="Upload external LLM guidance JSON file"
+                />
+
+                {rawJsonInput.trim().length > 0 && (
+                  <button
+                    type="button"
+                    data-testid="llm-clear-json-btn"
+                    onClick={() => {
+                      setRawJsonInput('');
+                      setUploadedFileName(null);
+                    }}
+                    className="h-8 px-2.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {uploadedFileName && (
+              <div className="text-[11px] font-mono text-slate-600">
+                Loaded file: <strong className="text-slate-900">{uploadedFileName}</strong>
+              </div>
+            )}
+
+            <textarea
+              value={rawJsonInput}
+              onChange={(e) => {
+                setRawJsonInput(e.target.value);
+                if (uploadedFileName) setUploadedFileName(null);
+              }}
+              data-testid="llm-paste-json-textarea"
+              aria-label="Paste external LLM JSON response"
+              placeholder={
+                'Paste the full LLM response here (```json ... ``` blocks are automatically extracted), or click Upload .json above.\n\nSupports:\n• Single-stock JSON ({ "ticker": "TRENT", "entries": [...], "drivers": [...] })\n• Batch multi-stock JSON ({ "schemaVersion": 2, "guidanceByTicker": { ... } })\n• Array of stock objects ([ { "ticker": "TRENT", ... } ])'
+              }
+              rows={11}
+              className="w-full min-h-[200px] p-3 font-mono text-[11px] leading-relaxed text-slate-900 bg-white border border-slate-300 rounded-md resize-y focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+
+            {/* Live Validation & Structured Preview */}
+            <div className="flex-1 min-h-[116px]">
+              {!rawJsonInput.trim() ? (
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-600 leading-relaxed">
+                  <div className="font-semibold text-slate-800 mb-1">
+                    Resilient Normalization Enabled
+                  </div>
+                  Markdown fences (<code className="font-mono text-[11px]">```json</code>), missing
+                  IDs, qualitative phrases (e.g. <em>“low double-digit”</em>), and{' '}
+                  <code className="font-mono text-[11px]">Q1→Q4</code> revision directions are
+                  normalized automatically before updating your charts and Screener P&amp;L table.
+                </div>
+              ) : parseState.error ? (
+                <div
+                  role="alert"
+                  data-testid="llm-json-parse-error"
+                  className="p-3.5 bg-red-50 border border-red-200 rounded-md text-xs text-red-800 leading-relaxed"
+                >
+                  <div className="font-semibold text-red-900 mb-0.5">Invalid JSON Output</div>
+                  <div>{parseState.error}</div>
+                </div>
+              ) : parseState.result ? (
+                <div
+                  data-testid="llm-json-preview"
+                  className="border border-emerald-200 bg-emerald-50/50 rounded-md overflow-hidden"
+                >
+                  <div className="px-3.5 py-2 border-b border-emerald-200/80 flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-1.5 font-semibold text-emerald-900">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
+                      <span>
+                        Ready to import {parseState.result.importedCount}{' '}
+                        {parseState.result.importedCount === 1 ? 'stock' : 'stocks'}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-emerald-800">
+                      Merges cleanly into browser storage
+                    </span>
+                  </div>
+
+                  <div className="divide-y divide-emerald-200/60 max-h-40 overflow-y-auto">
+                    {parseState.result.summaries.map((item) => {
+                      const willUpdate = Boolean(existingGuidanceByTicker[item.ticker]);
+                      return (
+                        <div
+                          key={item.ticker}
+                          className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs bg-white/80"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-mono font-bold text-slate-900">
+                              {item.ticker}
+                            </span>
+                            <span className="text-slate-600 ml-1.5">{item.companyName}</span>
+                            <span className="text-slate-300 mx-1.5" aria-hidden="true">
+                              ·
+                            </span>
+                            <span
+                              className={
+                                willUpdate
+                                  ? 'text-amber-700 font-medium'
+                                  : 'text-emerald-700 font-medium'
+                              }
+                            >
+                              {willUpdate ? 'Updates existing' : 'New record'}
+                            </span>
+                            {!item.matchedLoadedPeer && (
+                              <span className="text-slate-500 ml-1.5">
+                                (not in current basket — saved for later)
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="font-mono tabular-nums text-[11px] text-slate-700 whitespace-nowrap">
+                            {item.historicalEntryCount} past · {item.forwardEntryCount} fwd ·{' '}
+                            {item.revisionCount} rev · {item.driverCount} drivers
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {parseState.result.warnings.length > 0 && (
+                    <div className="px-3.5 py-2 border-t border-amber-200 bg-amber-50/70 text-[11px] text-amber-900 space-y-0.5">
+                      {parseState.result.warnings.slice(0, 3).map((w, i) => (
+                        <div key={i}>Note: {w}</div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </div>
+
+        {/* Footer Action Bar */}
+        <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="text-[11px] text-slate-500">
+            Imported guidance updates fundamental chart overlays (Sales, OPM, PAT), Q1→Q4 revision
+            trails, and Screener P&amp;L Low–High projection columns immediately.
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-8 px-3.5 text-xs font-medium text-slate-700 hover:text-slate-900 rounded-md cursor-pointer whitespace-nowrap"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!parseState.result}
+              data-testid="confirm-llm-import-btn"
+              onClick={handleCommitImport}
+              className="h-8 px-4 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed rounded-md transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {importCount > 0
+                ? `Import ${importCount} ${importCount === 1 ? 'Stock' : 'Stocks'}`
+                : 'Import Guidance'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

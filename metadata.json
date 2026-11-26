@@ -1,0 +1,6 @@
+{
+  "name": "PeerLens — Indian Equity Peer Comparison",
+  "description": "Side-by-side peer comparison terminal for Indian equities with live Yahoo Finance weekly prices, Screener.in 1st-level financial statements, management guidance extraction, and valuation cones.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
