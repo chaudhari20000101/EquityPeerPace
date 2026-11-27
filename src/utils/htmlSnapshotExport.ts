@@ -24,6 +24,7 @@ import {
   computePeerRadarMetrics,
   getLatestTtmBaseline,
   getMetricDefinition,
+  getMetricDerivationNote,
 } from './valuation.ts';
 import {
   applyMultiPeerGuidanceOverlayToPaneRows,
@@ -68,6 +69,7 @@ export interface SnapshotPanePayload {
   unit: MetricUnit;
   category: string;
   isStepSeries: boolean;
+  derivationNote: string | null;
   showPriceSource: boolean;
   rawSeriesByTicker: Record<string, (number | null)[]>;
   actualDotsByTicker: Record<string, Record<number, string>>;
@@ -343,6 +345,7 @@ export function buildReadOnlySnapshotPayload(
       unit: def.unit,
       category: def.category,
       isStepSeries: def.isStepSeries,
+      derivationNote: getMetricDerivationNote(pane.metric, reportingLagDays),
       showPriceSource:
         pane.metric === 'stock_price' ||
         pane.metric === 'hist_pe' ||
@@ -1295,15 +1298,22 @@ export function generateReadOnlySnapshotHtml(input: ReadOnlySnapshotInput): stri
       var ts = DATA.timeline.timestamps || [];
       var n = ts.length;
       if (n <= 1) return { start: 0, end: Math.max(0, n - 1) };
-      if (tf === 'max') return { start: 0, end: n - 1 };
-      var years = tf === '1y' ? 1 : tf === '3y' ? 3 : 5;
+      if (tf === 'max' || tf === '5y') return { start: 0, end: n - 1 };
+      var quarterMs = (365.25 / 4) * 24 * 60 * 60 * 1000;
+      var pastQuarters = tf === '1y' ? 4 : 13;
       var anchorIdx = DATA.timeline.latestHistoricalIndex || (n - 1);
-      var cutoff = ts[anchorIdx] - years * 365.25 * 24 * 60 * 60 * 1000;
+      var anchorMs = ts[anchorIdx];
+      var startCutoff = anchorMs - pastQuarters * quarterMs;
+      var endCutoff = anchorMs + 4 * quarterMs;
       var start = 0;
       for (var i = 0; i < n; i++) {
-        if (ts[i] >= cutoff) { start = i; break; }
+        if (ts[i] >= startCutoff) { start = i; break; }
       }
-      return { start: start, end: n - 1 };
+      var end = anchorIdx;
+      for (var j = anchorIdx; j < n; j++) {
+        if (ts[j] <= endCutoff) { end = j; } else { break; }
+      }
+      return { start: start, end: end };
     }
 
     // Reactive Display-Only State
@@ -1717,6 +1727,22 @@ export function generateReadOnlySnapshotHtml(input: ReadOnlySnapshotInput): stri
           pane.isStepSeries ? 'Reported period actuals' : 'Weekly close'));
         head.appendChild(leftHead);
         card.appendChild(head);
+
+        if (pane.derivationNote) {
+          var noteEl = el('div', {
+            style: {
+              padding: '6px 14px',
+              borderBottom: '1px solid var(--border)',
+              background: 'rgba(245, 158, 11, 0.08)',
+              fontSize: '11px',
+              lineHeight: '1.35',
+              color: 'var(--muted)',
+            },
+          });
+          noteEl.appendChild(el('strong', { style: { color: 'var(--text)' } }, "How it's derived: "));
+          noteEl.appendChild(document.createTextNode(pane.derivationNote));
+          card.appendChild(noteEl);
+        }
 
         var wrap = el('div', { className: 'chart-wrap' });
         card.appendChild(wrap);

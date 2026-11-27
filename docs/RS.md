@@ -1,7 +1,7 @@
 # EquityPeerPace — Requirements Specification (RS)
 
 **Document ID:** EPP-RS-001  
-**Version:** 1.2  
+**Version:** 1.3  
 **Product:** EquityPeerPace — Indian Equity Peer Comparison & Management Guidance Workbench  
 **Status:** Production Baseline
 
@@ -40,10 +40,11 @@ EquityPeerPace solves this by unifying multi-pane synchronized charts, Screener.
 - **FR-02.4:** Users shall be able to export the entire workspace (cached stocks, active basket, and guidance history) to a portable `.json` file (**Save JSON**) and restore or transfer it via **Load JSON** with strict schema validation (maintaining backward compatibility with legacy `app: "PeerPace"` JSON files).
 - **FR-02.5:** Legacy management guidance stored under `peerpace:guidance:v2` or `peerlens:guidance:v2` shall migrate automatically to `equitypeerpace:guidance:v2` without data loss.
 
-### FR-03: Synchronized Multi-Pane Analytics (Expanded 8 Default Stack)
-- **FR-03.1:** By default, EquityPeerPace shall render an **Expanded 8** single-column, full-width vertical stack of major fundamental and valuation panes in exact order: **Stock Price (₹)**, **Quarterly Sales / Revenue (₹ Cr)**, **Quarterly OPM / Financing Margin (%)**, **Quarterly Net Profit (₹ Cr)**, **Quarterly EPS (₹)**, **Historical P/E Ratio (x)**, **ROCE (%)**, and **Cash from Operating Activity (₹ Cr)**.
-- **FR-03.2:** Users shall be able to jump directly to any pane via a compact numbered **Pane Quick-Jump Strip**, change any pane's metric across all available Screener 1st-level categories, add/remove panes (minimum 2), reorder panes via buttons or drag-and-drop, and restore the default 8-pane layout with one click (**Reset 8 Defaults**). Panes with no reported values for the active peer basket (e.g., ROCE on pure banking stocks) shall display a clear inline empty-state message.
-- **FR-03.3:** Charts shall support `1Y`, `3Y`, and `5Y` timeframes, **Fair Comparison (0% Indexed)** mode, **Multi Y-Axis (Fit Peers)** mode, **+45-day Reporting Lag** alignment, Solo focus mode, interactive timeline zoom/pan, and clickable guidance overlays.
+### FR-03: Synchronized Multi-Pane Analytics (Sector-Adaptive 24-Metric Default Stack)
+- **FR-03.1:** By default, EquityPeerPace shall load up to **24 synchronized full-width chart panes** ordered across 7 categories: **Stock Price** (`stock_price`); **Quarterly Results** (`Sales`, `Operating Profit`, `OPM %`, `PBT`, `EPS`, `Gross NPA %`, `Net NPA %`); **Balance Sheet** (`Borrowings`, `Other Liabilities`, `CWIP`, `Other Assets`); **Cash Flows** (`Cash from Operating Activity`, `Net Cash Flow`); **Ratios** (`Inventory Days`); **Shareholding Pattern** (`Promoters %`, `FII %`, `DII %`, `Public %`, `No. of Shareholders`); and **Quarterly Valuation** (`Quarterly P/E`, `Quarterly P/B`, `Quarterly EV/EBITDA`, `Quarterly Market Cap / Sales`). The default layout shall automatically filter sector-specific metrics (omitting bank-only NPA panes for non-bank baskets and non-bank-only panes for pure bank baskets) without introducing duplicate panes.
+- **FR-03.2:** Each chart pane shall feature a custom searchable, grouped, indented **Metric Selector Dropdown** supporting full keyboard navigation (`ArrowUp`/`ArrowDown`, `PageUp`/`PageDown`, `Home`/`End`, `Enter`, `Escape`) and instant hover/focus **Metric Guide Popups** (structured as **What**, **Peer check** with bank vs. non-bank nuance, and **Direction**), plus a persistent `(i)` info trigger for the active metric. Yearly valuation items shall be excluded in favor of quarterly/rolling valuation series, and all derived **TTM** and **Valuation** metrics (excluding Stock Price and direct Screener.in rows) shall display an inline **"How it's derived"** explanation banner.
+- **FR-03.3:** Users shall be able to jump directly to any pane via a compact numbered **Pane Quick-Jump Strip**, add/remove panes (minimum 2), reorder panes via buttons or drag-and-drop, and restore the sector-appropriate defaults with one click (**Reset Defaults**).
+- **FR-03.4:** Charts shall default their X-axis zoom selection to the **last 13 quarters through next 4 quarters** (while retaining full multi-year range access via drag, Reset, or `5Y`), and support `1Y`/`3Y`/`5Y` timeframes, **Fair Comparison (0% Indexed)**, **Multi Y-Axis (Fit Peers)**, **+45-day Reporting Lag**, Solo focus mode, interactive zoom/pan, and clickable Low/Mid/High guidance overlays.
 
 ### FR-04: Side-by-Side Peer Comparison Matrix & Normalized Radar Chart
 - **FR-04.1:** The Peer Matrix shall display a sortable/focusable tabular summary (Market Cap, CMP, P/E, TTM Sales, TTM OPM, TTM PAT, ROCE/ROE, Guided Sales %, Credibility).
@@ -66,6 +67,11 @@ EquityPeerPace solves this by unifying multi-pane synchronized charts, Screener.
 - **FR-07.3:** Recipients opening the `.html` file offline shall retain full display-only interactivity: synchronized cross-pane hover tooltips/crosshairs, peer show/hide/solo toggles, timeframe presets (`1Y`, `3Y`, `5Y`, `Max`) and zoom sliders, **Fair Comparison (0% Indexed)**, **Multi Y-Axis (Fit Peers)**, Guidance overlay & Drift metric toggles, read-only Revision Trail drawer, and Financial Statement tabs.
 - **FR-07.4:** The exported `.html` file shall strictly exclude all network/API calls, external CDN links, basket mutations (add/remove stocks or presets), pane mutations (add/remove/reorder/change metrics), data-entry forms, and file import/export controls.
 
+### FR-08: High-Resolution Vector PDF Chart Export (`Export PDF`) & Theme Support
+- **FR-08.1:** Users shall be able to export the current multi-pane chart view into a high-resolution, vector multi-page **A4 Landscape PDF** (`EquityPeerPace_Charts_<TICKERS>_<YYYY-MM-DD>.pdf`, 2 panes per page) directly in the browser without `window.open` popups or raster blur.
+- **FR-08.2:** Exported PDF reports shall faithfully capture all active filters (timeframe, exact zoomed date range, 0% Indexed vs. Multi Y-Axis vs. Shared Y-Axis scale, hidden/solo peers, reporting lag), Page 1 executive summary & color-coded peer legend, inline derivation notes on derived panes, latest value ribbons, and visible management guidance overlays (Mid dashed, High/Low dotted, forward shaded zone, and Beat/In-Range/Missed markers).
+- **FR-08.3:** EquityPeerPace shall provide a persistent **Light / Dark** theme toggle in the Top Bar covering all charts, tables, radar, modals, and metric guide popups.
+
 ---
 
 ## 4. Non-Functional Requirements
@@ -73,12 +79,12 @@ EquityPeerPace solves this by unifying multi-pane synchronized charts, Screener.
 | Category | Requirement | Target / Verification |
 | :--- | :--- | :--- |
 | **Hosting Cost** | Zero hosted database required | Runs on low-cost Node.js hosting; all persistence is client-side IndexedDB + `.json` files |
-| **Performance** | Instant reload from local cache | `< 200ms` hydration from IndexedDB on restart; zero upstream calls on cache hit |
+| **Performance** | Instant reload from local cache & fast PDF generation | `< 200ms` hydration from IndexedDB on restart; vector multi-pane PDF generation completes client-side without freezing UI |
 | **Security** | Safe rendering, input validation & snapshot XSS hardening | Zero `dangerouslySetInnerHTML`, strict JSON/CSV validation, server-side API keys only, escaped JSON-in-script snapshot embedding, `http:`/`https:`-only URL validation, pure DOM/SVG rendering in exported HTML |
-| **Offline Portability** | Zero-dependency shareable snapshots | Exported `.html` opens directly via `file://` with 0 external network requests and 0 console errors |
-| **Responsiveness** | Desktop & mobile layout integrity | Zero horizontal viewport overflow at `1440×900` and `390×844`; accessible keyboard & ARIA controls |
+| **Offline Portability** | Zero-dependency shareable snapshots & print-ready PDFs | Exported `.html` opens directly via `file://` with 0 network requests; exported `.pdf` uses vector primitives and WinAnsi-safe text |
+| **Responsiveness & Accessibility** | Desktop/mobile integrity & full keyboard support | Zero horizontal viewport overflow at `1440×900` and `390×844`; full keyboard navigation in searchable metric selectors |
 | **Browser Compatibility** | Modern evergreen browsers | Graceful degradation to in-memory mode if IndexedDB is blocked in private browsing |
-| **Maintainability** | Pure logic decoupled & unit-tested | Deterministic `node:test` suites covering valuation, guidance, heatmap, drift, radar, workspace I/O, and HTML snapshot export |
+| **Maintainability** | Pure logic decoupled & unit-tested | Deterministic `node:test` suites covering valuation, metric guides & keyboard navigation, PDF export, HTML snapshot export, guidance/heatmap/drift, radar, workspace I/O, and server parsers |
 
 ---
 

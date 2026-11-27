@@ -1,7 +1,7 @@
 # EquityPeerPace — Functional Specification (FS)
 
 **Document ID:** EPP-FS-001  
-**Version:** 1.2  
+**Version:** 1.3  
 **Product:** EquityPeerPace  
 **Audience:** Product Owners, Engineers, QA Reviewers
 
@@ -15,7 +15,7 @@ EquityPeerPace operates as a single-page analytical workbench structured around 
 | :--- | :--- | :--- |
 | **Left (Brand)** | `EquityPeerPace` wordmark | Scrolls cleanly back to workspace top (`#top`) |
 | **Center (Navigation)** | `Charts` · `Peer Matrix` · `Guidance` · `Financials` · `Docs` | Smooth anchor navigation to each section; `Docs` opens the in-app Documentation Viewer Modal |
-| **Right (Primary CTA)** | `Extract Guidance` | Runs batched server-side concall/filing guidance extraction across loaded peers |
+| **Right (Theme & Primary CTA)** | `Light / Dark` toggle · `Extract Guidance` | Switches light/dark theme across all views; `Extract Guidance` runs batched server-side concall/filing guidance extraction across loaded peers |
 
 ---
 
@@ -44,12 +44,30 @@ EquityPeerPace operates as a single-page analytical workbench structured around 
 
 ## 3. Multi-Pane Synchronized Charts (`#charts`)
 
-- **Default Panes (Expanded 8 Full-Width Stack):** `Stock Price (₹)`, `Quarterly Sales / Revenue (₹ Cr)`, `Quarterly OPM / Financing Margin (%)`, `Quarterly Net Profit (₹ Cr)`, `Quarterly EPS (₹)`, `Historical P/E Ratio (x)`, `ROCE (%)`, and `Cash from Operating Activity (₹ Cr)`. A compact numbered **Pane Quick-Jump Strip** sits above the stack for 1-click navigation, and a **Reset 8 Defaults** control appears whenever panes are customized. Users may add panes, remove panes (minimum 2), change any pane's metric dynamically, or reorder panes via buttons or drag-and-drop. When a metric has no reported values for the visible peers (for example, `ROCE %` on banking stocks), the pane renders a compact inline empty-state message instead of an empty grid.
-- **Analytical Modes:**
-  - **Fair Comparison (0% Indexed):** Re-indexes every peer to `0%` at the first visible point in the active timeframe (`1Y`, `3Y`, `5Y`) while displaying actual raw figures in tooltips. Automatically disabled in single-stock view.
+- **Sector-Adaptive 24-Metric Default Stack:** Opens with up to **24 full-width synchronized panes** in structured analytical order across 7 sections:
+  - **Stock Price:** `Stock Price (₹)`
+  - **Quarterly Results:** `Sales / Revenue`, `Operating / Financing Profit`, `OPM / Financing Margin %`, `Profit Before Tax`, `EPS`, `Gross NPA %` (banks), `Net NPA %` (banks)
+  - **Balance Sheet:** `Borrowings`, `Other Liabilities`, `CWIP` (non-banks), `Other Assets`
+  - **Cash Flows:** `Cash from Operating Activity`, `Net Cash Flow`
+  - **Ratios:** `Inventory Days` (non-banks)
+  - **Shareholding Pattern:** `Promoters %`, `FII %`, `DII %`, `Public %`, `No. of Shareholders`
+  - **Quarterly Valuation:** `Quarterly P/E`, `Quarterly P/B`, `Quarterly EV / EBITDA` (non-banks), `Quarterly Market Cap / Sales`
+  Non-bank baskets automatically load the 22 applicable defaults (without duplicating `Stock Price`), bank baskets automatically include `Gross NPA %` & `Net NPA %` while omitting non-bank-only defaults, and mixed baskets load all 24. A numbered **Pane Quick-Jump Strip** sits above the stack for 1-click scrolling, and **Reset Defaults** restores the active basket's default panes whenever customized.
+- **Custom Searchable Metric Selector, Hover Guides & Keyboard Navigation:**
+  - Each pane header uses a grouped, `<optgroup>`-style indented `MetricSelectorDropdown` with a top quick-search input filtering by metric label, short label, or category.
+  - Supports complete keyboard navigation directly from the search box: `ArrowDown`/`ArrowUp` (wrap-around highlight), `PageDown`/`PageUp` (jump 6 items), `Home`/`End`, `Enter` (select highlighted metric), `Escape` (close and restore trigger focus), and `Tab`.
+  - Hovering or keyboard-highlighting any dropdown item opens a structured **Metric Guide Popup** showing **What** (definition), **Peer check** (cross-peer comparison tip with bank vs. non-bank nuance), and **Direction** (interpretation of rising vs. falling trends). A persistent **`(i)` info button** beside the selector opens the same guide for the active metric.
+- **Derived Formula Transparency & Valuation Cleanup:**
+  - Redundant yearly valuation metrics (`Yearly P/E`, `Yearly EV/EBITDA`, `Yearly P/B`, `Yearly Market Cap / Sales`) are removed from the selector.
+  - Whenever any derived **TTM** or **Valuation** metric is selected (everything calculated rather than read directly from Screener.in tables, excluding Stock Price), an inline **"How it's derived"** banner explains the exact formula and reporting-lag adjustment—and is also included in PDF and HTML snapshot exports.
+- **Default Zoom Window & Analytical Modes:**
+  - **Default Zoom (Last 13Q → Next 4Q):** On load and timeframe reset, the timeline zoom bar automatically focuses on the **last 13 quarters through the next 4 quarters** while retaining the full historical + multi-year forward guidance range (e.g., up to 3Y forward) accessible via handle dragging, **Reset**, or `5Y`.
+  - **Fair Comparison (0% Indexed):** Re-bases all visible peers to `0%` at the left edge of the active zoomed window while preserving actual raw figures in tooltips (auto-disabled in single-stock mode).
   - **Multi Y-Axis (Fit Peers):** Assigns independent per-peer Y-axis domains so stocks with vastly different rupee scales fill the full vertical height simultaneously.
   - **Reporting Lag (+45d):** Shifts quarterly financial announcement timestamps forward by 45 days so fundamentals align with when investors actually received earnings news.
-- **Interactive Controls:** Interactive timeline zoom/pan bar, per-peer visibility toggle, Solo isolation mode, and clickable Low / Mid / High guidance range overlays.
+- **High-Resolution Vector PDF Export (`Export PDF`):**
+  - Clicking **Export PDF** in the charts header downloads `EquityPeerPace_Charts_<TICKERS>_<YYYY-MM-DD>.pdf` (multi-page A4 landscape, 2 panes per page) rendered via pure vector graphics.
+  - Captures Page 1 executive metadata & color-coded peer legend, every active filter (timeframe, exact zoomed window, 0% Indexed vs. Multi/Shared Y-Axis, hidden/solo peers, reporting lag), inline derivation notes, latest peer value readouts, and visible guidance overlays (Mid dashed, High/Low dotted, forward shaded zone, and Beat/In-Range/Missed markers).
 
 ---
 

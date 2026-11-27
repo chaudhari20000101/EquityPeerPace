@@ -14,8 +14,10 @@ import {
   ChevronUp,
   Eye,
   EyeOff,
+  FileDown,
   Focus,
   GripVertical,
+  Info,
   Plus,
   RotateCcw,
   Trash2,
@@ -41,6 +43,7 @@ import {
   getAvailableMetricOptions,
   getInitialZoomWindowForTimeframe,
   getMetricDefinition,
+  getMetricDerivationNote,
   zoomWindowAroundCenter,
   type AlignedChartRow,
   type ZoomWindow,
@@ -63,7 +66,9 @@ import {
   getPeerColor,
 } from '../utils/formatters.ts';
 import { TimelineZoomBar } from './TimelineZoomBar.tsx';
+import { MetricSelectorDropdown } from './MetricSelectorDropdown.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
+import { exportChartsToPdf } from '../utils/pdfChartExport.ts';
 
 interface MultiPaneChartsProps {
   peers: CompanyPeerData[];
@@ -434,6 +439,7 @@ export function MultiPaneCharts({
   const { isDark } = useTheme();
   const [draggedPaneIdx, setDraggedPaneIdx] = useState<number | null>(null);
   const [dragOverPaneIdx, setDragOverPaneIdx] = useState<number | null>(null);
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   const activeSoloTicker =
     soloTicker && peers.length > 1 && peers.some((p) => p.ticker === soloTicker)
@@ -605,6 +611,35 @@ export function MultiPaneCharts({
     [availableMetricOptions],
   );
 
+  const handleExportPdf = () => {
+    if (exportingPdf || peers.length === 0 || paneDatasets.length === 0) return;
+    setExportingPdf(true);
+    window.requestAnimationFrame(() => {
+      try {
+        exportChartsToPdf({
+          peers,
+          visiblePeersWithIdx,
+          paneDatasets,
+          availableMetricOptions,
+          timeline: fullMasterTimeline,
+          zoomWindow: safeZoomWindow,
+          timeframe,
+          fairComparison: effectiveFairComparison,
+          multiYAxis,
+          reportingLagDays,
+          showGuidanceOverlay,
+          focalTicker,
+          soloTicker: activeSoloTicker,
+          hiddenTickers,
+          lastHistoricalDate,
+          hasForwardGuidance: Boolean(forwardEndMs),
+        });
+      } finally {
+        setExportingPdf(false);
+      }
+    });
+  };
+
   return (
     <section
       id="charts"
@@ -636,17 +671,28 @@ export function MultiPaneCharts({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            disabled={exportingPdf || peers.length === 0 || paneDatasets.length === 0}
+            data-testid="export-charts-pdf-btn"
+            title="Export current multi-pane charts, applied filters, zoom window, and visible guidance overlays as a high-resolution PDF report"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 rounded-md transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed shadow-xs"
+          >
+            <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{exportingPdf ? 'Exporting PDF...' : 'Export PDF'}</span>
+          </button>
           {!isDefaultPanes && (
             <button
               type="button"
               onClick={onResetDefaultPanes}
               data-testid="reset-default-panes-btn"
-              title="Restore the default 8 major parameter panes"
+              title="Restore default parameter panes for this basket"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Reset 8 Defaults</span>
+              <span>Reset Defaults</span>
             </button>
           )}
           <button
@@ -814,6 +860,7 @@ export function MultiPaneCharts({
       >
         {paneDatasets.map(({ pane, data, hasGuidanceSeries, guidedTickers }, idx) => {
           const metricDef = getMetricDefinition(pane.metric);
+          const derivationNote = getMetricDerivationNote(pane.metric, reportingLagDays);
           const paneHeight = pane.metric === 'stock_price' ? 275 : 210;
 
           const visibleTickers = visiblePeersWithIdx.map(({ peer }) => peer.ticker);
@@ -893,6 +940,11 @@ export function MultiPaneCharts({
               <div
                 draggable={panes.length > 1}
                 onDragStart={(e) => {
+                  const targetEl = e.target as HTMLElement | null;
+                  if (targetEl?.closest('button, input, select, [role="combobox"], [role="listbox"]')) {
+                    e.preventDefault();
+                    return;
+                  }
                   setDraggedPaneIdx(idx);
                   e.dataTransfer.effectAllowed = 'move';
                   e.dataTransfer.setData('text/plain', String(idx));
@@ -914,25 +966,13 @@ export function MultiPaneCharts({
                   <span className="text-xs font-mono font-semibold text-slate-400 dark:text-slate-500">
                     {String(idx + 1).padStart(2, '0')}
                   </span>
-                  <label htmlFor={`pane-select-${pane.id}`} className="sr-only">
-                    Chart {idx + 1} metric selector
-                  </label>
-                  <select
+                  <MetricSelectorDropdown
                     id={`pane-select-${pane.id}`}
+                    paneNumber={idx + 1}
                     value={pane.metric}
-                    onChange={(e) => onPaneMetricChange(pane.id, e.target.value as MetricKey)}
-                    className="h-8 pl-2.5 pr-7 text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer max-w-[260px] sm:max-w-none"
-                  >
-                    {availableCategories.map(({ category, options }) => (
-                      <optgroup key={category} label={category}>
-                        {options.map((opt) => (
-                          <option key={opt.key} value={opt.key}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
+                    availableCategories={availableCategories}
+                    onChange={(nextMetric) => onPaneMetricChange(pane.id, nextMetric)}
+                  />
 
                   {hasGuidanceSeries && guidedTickers.length > 0 ? (
                     <span className="inline-flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
@@ -1018,6 +1058,25 @@ export function MultiPaneCharts({
                   )}
                 </div>
               </div>
+
+              {/* Derivation Formula Line for Calculated (Non-Screener) Metrics */}
+              {derivationNote && (
+                <div
+                  data-testid={`pane-derivation-note-${pane.metric}`}
+                  className="px-4 py-1.5 border-b border-slate-100 dark:border-slate-800 bg-amber-50/50 dark:bg-amber-950/20 text-[11px] leading-snug text-slate-600 dark:text-slate-300 flex items-start gap-1.5"
+                >
+                  <Info
+                    className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      How it&apos;s derived:
+                    </span>{' '}
+                    {derivationNote}
+                  </span>
+                </div>
+              )}
 
               {/* Strictly LineChart Surface */}
               {!hasAnyPlottedValue && !hasGuidanceSeries ? (

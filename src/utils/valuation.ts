@@ -361,6 +361,8 @@ const METRIC_SPECS: ScreenerMetricSpec[] = [
     section: 'quarters',
     keywords: ['sales', 'revenue'],
     rollingWindow: 4,
+    derivationNote:
+      'Rolling sum of the last 4 reported quarterly Sales / Revenue values from Screener.in Quarterly Results (plotted using {{lag}}).',
     aliasLabels: {
       primaryKeyword: 'sales',
       primaryLabel: 'Rolling TTM Sales (₹ Cr)',
@@ -379,6 +381,8 @@ const METRIC_SPECS: ScreenerMetricSpec[] = [
     section: 'quarters',
     keywords: ['operating profit', 'financing profit'],
     rollingWindow: 4,
+    derivationNote:
+      'Rolling sum of the last 4 reported quarterly Operating / Financing Profit values from Screener.in Quarterly Results (plotted using {{lag}}).',
     aliasLabels: {
       primaryKeyword: 'operating profit',
       primaryLabel: 'Rolling TTM Operating Profit (₹ Cr)',
@@ -397,6 +401,8 @@ const METRIC_SPECS: ScreenerMetricSpec[] = [
     section: 'quarters',
     keywords: ['net profit'],
     rollingWindow: 4,
+    derivationNote:
+      'Rolling sum of the last 4 reported quarterly Net Profit values from Screener.in Quarterly Results (includes reported other/exceptional income; plotted using {{lag}}).',
   },
   {
     key: 'ttm_eps',
@@ -408,6 +414,8 @@ const METRIC_SPECS: ScreenerMetricSpec[] = [
     section: 'quarters',
     keywords: ['eps in rs', 'eps'],
     rollingWindow: 4,
+    derivationNote:
+      'Rolling sum of the last 4 reported quarterly "EPS in Rs" values from Screener.in Quarterly Results (includes reported exceptional/other income and may differ from Screener.in normalized chart TTM EPS; plotted using {{lag}}).',
   },
 
   // Balance Sheet (1st-level)
@@ -736,6 +744,8 @@ const METRIC_SPECS: ScreenerMetricSpec[] = [
     unit: 'x',
     category: 'Valuation',
     isStepSeries: false,
+    derivationNote:
+      'Weekly Close Price ÷ Rolling 4Q reported "EPS in Rs" from Screener.in Quarterly Results (falls back to Yearly EPS when <4 quarters; {{lag}}; omits EPS ≤ ₹0.05 or P/E > 350x). Because reported EPS includes one-time/exceptional items, values may differ from Screener.in\'s normalized P/E chart.',
   },
   {
     key: 'val_q_pe',
@@ -744,14 +754,8 @@ const METRIC_SPECS: ScreenerMetricSpec[] = [
     unit: 'x',
     category: 'Valuation',
     isStepSeries: true,
-  },
-  {
-    key: 'val_y_pe',
-    label: 'Yearly P/E (x)',
-    shortLabel: 'Yearly P/E',
-    unit: 'x',
-    category: 'Valuation',
-    isStepSeries: true,
+    derivationNote:
+      'Weekly Close Price near each quarter\'s effective date ({{lag}}) ÷ Rolling 4Q reported "EPS in Rs" from Screener.in Quarterly Results (omits EPS ≤ ₹0.05 or P/E > 500x). Includes reported exceptional items and may differ from Screener.in\'s normalized P/E chart.',
   },
   {
     key: 'val_q_ev_ebitda',
@@ -760,14 +764,8 @@ const METRIC_SPECS: ScreenerMetricSpec[] = [
     unit: 'x',
     category: 'Valuation',
     isStepSeries: true,
-  },
-  {
-    key: 'val_y_ev_ebitda',
-    label: 'Yearly EV / EBITDA (x)',
-    shortLabel: 'Yearly EV/EBITDA',
-    unit: 'x',
-    category: 'Valuation',
-    isStepSeries: true,
+    derivationNote:
+      '(Weekly Price × Implied Split-Adjusted Shares + Latest Balance Sheet Borrowings) ÷ Rolling 4Q Operating Profit (EBITDA) at each quarter\'s effective date ({{lag}}; shares derived from Market Cap ÷ Price or Net Profit ÷ EPS; omits values ≤ 0 or > 250x).',
   },
   {
     key: 'val_q_pb',
@@ -776,14 +774,8 @@ const METRIC_SPECS: ScreenerMetricSpec[] = [
     unit: 'x',
     category: 'Valuation',
     isStepSeries: true,
-  },
-  {
-    key: 'val_y_pb',
-    label: 'Yearly P/B (x)',
-    shortLabel: 'Yearly P/B',
-    unit: 'x',
-    category: 'Valuation',
-    isStepSeries: true,
+    derivationNote:
+      '(Weekly Price × Implied Split-Adjusted Shares) ÷ Latest Balance Sheet Book Equity (Equity Capital + Reserves) at each quarter\'s effective date ({{lag}}; shares derived from Market Cap ÷ Price or Net Profit ÷ EPS; omits values ≤ 0 or > 250x).',
   },
   {
     key: 'val_q_mcap_sales',
@@ -792,14 +784,8 @@ const METRIC_SPECS: ScreenerMetricSpec[] = [
     unit: 'x',
     category: 'Valuation',
     isStepSeries: true,
-  },
-  {
-    key: 'val_y_mcap_sales',
-    label: 'Yearly Market Cap / Sales (x)',
-    shortLabel: 'Yearly MCap/Sales',
-    unit: 'x',
-    category: 'Valuation',
-    isStepSeries: true,
+    derivationNote:
+      '(Weekly Price × Implied Split-Adjusted Shares) ÷ Rolling 4Q Sales / Revenue from Screener.in Quarterly Results at each quarter\'s effective date ({{lag}}; shares derived from Market Cap ÷ Price or Net Profit ÷ EPS; omits values ≤ 0 or > 250x).',
   },
 ];
 
@@ -808,18 +794,37 @@ const METRIC_SPEC_BY_KEY = new Map<MetricKey, ScreenerMetricSpec>(
 );
 
 export const METRIC_OPTIONS: MetricDefinition[] = METRIC_SPECS.map(
-  ({ key, label, shortLabel, unit, category, isStepSeries }) => ({
+  ({ key, label, shortLabel, unit, category, isStepSeries, derivationNote }) => ({
     key,
     label,
     shortLabel,
     unit,
     category,
     isStepSeries,
+    ...(derivationNote ? { derivationNote } : {}),
   }),
 );
 
 export function getMetricDefinition(key: MetricKey): MetricDefinition {
   return METRIC_OPTIONS.find((m) => m.key === key) ?? METRIC_OPTIONS[0];
+}
+
+/**
+ * Returns a human-readable derivation explanation for metrics calculated in-app
+ * (Trailing 12M rolling sums and Valuation multiples), or null for Stock Price
+ * and metrics plotted directly from Screener.in tables.
+ */
+export function getMetricDerivationNote(
+  key: MetricKey,
+  reportingLagDays = 45,
+): string | null {
+  const spec = METRIC_SPEC_BY_KEY.get(key);
+  if (!spec?.derivationNote) return null;
+  const lagText =
+    reportingLagDays > 0
+      ? `+${reportingLagDays}d reporting lag`
+      : '0d lag (raw quarter-end dates)';
+  return spec.derivationNote.replace(/\{\{lag\}\}/g, lagText);
 }
 
 /**
@@ -856,6 +861,7 @@ export function getAvailableMetricOptions(peers: CompanyPeerData[]): MetricDefin
           unit: spec.unit,
           category: spec.category,
           isStepSeries: spec.isStepSeries,
+          ...(spec.derivationNote ? { derivationNote: spec.derivationNote } : {}),
         });
       }
       continue;
@@ -875,6 +881,7 @@ export function getAvailableMetricOptions(peers: CompanyPeerData[]): MetricDefin
           unit: spec.unit,
           category: spec.category,
           isStepSeries: spec.isStepSeries,
+          ...(spec.derivationNote ? { derivationNote: spec.derivationNote } : {}),
         });
       }
       continue;
@@ -933,10 +940,86 @@ export function getAvailableMetricOptions(peers: CompanyPeerData[]): MetricDefin
       unit: spec.unit,
       category: spec.category,
       isStepSeries: spec.isStepSeries,
+      ...(spec.derivationNote ? { derivationNote: spec.derivationNote } : {}),
     });
   }
 
   return available;
+}
+
+/**
+ * Default ordered chart panes loaded on startup covering Stock Price, Quarterly Results,
+ * Balance Sheet, Cash Flows, Ratios, Shareholding Pattern, and Quarterly Valuation.
+ * Bank-only (Gross/Net NPA) and non-bank-only (CWIP, Inventory Days, EV/EBITDA) items
+ * are automatically included whenever present in the active peer basket.
+ */
+export const DEFAULT_CHART_METRIC_KEYS: MetricKey[] = [
+  'stock_price',
+  // Quarterly Results
+  'q_sales',
+  'q_op',
+  'q_opm',
+  'q_pbt',
+  'q_eps',
+  'q_gross_npa',
+  'q_net_npa',
+  // Balance Sheet
+  'bs_borrowings',
+  'bs_other_liabilities',
+  'bs_cwip',
+  'bs_other_assets',
+  // Cash Flows
+  'cf_operating',
+  'cf_net',
+  // Ratios
+  'ratio_inventory_days',
+  // Shareholding Pattern
+  'shp_promoters',
+  'shp_fii',
+  'shp_dii',
+  'shp_public',
+  'shp_shareholders',
+  // Valuation
+  'val_q_pe',
+  'val_q_pb',
+  'val_q_ev_ebitda',
+  'val_q_mcap_sales',
+];
+
+export function buildDefaultChartPanes(
+  availableMetrics?: MetricDefinition[],
+): { id: string; metric: MetricKey }[] {
+  const validKeys =
+    availableMetrics && availableMetrics.length > 0
+      ? new Set(availableMetrics.map((m) => m.key))
+      : null;
+
+  const keys = validKeys
+    ? DEFAULT_CHART_METRIC_KEYS.filter((k) => validKeys.has(k))
+    : DEFAULT_CHART_METRIC_KEYS;
+
+  const finalKeys =
+    keys.length > 0
+      ? keys
+      : availableMetrics && availableMetrics.length > 0
+        ? [availableMetrics[0].key]
+        : ['stock_price' as MetricKey];
+
+  return finalKeys.map((metric, idx) => ({
+    id: `pane-default-${idx + 1}-${metric}`,
+    metric,
+  }));
+}
+
+export function reconcileChartPanesForAvailable(
+  currentPanes: { id: string; metric: MetricKey }[],
+  availableMetrics: MetricDefinition[],
+): { id: string; metric: MetricKey }[] {
+  if (availableMetrics.length === 0) return currentPanes;
+  const validKeys = new Set(availableMetrics.map((m) => m.key));
+  const filtered = currentPanes.filter((p) => validKeys.has(p.metric));
+  if (filtered.length > 0) return filtered;
+  return buildDefaultChartPanes(availableMetrics);
 }
 
 /**
@@ -1472,13 +1555,9 @@ function getCutoffMs(latestMs: number, range: TimeframeRange): number {
 function isValuationStepMetric(metric: MetricKey): boolean {
   return (
     metric === 'val_q_pe' ||
-    metric === 'val_y_pe' ||
     metric === 'val_q_ev_ebitda' ||
-    metric === 'val_y_ev_ebitda' ||
     metric === 'val_q_pb' ||
-    metric === 'val_y_pb' ||
-    metric === 'val_q_mcap_sales' ||
-    metric === 'val_y_mcap_sales'
+    metric === 'val_q_mcap_sales'
   );
 }
 
@@ -1658,44 +1737,16 @@ export function computeValuationSeriesForPeer(
     return out;
   }
 
-  if (metric === 'val_y_pe') {
-    const annualEps = buildStepSeriesFromTable(
-      peer.screener.profitLoss,
-      ['eps in rs', 'eps'],
-      reportingLagDays,
-      1,
-    );
-    const out: DatedPoint[] = [];
-    for (const pt of annualEps) {
-      if (pt.value <= 0.05) continue;
-      const price = lookupWeeklyPriceNearTimestamp(peer.weeklyPrices, pt.effectiveMs);
-      if (price === null) continue;
-      const pe = price / pt.value;
-      if (Number.isFinite(pe) && pe > 0 && pe <= 500) {
-        out.push({ effectiveMs: pt.effectiveMs, value: round2(pe), periodLabel: pt.periodLabel });
-      }
-    }
-    return out;
-  }
-
   const getSharesCr = buildSplitAdjustedSharesLookup(peer, reportingLagDays);
 
-  if (metric === 'val_q_ev_ebitda' || metric === 'val_y_ev_ebitda') {
+  if (metric === 'val_q_ev_ebitda') {
     // Only non-bank peers with 1st-level Operating Profit (EBITDA) + Balance Sheet Borrowings
-    const ebitdaSeries =
-      metric === 'val_q_ev_ebitda'
-        ? buildStepSeriesFromTable(
-            peer.screener.quarters,
-            ['operating profit'],
-            reportingLagDays,
-            4,
-          )
-        : buildStepSeriesFromTable(
-            peer.screener.profitLoss,
-            ['operating profit'],
-            reportingLagDays,
-            1,
-          );
+    const ebitdaSeries = buildStepSeriesFromTable(
+      peer.screener.quarters,
+      ['operating profit'],
+      reportingLagDays,
+      4,
+    );
     const borrowingsSeries = buildStepSeriesFromTable(
       peer.screener.balanceSheet,
       ['borrowings', 'borrowing'],
@@ -1764,39 +1815,13 @@ export function computeValuationSeriesForPeer(
     return out;
   }
 
-  if (metric === 'val_y_pb') {
-    const annualBookEquity = buildBookEquitySeries(peer, reportingLagDays, true);
-    if (annualBookEquity.length === 0) return [];
-
-    const out: DatedPoint[] = [];
-    for (const pt of annualBookEquity) {
-      if (pt.value <= 0) continue;
-      const price = lookupWeeklyPriceNearTimestamp(peer.weeklyPrices, pt.effectiveMs);
-      const sharesCr = getSharesCr(pt.effectiveMs);
-      if (price === null || sharesCr === null) continue;
-      const pb = (price * sharesCr) / pt.value;
-      if (Number.isFinite(pb) && pb > 0 && pb <= 250) {
-        out.push({ effectiveMs: pt.effectiveMs, value: round2(pb), periodLabel: pt.periodLabel });
-      }
-    }
-    return out;
-  }
-
-  if (metric === 'val_q_mcap_sales' || metric === 'val_y_mcap_sales') {
-    const salesSeries =
-      metric === 'val_q_mcap_sales'
-        ? buildStepSeriesFromTable(
-            peer.screener.quarters,
-            ['sales', 'revenue'],
-            reportingLagDays,
-            4,
-          )
-        : buildStepSeriesFromTable(
-            peer.screener.profitLoss,
-            ['sales', 'revenue'],
-            reportingLagDays,
-            1,
-          );
+  if (metric === 'val_q_mcap_sales') {
+    const salesSeries = buildStepSeriesFromTable(
+      peer.screener.quarters,
+      ['sales', 'revenue'],
+      reportingLagDays,
+      4,
+    );
     if (salesSeries.length === 0) return [];
 
     const out: DatedPoint[] = [];
@@ -1877,6 +1902,10 @@ export function clampZoomWindow(
   return { start: s, end: e };
 }
 
+const QUARTER_MS = (365.25 / 4) * 24 * 60 * 60 * 1000;
+const DEFAULT_PAST_QUARTERS = 13;
+const DEFAULT_FUTURE_QUARTERS = 4;
+
 export function getInitialZoomWindowForTimeframe(
   timeline: TimelineSlot[],
   range: TimeframeRange,
@@ -1885,7 +1914,7 @@ export function getInitialZoomWindowForTimeframe(
   if (total <= 1) return { start: 0, end: 0 };
   if (range === '5y') return { start: 0, end: total - 1 };
 
-  // Anchor 1Y / 3Y lookback strictly to the latest historical slot so forward guided periods stay visible
+  // Anchor lookback & forward window strictly to the latest historical slot
   let lastHistIdx = total - 1;
   for (let i = total - 1; i >= 0; i--) {
     if (!timeline[i].isFuture) {
@@ -1893,10 +1922,25 @@ export function getInitialZoomWindowForTimeframe(
       break;
     }
   }
+
   const lastHistMs = timeline[lastHistIdx].timestamp;
-  const cutoffMs = getCutoffMs(lastHistMs, range);
-  const startIdx = timeline.findIndex((slot) => slot.timestamp >= cutoffMs);
-  return clampZoomWindow(startIdx >= 0 ? startIdx : 0, total - 1, total);
+  const pastQuarters = range === '1y' ? 4 : DEFAULT_PAST_QUARTERS;
+  const startCutoffMs = lastHistMs - pastQuarters * QUARTER_MS;
+  const endCutoffMs = lastHistMs + DEFAULT_FUTURE_QUARTERS * QUARTER_MS;
+
+  const startIdx = timeline.findIndex((slot) => slot.timestamp >= startCutoffMs);
+
+  // Cap default right handle at +4 quarters beyond latest historical slot (or end of timeline if shorter)
+  let endIdx = lastHistIdx;
+  for (let i = lastHistIdx; i < total; i++) {
+    if (timeline[i].timestamp <= endCutoffMs) {
+      endIdx = i;
+    } else {
+      break;
+    }
+  }
+
+  return clampZoomWindow(startIdx >= 0 ? startIdx : 0, endIdx, total);
 }
 
 export function zoomWindowAroundCenter(

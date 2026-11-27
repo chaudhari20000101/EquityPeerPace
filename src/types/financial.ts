@@ -450,13 +450,9 @@ export type MetricKey =
   // Valuation
   | 'hist_pe'
   | 'val_q_pe'
-  | 'val_y_pe'
   | 'val_q_ev_ebitda'
-  | 'val_y_ev_ebitda'
   | 'val_q_pb'
-  | 'val_y_pb'
-  | 'val_q_mcap_sales'
-  | 'val_y_mcap_sales';
+  | 'val_q_mcap_sales';
 
 export interface MetricDefinition {
   key: MetricKey;
@@ -465,6 +461,8 @@ export interface MetricDefinition {
   unit: MetricUnit;
   category: MetricCategory;
   isStepSeries: boolean;
+  /** Present only for derived metrics computed in-app rather than taken directly from Screener.in tables */
+  derivationNote?: string;
 }
 
 export interface ChartPaneConfig {

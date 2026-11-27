@@ -1,30 +1,32 @@
 # EquityPeerPace — Design Specification (DS)
 
 **Document ID:** EPP-DS-001  
-**Version:** 1.2  
+**Version:** 1.3  
 **Product:** EquityPeerPace  
-**Stack:** React 19, TypeScript, Vite, Tailwind CSS v4, Recharts 3, Express.js, Cheerio
+**Stack:** React 19, TypeScript, Vite, Tailwind CSS v4, Recharts 3, jsPDF, Express.js, Cheerio
 
 ---
 
 ## 1. System Architecture
 
-EquityPeerPace follows a lightweight **Local-First SPA + Stateless Proxy** architecture. No hosted database is required: the Express server acts solely as a stateless CORS/scraping/AI proxy with a short-lived in-memory response cache, while all durable user state lives locally in Browser IndexedDB and `localStorage` (with portable `.json` file export/import).
+EquityPeerPace follows a lightweight **Local-First SPA + Stateless Proxy** architecture. No hosted database is required: the Express server acts solely as a stateless CORS/scraping/AI proxy with a short-lived in-memory response cache, while all durable user state lives locally in Browser IndexedDB and `localStorage` (with portable `.json`, offline `.html`, and vector `.pdf` exports).
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────┐
 │                        EquityPeerPace Browser SPA                          │
 │                                                                            │
-│  TopBar ──► DocumentationModal (raw Vite imports from /docs/*.md)          │
+│  TopBar ──► ThemeContext (Light/Dark) + DocumentationModal (/docs/*.md)    │
 │                                                                            │
 │  PeerBasketBar ◄──► Local Persistence & Offline Export Layer               │
 │                       ├── IndexedDB (equitypeerpace-local-db + migration)  │
 │                       ├── localStorage (equitypeerpace:guidance:v2)        │
 │                       ├── Portable Workspace .json Save / Load             │
-│                       └── Read-Only Interactive HTML Snapshot (Share HTML) │
+│                       ├── Read-Only Interactive HTML Snapshot (Share HTML) │
+│                       └── Vector Multi-Page PDF Report (Export PDF / jsPDF)│
 │                                                                            │
 │  Analytical Views (Pure Derived Models in src/utils/*.ts)                  │
-│   ├── MultiPaneCharts (Expanded 8 Full-Width Stack + Quick-Jump Strip)     │
+│   ├── MultiPaneCharts (24 Sector-Adaptive Defaults + MetricSelectorDropdown│
+│   │                    + 13Q→4Q Default Zoom + Derivation Banners + PDF)   │
 │   ├── PeerComparisonMatrix (Metrics Table + Side-by-Side PeerRadarChart)   │
 │   ├── GuidanceSection (Reliability Heatmap + GuidanceDriftChart + Trails)  │
 │   └── ScreenerTables (1st-Level Tables + Up to 3Y Projected P&L)           │
@@ -78,9 +80,15 @@ Import validation (`parseWorkspaceImportJson`) enforces:
 5. Rejection of empty or corrupted snapshots without mutating existing state.
 
 ### 2.4 Self-Contained Read-Only HTML Snapshot (`src/utils/htmlSnapshotExport.ts`)
-- **Pre-Aligned Payload (`ReadOnlySnapshotPayload`, `schemaVersion: 1`):** Compiles the exact master weekly timeline (5Y historical + up to 3Y forward guidance horizon), raw aligned series for every active chart pane, Low/Mid/High guidance overlays, Peer Matrix & Radar summaries, evaluated 4Q Reliability Heatmap & Guidance Drift series, sanitized revision trails/drivers, and full Screener tables + projected P&L columns.
-- **Zero-Dependency Inline Viewer:** Embeds the payload inside `<script id="equitypeerpace-snapshot-data" type="application/json">` alongside inline institutional CSS and a vanilla JavaScript DOM/SVG renderer (`createElement` / `createElementNS` / `textContent`). Because raw weekly values are embedded, the recipient can dynamically slice timeframe/zoom windows, rebase **Fair Comparison (0% Indexed)**, compute per-peer **Multi Y-Axis** domains, toggle peers/solo, scrub synchronized cross-pane hover crosshairs, toggle Drift curves, open the read-only Revision Trail drawer, and switch Financial Statement tabs completely offline (`file://`, 0 network requests).
+- **Pre-Aligned Payload (`ReadOnlySnapshotPayload`, `schemaVersion: 1`):** Compiles the exact master weekly timeline (5Y historical + up to 3Y forward guidance horizon), raw aligned series for every active chart pane, inline derivation notes, Low/Mid/High guidance overlays, Peer Matrix & Radar summaries, evaluated 4Q Reliability Heatmap & Guidance Drift series, sanitized revision trails/drivers, and full Screener tables + projected P&L columns.
+- **Zero-Dependency Inline Viewer:** Embeds the payload inside `<script id="equitypeerpace-snapshot-data" type="application/json">` alongside inline institutional CSS and a vanilla JavaScript DOM/SVG renderer (`createElement` / `createElementNS` / `textContent`). Because raw weekly values are embedded, the recipient can dynamically slice timeframe/zoom windows (defaulting to the last 13 quarters through next 4 quarters), rebase **Fair Comparison (0% Indexed)**, compute per-peer **Multi Y-Axis** domains, toggle peers/solo, scrub synchronized cross-pane hover crosshairs, toggle Drift curves, open the read-only Revision Trail drawer, and switch Financial Statement tabs completely offline (`file://`, 0 network requests).
 - **Filename Convention:** `equitypeerpace-snapshot-<UP_TO_4_TICKERS>-<YYYY-MM-DD>.html` (generated via `getSnapshotExportFilename`).
+
+### 2.5 High-Resolution Vector PDF Chart Report (`src/utils/pdfChartExport.ts`)
+- **Pure Vector Rendering (`jsPDF`):** Draws every chart directly with vector primitives (polylines, dashed/dotted guidance paths, verdict circles, multi-rail Y-axes, X-axis ticks, shaded forward guidance zone, and crisp Helvetica/Courier typography) on **A4 Landscape** pages (`297×210 mm`, **2 chart panes per page**). Avoids DOM raster capture (`html2canvas` Tailwind v4 `oklch` incompatibilities and DPI blur) and avoids `window.open` popups (downloads cleanly via Blob save).
+- **Text Sanitization (`sanitizePdfText`):** Normalizes Unicode currency/math glyphs (`₹` → `Rs.`, `÷` → `/`, `×` → `x`, `≤`/`≥`, em/en-dashes, arrows) into WinAnsi-safe text so built-in Helvetica and Courier PDF fonts never render garbled glyphs.
+- **Filter & Overlay Fidelity:** Page 1 renders an executive report banner capturing generation date, chart count, exact zoomed date span & week count, timeframe, scale mode (`0% Indexed` / `Multi Y-Axis` / `Shared Y-Axis`), reporting lag, guidance overlay state, hidden/solo peer filters, color-coded peer legend, and guidance legend. Each chart card renders its derivation note (when applicable), latest peer value ribbon, actual reported dots, and Low/Mid/High guidance overlays (`getPeerGuidanceDataKeys`).
+- **Filename Convention:** `EquityPeerPace_Charts_<UP_TO_4_TICKERS>_<YYYY-MM-DD>.pdf` (`getPdfExportFilename`).
 
 ---
 
@@ -117,21 +125,23 @@ $$\text{Drift \%} = \text{round}_1\left(\frac{\text{Actual} - \text{Mid}}{|\text
 3. **Groww** (charting API) — automatic backup 2, resampled onto canonical IST week-Friday slots.
 4. **User CSV Upload** (`/api/peer/import-price-csv`) — manual override supporting NSE/BSE/Yahoo/TradingView/Screener CSV date/close headers.
 
-### 3.4 Expanded 8 Default Chart Pane Configuration (`DEFAULT_PANES`)
-EquityPeerPace initializes a single-column full-width stack of 8 synchronized panes (`275px` plot height for Stock Price, `210px` for fundamental panes) in exact analytical sequence:
+### 3.4 Sector-Adaptive 24-Metric Default Stack (`DEFAULT_CHART_METRIC_KEYS`)
+EquityPeerPace initializes a single-column full-width stack from 24 ordered default keys across 7 categories (`buildDefaultChartPanes` + `reconcileChartPanesForAvailable`), automatically filtering unavailable sector-specific keys without creating duplicate `stock_price` panes:
 
-| # | MetricKey | Label | Unit |
-| :--- | :--- | :--- | :--- |
-| `01` | `stock_price` | Stock Price | `₹` |
-| `02` | `q_sales` | Quarterly Sales / Revenue | `₹ Cr` |
-| `03` | `q_opm` | Quarterly OPM / Financing Margin | `%` |
-| `04` | `q_net_profit` | Quarterly Net Profit | `₹ Cr` |
-| `05` | `q_eps` | Quarterly EPS | `₹` |
-| `06` | `hist_pe` | Historical P/E Ratio | `x` |
-| `07` | `ratio_roce` | ROCE | `%` |
-| `08` | `cf_operating` | Cash from Operating Activity | `₹ Cr` |
+| Category | Default Metric Keys (`DEFAULT_CHART_METRIC_KEYS`) | Sector Adaptation |
+| :--- | :--- | :--- |
+| **Stock Price (1)** | `stock_price` | Always included |
+| **Quarterly Results (7)** | `q_sales`, `q_op`, `q_opm`, `q_pbt`, `q_eps`, `q_gross_npa`, `q_net_npa` | `q_gross_npa` & `q_net_npa` load automatically for banks/mixed baskets and are omitted for non-bank baskets |
+| **Balance Sheet (4)** | `bs_borrowings`, `bs_other_liabilities`, `bs_cwip`, `bs_other_assets` | `bs_cwip` loads for non-banks/mixed baskets |
+| **Cash Flows (2)** | `cf_operating`, `cf_net` | Always included when reported |
+| **Ratios (1)** | `ratio_inventory_days` | Loads for non-banks/mixed baskets |
+| **Shareholding Pattern (5)** | `shp_promoters`, `shp_fii`, `shp_dii`, `shp_public`, `shp_shareholders` | Always included when reported |
+| **Quarterly Valuation (4)** | `val_q_pe`, `val_q_pb`, `val_q_ev_ebitda`, `val_q_mcap_sales` | `val_q_ev_ebitda` loads for non-banks/mixed baskets; yearly valuation items removed |
 
-When panes deviate from `DEFAULT_PANES`, `isDefaultPanes` evaluates `false` and exposes the **Reset 8 Defaults** control. Panes with zero finite points across all visible peers render a compact `112px` inline empty-state notice.
+- **Default Zoom Window (`getInitialZoomWindowForTimeframe`):** Automatically slices the initial zoom selection to the **last 13 quarters (~3.25Y historical) through the next 4 quarters (~1Y forward)** while keeping the entire multi-year timeline track available via Timeline Zoom Bar dragging, **Reset**, or `5Y`.
+- **Derivation Banners (`getMetricDerivationNote`):** Returns concise formula explanations strictly for derived **TTM** and **Valuation** metrics (excluding `stock_price` and direct Screener.in rows), rendered inline on each pane and embedded into PDF and HTML exports.
+- **Searchable Metric Guides & Keyboard Navigation (`src/utils/metricGuides.ts`, `MetricSelectorDropdown.tsx`):** Every `MetricKey` maps to a structured `{ what, peerCheck, direction }` guide with universal plus bank vs. non-bank guidance. `filterMetricCategories` powers live category-preserving search and `getNextMetricOptionKey` drives deterministic `ArrowDown`/`ArrowUp`/`PageDown`/`PageUp`/`Home`/`End` navigation.
+- When panes deviate from the sector default layout, **Reset Defaults** restores `buildDefaultChartPanes(availableMetrics)`. Panes with zero finite points across all visible peers render a compact `112px` inline empty-state notice.
 
 ---
 
@@ -140,10 +150,10 @@ When panes deviate from `DEFAULT_PANES`, `isDefaultPanes` evaluates `false` and 
 | Token / Rule | Specification |
 | :--- | :--- |
 | **Typography** | Display: `Plus Jakarta Sans` · Body: `Public Sans` · Numerals/Code: `IBM Plex Mono` (`tabular-nums`) |
-| **Surface Palette** | Canvas `#F8FAFC` (`bg-slate-50`), Card `#FFFFFF` (`bg-white`), Hairline Border `#E2E8F0` (`border-slate-200`) |
+| **Surface Palette (Light / Dark)** | Light: Canvas `#F8FAFC` (`bg-slate-50`), Card `#FFFFFF` (`bg-white`), Border `#E2E8F0` · Dark: Canvas `#020617` (`bg-slate-950`), Card `#0F172A` (`bg-slate-900`), Border `#1E293B` |
 | **Semantic Accents** | Cobalt `#2563EB` (primary CTA / Sales), Emerald `#059669` (beat / OPM), Amber `#D97706` (warning / PAT), Crimson `#DC2626` (miss / error), Violet `#7C3AED` (EPS) |
 | **Elevation** | Single-elevation flat cards (`1px` border); no nested cards-within-cards, no decorative `border-l-4` stripes, no pulsing status dots |
-| **Top Bar Contract** | Single row, 3 zones (`EquityPeerPace` — 5 single-line nav controls — 1 primary CTA) |
+| **Top Bar Contract** | Single row, 3 zones (`EquityPeerPace` — 5 single-line nav controls — Light/Dark toggle + 1 primary CTA) |
 
 ---
 

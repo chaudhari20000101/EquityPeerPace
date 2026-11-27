@@ -12,6 +12,8 @@ import {
   computeWeeklyPeSeries,
   findRowByKeywords,
   getAvailableMetricOptions,
+  getInitialZoomWindowForTimeframe,
+  getMetricDerivationNote,
   panZoomWindow,
   parsePeriodEndMs,
   zoomWindowAroundCenter,
@@ -232,6 +234,46 @@ test('zoomWindowAroundCenter and panZoomWindow zoom and scroll X-axis window saf
   const clamped = clampZoomWindow(-10, 2, 152, 12);
   assert.equal(clamped.start, 0);
   assert.equal(clamped.end, 12);
+});
+
+test('getInitialZoomWindowForTimeframe defaults to last 13 quarters and next 4 quarters when forward guidance extends further', () => {
+  const weekMs = 7 * 24 * 60 * 60 * 1000;
+  // 260 historical weeks (~5y ending 2026-11-27) + 130 future weeks (~2.5y up to May 2029)
+  const latestHistMs = Date.UTC(2026, 10, 27);
+  const timeline = [];
+  for (let i = -259; i <= 130; i++) {
+    const ts = latestHistMs + i * weekMs;
+    const d = new Date(ts);
+    const date = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(
+      d.getUTCDate(),
+    ).padStart(2, '0')}`;
+    timeline.push({ date, timestamp: ts, ...(i > 0 ? { isFuture: true } : {}) });
+  }
+
+  const lastHistIdx = 259;
+
+  // Default 3y window: last 13 quarters (~169 wks) + next 4 quarters (~52 wks), NOT all the way to May 2029
+  const defaultWin = getInitialZoomWindowForTimeframe(timeline, '3y');
+  const pastWeeks = lastHistIdx - defaultWin.start;
+  const futureWeeks = defaultWin.end - lastHistIdx;
+  assert.ok(pastWeeks >= 168 && pastWeeks <= 170, `Expected ~169 past weeks (13Q), got ${pastWeeks}`);
+  assert.ok(futureWeeks >= 51 && futureWeeks <= 53, `Expected ~52 future weeks (4Q), got ${futureWeeks}`);
+  assert.ok(defaultWin.end < timeline.length - 1, 'Default window should stop at +4Q instead of May 2029');
+
+  // 1y window: last 4 quarters (~52 wks) + next 4 quarters (~52 wks)
+  const oneYrWin = getInitialZoomWindowForTimeframe(timeline, '1y');
+  assert.ok(lastHistIdx - oneYrWin.start >= 51 && lastHistIdx - oneYrWin.start <= 53);
+  assert.ok(oneYrWin.end - lastHistIdx >= 51 && oneYrWin.end - lastHistIdx <= 53);
+
+  // 5y window: full range through end of forward guidance
+  const fiveYrWin = getInitialZoomWindowForTimeframe(timeline, '5y');
+  assert.deepEqual(fiveYrWin, { start: 0, end: timeline.length - 1 });
+
+  // Without future guidance, default 3y ends cleanly at the latest historical slot
+  const histOnlyTimeline = timeline.slice(0, lastHistIdx + 1);
+  const histOnlyWin = getInitialZoomWindowForTimeframe(histOnlyTimeline, '3y');
+  assert.equal(histOnlyWin.end, lastHistIdx);
+  assert.ok(lastHistIdx - histOnlyWin.start >= 168 && lastHistIdx - histOnlyWin.start <= 170);
 });
 
 test('buildAlignedPaneData slices to shared zoomWindow and re-indexes Fair Comparison to 0% at zoomed start', () => {
@@ -497,85 +539,98 @@ test('computes Quarterly and Yearly P/E, EV/EBITDA, P/B, and Market Cap/Sales va
     ],
   };
 
-  // 1) Yearly P/E
-  const yPe = computeValuationSeriesForPeer(peer, 'val_y_pe', 45);
-  assert.equal(yPe.length, 2);
-  assert.equal(yPe[0].periodLabel, 'Mar 2024');
-  assert.equal(yPe[0].value, 25);
-  assert.equal(yPe[1].periodLabel, 'Mar 2025');
-  assert.equal(yPe[1].value, 20);
-
-  // 2) Quarterly P/E (Rolling 4Q TTM EPS = 4 * 5 = 20 => P/E = 500 / 20 = 25x)
+  // 1) Quarterly P/E (Rolling 4Q TTM EPS = 4 * 5 = 20 => P/E = 500 / 20 = 25x)
   const qPe = computeValuationSeriesForPeer(peer, 'val_q_pe', 45);
   assert.ok(qPe.length >= 4);
   for (const pt of qPe) {
     assert.equal(pt.value, 25);
   }
 
-  // 3) Yearly EV / EBITDA (Mar 2024: (5000+1000)/400 = 15x; Mar 2025: (5000+500)/500 = 11x)
-  const yEv = computeValuationSeriesForPeer(peer, 'val_y_ev_ebitda', 45);
-  assert.equal(yEv.length, 2);
-  assert.equal(yEv[0].value, 15);
-  assert.equal(yEv[1].value, 11);
-
-  // 4) Quarterly EV / EBITDA
+  // 2) Quarterly EV / EBITDA
   const qEv = computeValuationSeriesForPeer(peer, 'val_q_ev_ebitda', 45);
   assert.ok(qEv.length >= 4);
   assert.ok(qEv.every((pt) => pt.value > 0));
 
-  // 5) Yearly P/B (only FY Mar dates: Mar 2024 -> 5.0x, Mar 2025 -> 2.5x)
-  const yPb = computeValuationSeriesForPeer(peer, 'val_y_pb', 45);
-  assert.equal(yPb.length, 2);
-  assert.equal(yPb[0].periodLabel, 'Mar 2024');
-  assert.equal(yPb[0].value, 5);
-  assert.equal(yPb[1].periodLabel, 'Mar 2025');
-  assert.equal(yPb[1].value, 2.5);
-
-  // 6) Quarterly P/B (includes Sep 2024 -> 4.0x and Dec 2024 carrying Sep BS -> 4.0x)
+  // 3) Quarterly P/B (includes Sep 2024 -> 4.0x and Dec 2024 carrying Sep BS -> 4.0x)
   const qPb = computeValuationSeriesForPeer(peer, 'val_q_pb', 45);
   const sepPb = qPb.find((pt) => pt.periodLabel === 'Sep 2024');
   assert.equal(sepPb?.value, 4);
 
-  // 7) Yearly Market Cap / Sales (Mar 2024: 5000/2000 = 2.5x; Mar 2025: 5000/2500 = 2.0x)
-  const yPs = computeValuationSeriesForPeer(peer, 'val_y_mcap_sales', 45);
-  assert.equal(yPs.length, 2);
-  assert.equal(yPs[0].value, 2.5);
-  assert.equal(yPs[1].value, 2);
-
-  // 8) Quarterly Market Cap / Sales
+  // 4) Quarterly Market Cap / Sales
   const qPs = computeValuationSeriesForPeer(peer, 'val_q_mcap_sales', 45);
   assert.ok(qPs.length >= 4);
 
-  // 9) All 9 Valuation metrics appear under Valuation category in getAvailableMetricOptions
+  // 5) Only Weekly + Quarterly Valuation metrics appear under Valuation (Yearly Valuation removed)
   const avail = getAvailableMetricOptions([peer]);
   const valKeys = avail.filter((m) => m.category === 'Valuation').map((m) => m.key);
-  for (const expectedKey of [
+  assert.deepEqual(valKeys, [
     'hist_pe',
     'val_q_pe',
-    'val_y_pe',
     'val_q_ev_ebitda',
-    'val_y_ev_ebitda',
     'val_q_pb',
-    'val_y_pb',
     'val_q_mcap_sales',
-    'val_y_mcap_sales',
-  ] as const) {
-    assert.ok(valKeys.includes(expectedKey), `Missing ${expectedKey} in Valuation category`);
-  }
+  ]);
+  assert.equal(
+    avail.some((m) => m.label.toLowerCase().includes('yearly') && m.category === 'Valuation'),
+    false,
+    'Yearly valuation options should not appear in the pane dropdown',
+  );
 
-  // 10) Aligned pane data emits actualDots for valuation series (e.g. Yearly EV/EBITDA)
+  // 6) Aligned pane data emits actualDots for quarterly valuation series (e.g. Quarterly P/B)
   const timeline = buildMasterWeeklyTimeline([peer], '5y');
   const aligned = buildAlignedPaneData({
     peers: [peer],
     timeline,
-    metric: 'val_y_ev_ebitda',
+    metric: 'val_q_pb',
     fairComparison: false,
     reportingLagDays: 45,
   });
   const dots = aligned.filter((r) => Boolean(r.actualDots?.['VALTEST']));
-  assert.equal(dots.length, 2);
-  assert.equal(dots[0]['VALTEST'], 15);
-  assert.equal(dots[1]['VALTEST'], 11);
+  assert.ok(dots.length >= 4);
+  assert.ok(dots.some((d) => d['VALTEST'] === 4));
+});
+
+test('getMetricDerivationNote returns explanations only for derived TTM and Valuation metrics (excluding Stock Price and direct Screener rows)', () => {
+  const derivedKeys = [
+    'ttm_sales',
+    'ttm_op',
+    'ttm_net_profit',
+    'ttm_eps',
+    'hist_pe',
+    'val_q_pe',
+    'val_q_ev_ebitda',
+    'val_q_pb',
+    'val_q_mcap_sales',
+  ] as const;
+
+  for (const key of derivedKeys) {
+    const note45 = getMetricDerivationNote(key, 45);
+    assert.ok(note45 && note45.length > 20, `Expected derivation note for ${key}`);
+    assert.ok(note45.includes('+45d reporting lag'), `Expected lag info in ${key} note`);
+
+    const note0 = getMetricDerivationNote(key, 0);
+    assert.ok(note0?.includes('0d lag'), `Expected 0d lag wording in ${key} note`);
+  }
+
+  const nonDerivedKeys = [
+    'stock_price',
+    'q_sales',
+    'q_eps',
+    'y_sales',
+    'y_net_profit',
+    'bs_borrowings',
+    'cf_operating',
+    'ratio_roce',
+    'shp_promoters',
+  ] as const;
+
+  for (const key of nonDerivedKeys) {
+    assert.equal(
+      getMetricDerivationNote(key, 45),
+      null,
+      `Did not expect derivation note for direct/price metric ${key}`,
+    );
+  }
 });
 
 test('single-stock mode builds actual-value historical price chart cleanly without synthetic projections', () => {

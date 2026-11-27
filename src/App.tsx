@@ -19,10 +19,12 @@ import type {
   TimeframeRange,
 } from './types/financial.ts';
 import {
+  buildDefaultChartPanes,
   findRowByKeywords,
   getAvailableMetricOptions,
   getLatestTtmBaseline,
   parsePeriodEndMs,
+  reconcileChartPanesForAvailable,
 } from './utils/valuation.ts';
 import {
   computeGuidanceCredibility,
@@ -132,30 +134,21 @@ function abortablePacingDelay(
   });
 }
 
-const DEFAULT_PANES: ChartPaneConfig[] = [
-  { id: 'pane-1', metric: 'stock_price' },
-  { id: 'pane-2', metric: 'q_sales' },
-  { id: 'pane-3', metric: 'q_opm' },
-  { id: 'pane-4', metric: 'q_net_profit' },
-  { id: 'pane-5', metric: 'q_eps' },
-  { id: 'pane-6', metric: 'hist_pe' },
-  { id: 'pane-7', metric: 'ratio_roce' },
-  { id: 'pane-8', metric: 'cf_operating' },
-];
+const DEFAULT_PANES: ChartPaneConfig[] = buildDefaultChartPanes();
 
 const EXTRA_PANE_DEFAULTS: MetricKey[] = [
-  'q_op',
+  'q_net_profit',
+  'hist_pe',
+  'ratio_roce',
+  'ratio_roe',
   'y_sales',
   'y_opm',
   'y_net_profit',
   'ttm_sales',
   'ttm_net_profit',
-  'bs_borrowings',
-  'cf_net',
-  'ratio_roe',
-  'shp_promoters',
-  'shp_fii',
-  'shp_dii',
+  'bs_reserves',
+  'bs_deposits',
+  'cf_fcf',
 ];
 
 function parseRawTickerInput(raw: string): string[] {
@@ -232,6 +225,7 @@ export default function App() {
   const [focalTicker, setFocalTicker] = useState<string | null>(DEFAULT_TICKERS[0]);
 
   const [panes, setPanes] = useState<ChartPaneConfig[]>(DEFAULT_PANES);
+  const [hasCustomizedPanes, setHasCustomizedPanes] = useState(false);
   const [hiddenTickers, setHiddenTickers] = useState<Set<string>>(() => new Set());
   const [soloTicker, setSoloTicker] = useState<string | null>(null);
 
@@ -590,21 +584,24 @@ export default function App() {
 
   const availableMetrics = useMemo(() => getAvailableMetricOptions(peers), [peers]);
 
-  // If user switches peer baskets (e.g. Banks -> Retail), reconcile any pane metric absent in the new basket
+  const defaultPanesForBasket = useMemo(
+    () => buildDefaultChartPanes(peers.length > 0 ? availableMetrics : undefined),
+    [peers.length, availableMetrics],
+  );
+
+  // Sync default panes cleanly for the active basket (e.g. Retail vs Banks) or reconcile custom panes without duplicates
   useEffect(() => {
     if (peers.length === 0 || availableMetrics.length === 0) return;
-    const validKeys = new Set(availableMetrics.map((m) => m.key));
     setPanes((prev) => {
-      let changed = false;
-      const next = prev.map((pane) => {
-        if (validKeys.has(pane.metric)) return pane;
-        changed = true;
-        const fallback = availableMetrics[0]?.key ?? 'stock_price';
-        return { ...pane, metric: fallback };
-      });
-      return changed ? next : prev;
+      const target = hasCustomizedPanes
+        ? reconcileChartPanesForAvailable(prev, availableMetrics)
+        : defaultPanesForBasket;
+      const same =
+        prev.length === target.length &&
+        prev.every((p, idx) => p.metric === target[idx]?.metric);
+      return same ? prev : target;
     });
-  }, [peers, availableMetrics]);
+  }, [peers.length, availableMetrics, hasCustomizedPanes, defaultPanesForBasket]);
 
   const credibilityByTicker = useMemo(() => {
     const map: Record<string, GuidanceCredibilitySummary> = {};
@@ -934,10 +931,12 @@ export default function App() {
   };
 
   const handlePaneMetricChange = (paneId: string, metric: MetricKey) => {
+    setHasCustomizedPanes(true);
     setPanes((prev) => prev.map((p) => (p.id === paneId ? { ...p, metric } : p)));
   };
 
   const handleAddPane = () => {
+    setHasCustomizedPanes(true);
     setPanes((prev) => {
       const validKeys = new Set(availableMetrics.map((m) => m.key));
       const used = new Set(prev.map((p) => p.metric));
@@ -953,10 +952,12 @@ export default function App() {
   };
 
   const handleRemovePane = (paneId: string) => {
+    setHasCustomizedPanes(true);
     setPanes((prev) => (prev.length <= 2 ? prev : prev.filter((p) => p.id !== paneId)));
   };
 
   const handleMovePane = (paneId: string, direction: 'up' | 'down') => {
+    setHasCustomizedPanes(true);
     setPanes((prev) => {
       const idx = prev.findIndex((p) => p.id === paneId);
       if (idx < 0) return prev;
@@ -970,6 +971,7 @@ export default function App() {
   };
 
   const handleReorderPanes = (fromIdx: number, toIdx: number) => {
+    setHasCustomizedPanes(true);
     setPanes((prev) => {
       if (
         fromIdx === toIdx ||
@@ -988,14 +990,15 @@ export default function App() {
   };
 
   const handleResetDefaultPanes = () => {
-    setPanes(DEFAULT_PANES.map((p) => ({ ...p })));
+    setHasCustomizedPanes(false);
+    setPanes(defaultPanesForBasket.map((p) => ({ ...p })));
   };
 
   const isDefaultPanes = useMemo(
     () =>
-      panes.length === DEFAULT_PANES.length &&
-      panes.every((p, idx) => p.metric === DEFAULT_PANES[idx]?.metric),
-    [panes],
+      panes.length === defaultPanesForBasket.length &&
+      panes.every((p, idx) => p.metric === defaultPanesForBasket[idx]?.metric),
+    [panes, defaultPanesForBasket],
   );
 
   const handleOpenExternalPrompt = useCallback(

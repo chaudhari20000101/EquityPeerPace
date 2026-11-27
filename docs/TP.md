@@ -1,7 +1,7 @@
 # EquityPeerPace — Test Plan (TP)
 
 **Document ID:** EPP-TP-001  
-**Version:** 1.2  
+**Version:** 1.3  
 **Product:** EquityPeerPace  
 **Verification Strategy:** Deterministic Unit Tests (`node:test`) + Static Build/Lint + Headless Browser E2E Verification
 
@@ -10,9 +10,9 @@
 ## 1. Test Objectives & Quality Gates
 
 Every EquityPeerPace release must satisfy four mandatory gates prior to sign-off:
-1. **Unit Test Gate (`npx tsx --test`):** 100% pass rate across all pure financial, guidance, drift, radar normalization, CSV parsing, and workspace persistence test suites.
+1. **Unit Test Gate (`node --import tsx --test`):** 100% pass rate across all pure financial, guidance, drift, radar normalization, metric guide/keyboard navigation, PDF export, HTML snapshot, server parser, and workspace persistence test suites.
 2. **TypeScript & Production Build Gate (`npm run build`):** Zero compilation or bundling errors.
-3. **Static Lint Gate (`npm run lint`):** Zero TypeScript/ESLint errors or unresolved symbols.
+3. **Static Lint Gate (`npm run lint`):** Zero TypeScript/ESLint errors or unresolved symbols (`tsc --noEmit`).
 4. **Headless Browser Verification (Playwright):** Live end-to-end validation across desktop (`1440×900`) and mobile (`390×844`) viewports with zero uncaught console errors and zero horizontal overflow.
 
 ---
@@ -21,11 +21,13 @@ Every EquityPeerPace release must satisfy four mandatory gates prior to sign-off
 
 | Suite | Module Covered | Key Test Cases |
 | :--- | :--- | :--- |
-| **Valuation & Radar** | `src/utils/valuation.test.ts` | Reporting lag offsets, period-end parsing, rolling TTM P/E, aligned chart panes, zoom window clamping, **Peer Radar 0–100 min-max normalization**, single-stock neutral `50` fallback, equal-value tie guard, missing metric null safety |
+| **Valuation, Zoom & Radar** | `src/utils/valuation.test.ts` | Reporting lag offsets, period-end parsing, rolling TTM P/E, quarterly valuation multiples (yearly valuation items excluded), **`getMetricDerivationNote`** (TTM & Valuation only), **`getInitialZoomWindowForTimeframe`** (last 13Q → next 4Q default), aligned chart panes, zoom window clamping, **Peer Radar 0–100 min-max normalization**, single-stock neutral `50` fallback, equal-value tie guard, missing metric null safety |
+| **Metric Guides & Keyboard Nav** | `src/utils/metricGuides.test.ts` | 100% `MetricKey` coverage in `METRIC_GUIDES` (`what`, `peerCheck`, `direction`), `filterMetricCategories` label/shortLabel/category filtering & empty-group pruning, `getNextMetricOptionKey` navigation (`ArrowDown`, `ArrowUp`, wrap-around, `PageDown`, `PageUp`, `Home`, `End`) |
+| **Vector PDF Export & Default Panes** | `src/utils/pdfChartExport.test.ts` | `DEFAULT_CHART_METRIC_KEYS` exact 24-pane order, `buildDefaultChartPanes` sector adaptation (Retail 22 panes, Bank with Gross/Net NPA, Mixed 24 panes), `reconcileChartPanesForAvailable` (no duplicate `stock_price`), `sanitizePdfText`, `getPdfExportFilename`, `buildChartsPdfDocument` multi-page `%PDF-` vector generation with applied filters & guidance overlays |
 | **Guidance, Heatmap & Drift** | `src/utils/guidance.test.ts` | Qualitative phrase parsing, revision direction classification, Promise-vs-Delivery verdicts, 4-quarter Reliability Heatmap aggregation, **Guidance Drift `%` midpoint delta math**, zero-midpoint guard, average drift & bias classification (`Conservative` / `Aggressive` / `Aligned`), legacy `peerpace:guidance:v2` / `peerlens:guidance:v2` → `equitypeerpace:guidance:v2` migration |
 | **Workspace Persistence** | `src/utils/localWorkspaceDb.test.ts` | `createWorkspaceExportJson` round-trip serialization, `parseWorkspaceImportJson` valid multi-peer + guidance import (including legacy `app: "PeerPace"` compatibility), rejection of invalid JSON / malformed peer payloads / empty snapshots, relative timestamp formatting |
-| **Read-Only HTML Snapshot** | `src/utils/htmlSnapshotExport.test.ts` | `buildReadOnlySnapshotPayload` fidelity across Expanded 8 panes, Radar, Guidance Drift & projected P&L; `getSnapshotExportFilename`; `sanitizeHttpUrl` (`http:`/`https:`-only); `serializeJsonForScriptTag` (`</script>` / `<!--` escaping); zero-CDN, zero-API, zero-mutation HTML invariants |
-| **Price & Screener Parsers** | `server/priceBackup.test.ts`, `server/screenerParser.test.ts` | Moneycontrol/Groww weekly grid alignment, multi-format historical price CSV parsing, 1st-level Screener HTML table extraction |
+| **Read-Only HTML Snapshot** | `src/utils/htmlSnapshotExport.test.ts` | `buildReadOnlySnapshotPayload` fidelity across panes, derivation notes, Radar, Guidance Drift & projected P&L; `getSnapshotExportFilename`; `sanitizeHttpUrl` (`http:`/`https:`-only); `serializeJsonForScriptTag` (`</script>` / `<!--` escaping); zero-CDN, zero-API, zero-mutation HTML invariants |
+| **Price & Screener Parsers** | `server/yahooFinance.test.ts`, `server/screenerParser.test.ts` | Yahoo Finance / backup weekly grid alignment, historical price parsing, 1st-level Screener HTML table extraction |
 
 ---
 
@@ -74,13 +76,13 @@ Every EquityPeerPace release must satisfy four mandatory gates prior to sign-off
   4. Test **Copy Markdown**, **Download `.md`**, and press `Escape` to close.
 - **Expected:** All five `/docs/*.md` specifications render cleanly with headings, tables, lists, and code blocks; modal closes smoothly on `Escape` or backdrop click.
 
-### TC-07: Expanded 8 Default Panes, Quick-Jump Strip & Reset 8 Defaults
+### TC-07: Sector-Adaptive 24-Metric Default Stack, Quick-Jump Strip & Reset Defaults
 - **Steps:**
-  1. Load default peer basket at `1440×900` and inspect `#charts`.
-  2. Verify 8 full-width single-column panes render in exact order (`stock_price`, `q_sales`, `q_opm`, `q_net_profit`, `q_eps`, `hist_pe`, `ratio_roce`, `cf_operating`) along with the 8-button numbered **Pane Quick-Jump Strip**.
-  3. Confirm **Reset 8 Defaults** is hidden while on defaults.
-  4. Remove Pane 8, confirm **Reset 8 Defaults** appears, and click it.
-- **Expected:** Removing a pane drops count to 7 and reveals **Reset 8 Defaults**; clicking **Reset 8 Defaults** immediately restores all 8 default panes in order and hides the reset button.
+  1. Load default non-bank retail basket at `1440×900` and inspect `#charts`.
+  2. Verify all 22 applicable default panes load in exact order across Stock Price, Quarterly Results, Balance Sheet, Cash Flows, Ratios (`Inventory Days`), Shareholding Pattern, and Quarterly Valuation (omitting bank-only `Gross NPA %` and `Net NPA %` with zero duplicate `Stock Price` panes).
+  3. Switch to a banking stock and verify `Gross NPA %` / `Net NPA %` appear automatically while non-bank-only panes (`CWIP`, `Inventory Days`, `Quarterly EV/EBITDA`) are omitted cleanly.
+  4. Remove or change a pane, confirm **Reset Defaults** appears, and click it to restore the basket's default panes.
+- **Expected:** Sector-adaptive default stack renders accurately with matching numbered quick-jump buttons and clean 1-click reset.
 
 ### TC-08: Self-Contained Read-Only Interactive HTML Snapshot (`Share HTML`)
 - **Steps:**
@@ -89,7 +91,35 @@ Every EquityPeerPace release must satisfy four mandatory gates prior to sign-off
   3. Hover over Chart Pane 1 to verify synchronized cross-pane vertical crosshairs and floating tooltips.
   4. Toggle **Fair Comparison (0% Indexed)**, **Multi Y-Axis (Fit Peers)**, `1Y` timeframe, zoom sliders, Peer Matrix row focus, Peer Strength Radar, Guidance Drift metric toggles, read-only Revision Trail drawer (`Escape` close), and Financial Statement tabs.
   5. Audit the rendered DOM at both `1440×900` and `390×844`.
-- **Expected:** `0` external network requests, `0` console/page errors, `0px` horizontal overflow on desktop and mobile, all 8 SVG panes + 4-axis Radar + 4Q Heatmap/Drift + Financial tables interactive, and strict absence of all mutation, fetching, data-entry, and import/export controls (`Add Stock`, `Add Chart Pane`, `Add Range`, `Add Driver`, `Save JSON`, `Load JSON`, `Share HTML`, `Extract Guidance`, `Refresh`, `Import HTML`, `Price CSV`).
+- **Expected:** `0` external network requests, `0` console/page errors, `0px` horizontal overflow on desktop and mobile, all active SVG panes + inline derivation notes + 4-axis Radar + 4Q Heatmap/Drift + Financial tables interactive, and strict absence of all mutation, fetching, data-entry, and import/export controls.
+
+### TC-09: Searchable Metric Selector, Hover Guide Popups & Keyboard Navigation
+- **Steps:**
+  1. Open any chart pane's metric selector dropdown and verify category headings with indented `<optgroup>`-style metric rows and zero yearly valuation items.
+  2. Type a query (e.g., `"inventory"`) in the search filter and use `ArrowDown`, `ArrowUp`, `PageDown`, `PageUp`, `Home`, `End`, and `Enter` to highlight and select a metric.
+  3. Hover or keyboard-focus items and verify the **Metric Guide Popup** displays **What**, **Peer check**, and **Direction**; click the selected metric's **`(i)`** button to inspect the same guide.
+  4. Press `Escape` and confirm the dropdown closes and returns focus to the trigger button.
+- **Expected:** Smooth keyboard-driven filtering and selection, properly indented options, complete guide popups on hover/focus and `(i)`, and no yearly valuation metrics present.
+
+### TC-10: Derived Metric Explanation Banners & 13Q→4Q Default Zoom Window
+- **Steps:**
+  1. Inspect a derived pane (e.g., `Quarterly P/E`, `TTM Sales`) alongside a direct Screener pane (e.g., `Quarterly Sales`) and `Stock Price`.
+  2. Verify the inline **"How it's derived"** banner appears only on derived TTM and Valuation panes (not on `Stock Price` or direct Screener rows).
+  3. Load a basket with multi-year forward guidance extending beyond 4 quarters and check the Timeline Zoom Bar initial selection.
+- **Expected:** Formula banners accurately reflect reporting lag on derived panes only; default zoom selects the last 13 quarters through next 4 quarters while allowing drag/Reset/`5Y` expansion across the full track.
+
+### TC-11: High-Resolution Vector PDF Chart Export (`Export PDF`)
+- **Steps:**
+  1. Apply custom filters (e.g., `Fair Comparison (0% Indexed)` or `Multi Y-Axis`, hide 1 peer, adjust zoom window, enable Guidance Overlays).
+  2. Click **Export PDF** (`data-testid="export-charts-pdf-btn"`) in the charts header.
+  3. Open the downloaded `EquityPeerPace_Charts_<TICKERS>_<YYYY-MM-DD>.pdf` in a PDF viewer and zoom to 400%.
+- **Expected:** Crisp vector lines and text at 400% zoom, multi-page A4 landscape layout (2 panes/page), Page 1 executive filter & peer legend summary, derivation notes on derived panes, latest peer values, and accurate guidance bands/verdict markers matching the live UI without triggering `window.open`.
+
+### TC-12: Light / Dark Theme Toggle
+- **Steps:**
+  1. Click the **Dark / Light** toggle in Top Bar Zone 3 and inspect Charts, Peer Matrix, Radar, Guidance Heatmap/Drift, Metric Selector popups, and Docs Modal.
+  2. Reload the page.
+- **Expected:** All components switch cleanly with high-contrast readable typography and persist the selected theme across reloads.
 
 ---
 
