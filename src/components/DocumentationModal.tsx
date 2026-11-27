@@ -262,7 +262,7 @@ function highlightQuery(text: string, query: string): ReactNode {
   if (parts.length === 1) return text;
   return parts.map((part, idx) =>
     idx % 2 === 1 ? (
-      <mark key={idx} className="bg-amber-200/80 text-slate-900 rounded-xs px-0.5">
+      <mark key={idx} className="bg-amber-200/80 dark:bg-amber-400/30 text-slate-900 dark:text-amber-100 rounded-xs px-0.5">
         {part}
       </mark>
     ) : (
@@ -284,7 +284,7 @@ function renderInlineMarkdown(text: string, query: string): ReactNode {
       return (
         <code
           key={idx}
-          className="font-mono text-[12px] bg-slate-100 text-slate-800 px-1.5 py-0.5 rounded border border-slate-200"
+          className="font-mono text-[12px] bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700"
         >
           {highlightQuery(seg.slice(1, -1), query)}
         </code>
@@ -292,14 +292,14 @@ function renderInlineMarkdown(text: string, query: string): ReactNode {
     }
     if (seg.startsWith('**') && seg.endsWith('**') && seg.length >= 4) {
       return (
-        <strong key={idx} className="font-semibold text-slate-900">
+        <strong key={idx} className="font-semibold text-slate-900 dark:text-slate-100">
           {highlightQuery(seg.slice(2, -2), query)}
         </strong>
       );
     }
     if (seg.startsWith('*') && seg.endsWith('*') && seg.length >= 2) {
       return (
-        <em key={idx} className="italic text-slate-800">
+        <em key={idx} className="italic text-slate-800 dark:text-slate-200">
           {highlightQuery(seg.slice(1, -1), query)}
         </em>
       );
@@ -401,7 +401,7 @@ export function DocumentationModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-3 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 dark:bg-slate-950/75 backdrop-blur-[1px] p-3 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="docs-modal-title"
@@ -410,19 +410,19 @@ export function DocumentationModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-white border border-slate-200 rounded-lg shadow-xl w-full max-w-6xl h-[88vh] flex flex-col overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl w-full max-w-6xl h-[88vh] flex flex-col overflow-hidden">
         {/* Top Modal Header */}
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-4 bg-white shrink-0">
+        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4 bg-white dark:bg-slate-900 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <BookOpen className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
+            <BookOpen className="w-4 h-4 text-blue-700 dark:text-blue-400 shrink-0" aria-hidden="true" />
             <div className="min-w-0">
               <h2
                 id="docs-modal-title"
-                className="font-display text-base font-bold text-slate-900 truncate"
+                className="font-display text-base font-bold text-slate-900 dark:text-slate-100 truncate"
               >
                 EquityPeerPace Documentation
               </h2>
-              <p className="text-xs text-slate-500 truncate">
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                 Live specifications sourced directly from <span className="font-mono">/docs/{activeDoc.fileName}</span>
               </p>
             </div>
@@ -432,11 +432,11 @@ export function DocumentationModal({
             <button
               type="button"
               onClick={() => void handleCopyMarkdown()}
-              className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {copied ? (
                 <>
-                  <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                  <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
                   <span>Copied</span>
                 </>
               ) : (
@@ -449,7 +449,7 @@ export function DocumentationModal({
             <button
               type="button"
               onClick={handleDownloadMarkdown}
-              className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Download</span>
@@ -459,7 +459,7 @@ export function DocumentationModal({
               onClick={onClose}
               aria-label="Close documentation modal"
               data-testid="close-docs-modal-btn"
-              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+              className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -467,9 +467,9 @@ export function DocumentationModal({
         </div>
 
         {/* Document Tabs + In-Doc Search Bar */}
-        <div className="px-5 py-2.5 border-b border-slate-200 bg-slate-50/70 flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0">
+        <div className="px-5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0">
           <div
-            className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-md overflow-x-auto"
+            className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-md overflow-x-auto"
             role="tablist"
             aria-label="EquityPeerPace documentation files"
             data-testid="docs-tab-list"
@@ -487,13 +487,13 @@ export function DocumentationModal({
                   title={`${doc.shortLabel} — ${doc.title}`}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     isActive
-                      ? 'bg-white text-slate-900 shadow-xs font-semibold'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   <FileText className="w-3.5 h-3.5 opacity-75" aria-hidden="true" />
                   <span className="font-mono font-semibold">{doc.shortLabel}</span>
-                  <span className="hidden xl:inline text-slate-500 font-normal">
+                  <span className="hidden xl:inline text-slate-500 dark:text-slate-400 font-normal">
                     · {doc.tabLabel}
                   </span>
                 </button>
@@ -503,7 +503,7 @@ export function DocumentationModal({
 
           <div className="relative flex items-center w-full md:w-64 shrink-0">
             <Search
-              className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none"
+              className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-2.5 pointer-events-none"
               aria-hidden="true"
             />
             <input
@@ -513,11 +513,11 @@ export function DocumentationModal({
               placeholder={`Search ${activeDoc.fileName}...`}
               aria-label="Search within active document"
               data-testid="docs-search-input"
-              className="w-full h-8 pl-8 pr-16 text-xs bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full h-8 pl-8 pr-16 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
             {searchQuery.trim() && (
               <span
-                className="absolute right-2.5 text-[11px] font-mono tabular-nums text-slate-500"
+                className="absolute right-2.5 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400"
                 data-testid="docs-search-count"
               >
                 {matchCount} {matchCount === 1 ? 'hit' : 'hits'}
@@ -531,9 +531,9 @@ export function DocumentationModal({
           {/* Section Outline */}
           <aside
             aria-label="Document section outline"
-            className="hidden lg:block w-60 border-r border-slate-200 bg-slate-50/40 overflow-y-auto p-4 shrink-0"
+            className="hidden lg:block w-60 border-r border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/60 overflow-y-auto p-4 shrink-0"
           >
-            <div className="text-[11px] font-semibold text-slate-500 mb-2.5">
+            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-2.5">
               On This Page ({activeDoc.fileName})
             </div>
             <nav className="space-y-1">
@@ -544,10 +544,10 @@ export function DocumentationModal({
                     key={h.id}
                     type="button"
                     onClick={() => handleJumpToHeading(h.id)}
-                    className={`block w-full text-left text-xs py-1 rounded hover:text-blue-700 transition-colors truncate cursor-pointer ${
+                    className={`block w-full text-left text-xs py-1 rounded hover:text-blue-700 dark:hover:text-blue-400 transition-colors truncate cursor-pointer ${
                       h.level === 3
-                        ? 'pl-3 text-slate-500'
-                        : 'font-medium text-slate-700'
+                        ? 'pl-3 text-slate-500 dark:text-slate-400'
+                        : 'font-medium text-slate-700 dark:text-slate-300'
                     }`}
                     title={cleanHeading}
                   >
@@ -562,7 +562,7 @@ export function DocumentationModal({
           <article
             ref={scrollContainerRef}
             data-testid="docs-content-pane"
-            className="flex-1 overflow-y-auto px-5 sm:px-8 py-6 space-y-4 text-sm text-slate-700 leading-relaxed"
+            className="flex-1 overflow-y-auto px-5 sm:px-8 py-6 space-y-4 text-sm text-slate-700 dark:text-slate-300 leading-relaxed"
           >
             {blocks.map((block, idx) => {
               switch (block.type) {
@@ -572,7 +572,7 @@ export function DocumentationModal({
                       <h1
                         key={idx}
                         id={block.id}
-                        className="font-display text-2xl font-bold text-slate-900 tracking-tight pb-2 border-b border-slate-200"
+                        className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight pb-2 border-b border-slate-200 dark:border-slate-800"
                       >
                         {renderInlineMarkdown(block.text, searchQuery)}
                       </h1>
@@ -583,7 +583,7 @@ export function DocumentationModal({
                       <h2
                         key={idx}
                         id={block.id}
-                        className="font-display text-lg font-bold text-slate-900 tracking-tight pt-3 scroll-mt-4"
+                        className="font-display text-lg font-bold text-slate-900 dark:text-slate-100 tracking-tight pt-3 scroll-mt-4"
                       >
                         {renderInlineMarkdown(block.text, searchQuery)}
                       </h2>
@@ -594,7 +594,7 @@ export function DocumentationModal({
                       <h3
                         key={idx}
                         id={block.id}
-                        className="font-display text-sm font-bold text-slate-900 pt-2 scroll-mt-4"
+                        className="font-display text-sm font-bold text-slate-900 dark:text-slate-100 pt-2 scroll-mt-4"
                       >
                         {renderInlineMarkdown(block.text, searchQuery)}
                       </h3>
@@ -604,7 +604,7 @@ export function DocumentationModal({
                     <h4
                       key={idx}
                       id={block.id}
-                      className="text-xs font-bold text-slate-800 pt-1"
+                      className="text-xs font-bold text-slate-800 dark:text-slate-200 pt-1"
                     >
                       {renderInlineMarkdown(block.text, searchQuery)}
                     </h4>
@@ -613,19 +613,19 @@ export function DocumentationModal({
 
                 case 'paragraph':
                   return (
-                    <p key={idx} className="text-sm text-slate-700 leading-relaxed max-w-4xl">
+                    <p key={idx} className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed max-w-4xl">
                       {renderInlineMarkdown(block.text, searchQuery)}
                     </p>
                   );
 
                 case 'hr':
-                  return <hr key={idx} className="border-slate-200 my-4" />;
+                  return <hr key={idx} className="border-slate-200 dark:border-slate-800 my-4" />;
 
                 case 'blockquote':
                   return (
                     <blockquote
                       key={idx}
-                      className="p-3.5 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-700 leading-relaxed"
+                      className="p-3.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-md text-xs text-slate-700 dark:text-slate-300 leading-relaxed"
                     >
                       {renderInlineMarkdown(block.text, searchQuery)}
                     </blockquote>
@@ -635,7 +635,7 @@ export function DocumentationModal({
                   return (
                     <pre
                       key={idx}
-                      className="p-4 bg-slate-900 text-slate-100 rounded-md overflow-x-auto text-xs font-mono leading-relaxed"
+                      className="p-4 bg-slate-900 dark:bg-slate-950 text-slate-100 dark:border dark:border-slate-800 rounded-md overflow-x-auto text-xs font-mono leading-relaxed"
                     >
                       <code>{block.code}</code>
                     </pre>
@@ -645,7 +645,7 @@ export function DocumentationModal({
                   return (
                     <ul key={idx} className="list-disc pl-5 space-y-1.5 max-w-4xl">
                       {block.items.map((item, itemIdx) => (
-                        <li key={itemIdx} className="text-sm text-slate-700">
+                        <li key={itemIdx} className="text-sm text-slate-700 dark:text-slate-300">
                           {renderInlineMarkdown(item, searchQuery)}
                         </li>
                       ))}
@@ -656,7 +656,7 @@ export function DocumentationModal({
                   return (
                     <ol key={idx} className="list-decimal pl-5 space-y-1.5 max-w-4xl">
                       {block.items.map((item, itemIdx) => (
-                        <li key={itemIdx} className="text-sm text-slate-700">
+                        <li key={itemIdx} className="text-sm text-slate-700 dark:text-slate-300">
                           {renderInlineMarkdown(item, searchQuery)}
                         </li>
                       ))}
@@ -667,12 +667,12 @@ export function DocumentationModal({
                   return (
                     <div
                       key={idx}
-                      className="border border-slate-200 rounded-md overflow-hidden"
+                      className="border border-slate-200 dark:border-slate-800 rounded-md overflow-hidden"
                     >
                       <div className="overflow-x-auto">
                         <table className="w-full text-xs border-collapse">
                           <thead>
-                            <tr className="bg-slate-50 border-b border-slate-200 text-slate-700">
+                            <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200">
                               {block.headers.map((header, hIdx) => (
                                 <th
                                   key={hIdx}
@@ -684,13 +684,13 @@ export function DocumentationModal({
                               ))}
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-100">
+                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                             {block.rows.map((row, rIdx) => (
-                              <tr key={rIdx} className="hover:bg-slate-50/70">
+                              <tr key={rIdx} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                                 {row.map((cell, cIdx) => (
                                   <td
                                     key={cIdx}
-                                    className="py-2 px-3 text-slate-700 align-top"
+                                    className="py-2 px-3 text-slate-700 dark:text-slate-300 align-top"
                                   >
                                     {renderInlineMarkdown(cell, searchQuery)}
                                   </td>

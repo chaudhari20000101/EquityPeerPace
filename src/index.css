@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
@@ -10,6 +11,10 @@
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+  }
+
+  html.dark {
+    color-scheme: dark;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -38,4 +43,16 @@
 
 .screener-scroll::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
+}
+
+.dark .screener-scroll::-webkit-scrollbar-track {
+  background: #0f172a;
+}
+
+.dark .screener-scroll::-webkit-scrollbar-thumb {
+  background: #334155;
+}
+
+.dark .screener-scroll::-webkit-scrollbar-thumb:hover {
+  background: #475569;
 }

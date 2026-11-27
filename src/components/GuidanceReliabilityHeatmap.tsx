@@ -37,22 +37,26 @@ function getTierBadgeStyle(tier: ReliabilityTier): {
     case 'High':
       return {
         label: 'High Reliability',
-        className: 'bg-emerald-50 text-emerald-800 border border-emerald-200',
+        className:
+          'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/80',
       };
     case 'Moderate':
       return {
         label: 'Moderate',
-        className: 'bg-amber-50 text-amber-800 border border-amber-200',
+        className:
+          'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/80',
       };
     case 'Low':
       return {
         label: 'Low Reliability',
-        className: 'bg-red-50 text-red-800 border border-red-200',
+        className:
+          'bg-red-50 dark:bg-red-950/60 text-red-800 dark:text-red-300 border border-red-200 dark:border-red-800/80',
       };
     default:
       return {
         label: 'No 4Q Data',
-        className: 'bg-slate-100 text-slate-600 border border-slate-200',
+        className:
+          'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700',
       };
   }
 }
@@ -67,37 +71,43 @@ function getQuarterBadgeStyle(status: HeatmapQuarterStatus): {
       return {
         shortText: 'In',
         label: 'In Range',
-        className: 'bg-blue-50 text-blue-800 border border-blue-200',
+        className:
+          'bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800/80',
       };
     case 'beat':
       return {
         shortText: 'Beat',
         label: 'Beat Range',
-        className: 'bg-emerald-50 text-emerald-800 border border-emerald-200',
+        className:
+          'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/80',
       };
     case 'mixed':
       return {
         shortText: 'Mix',
         label: 'Mixed',
-        className: 'bg-amber-50 text-amber-800 border border-amber-200',
+        className:
+          'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/80',
       };
     case 'missed':
       return {
         shortText: 'Miss',
         label: 'Missed',
-        className: 'bg-red-50 text-red-800 border border-red-200',
+        className:
+          'bg-red-50 dark:bg-red-950/60 text-red-800 dark:text-red-300 border border-red-200 dark:border-red-800/80',
       };
     case 'pending':
       return {
         shortText: 'Pend',
         label: 'Pending',
-        className: 'bg-slate-100 text-slate-700 border border-slate-200',
+        className:
+          'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700',
       };
     default:
       return {
         shortText: '—',
         label: 'Not Guided',
-        className: 'bg-slate-50 text-slate-400 border border-slate-200/80',
+        className:
+          'bg-slate-50 dark:bg-slate-800/50 text-slate-400 dark:text-slate-500 border border-slate-200/80 dark:border-slate-700/80',
       };
   }
 }
@@ -111,33 +121,41 @@ function getCellBadgeStyle(status: HeatmapCellStatus): {
     case 'in_range':
       return {
         label: 'In Range',
-        cellClass: 'bg-blue-50/70 border-blue-200 hover:bg-blue-50',
-        badgeClass: 'bg-blue-100 text-blue-800 border border-blue-200',
+        cellClass:
+          'bg-blue-50/70 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800/80 hover:bg-blue-50 dark:hover:bg-blue-950/70',
+        badgeClass:
+          'bg-blue-100 dark:bg-blue-900/70 text-blue-800 dark:text-blue-200 border border-blue-200 dark:border-blue-700',
       };
     case 'beat':
       return {
         label: 'Beat',
-        cellClass: 'bg-emerald-50/70 border-emerald-200 hover:bg-emerald-50',
-        badgeClass: 'bg-emerald-100 text-emerald-800 border border-emerald-200',
+        cellClass:
+          'bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/80 hover:bg-emerald-50 dark:hover:bg-emerald-950/70',
+        badgeClass:
+          'bg-emerald-100 dark:bg-emerald-900/70 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-700',
       };
     case 'missed':
       return {
         label: 'Missed',
-        cellClass: 'bg-red-50/70 border-red-200 hover:bg-red-50',
-        badgeClass: 'bg-red-100 text-red-800 border border-red-200',
+        cellClass:
+          'bg-red-50/70 dark:bg-red-950/40 border-red-200 dark:border-red-800/80 hover:bg-red-50 dark:hover:bg-red-950/70',
+        badgeClass:
+          'bg-red-100 dark:bg-red-900/70 text-red-800 dark:text-red-200 border border-red-200 dark:border-red-700',
       };
     case 'pending':
       return {
         label: 'Pending',
-        cellClass: 'bg-amber-50/50 border-amber-200 hover:bg-amber-50',
-        badgeClass: 'bg-amber-100 text-amber-800 border border-amber-200',
+        cellClass:
+          'bg-amber-50/50 dark:bg-amber-950/35 border-amber-200 dark:border-amber-800/80 hover:bg-amber-50 dark:hover:bg-amber-950/60',
+        badgeClass:
+          'bg-amber-100 dark:bg-amber-900/70 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-700',
       };
     default:
       return {
         label: '—',
         cellClass:
-          'bg-slate-50/60 border-dashed border-slate-200 hover:border-blue-400 hover:bg-blue-50/30',
-        badgeClass: 'text-slate-400',
+          'bg-slate-50/60 dark:bg-slate-800/40 border-dashed border-slate-200 dark:border-slate-700 hover:border-blue-400 dark:hover:border-blue-500 hover:bg-blue-50/30 dark:hover:bg-blue-950/30',
+        badgeClass: 'text-slate-400 dark:text-slate-500',
       };
   }
 }
@@ -175,8 +193,8 @@ export function PeerGuidanceSummaryCard({
       onClick={onSelect}
       className={`w-full text-left p-3.5 rounded-md border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
         isSelected
-          ? 'bg-white border-blue-600 ring-1 ring-blue-600/20'
-          : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/50'
+          ? 'bg-white dark:bg-slate-900 border-blue-600 dark:border-blue-500 ring-1 ring-blue-600/20 dark:ring-blue-500/30'
+          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50/50 dark:hover:bg-slate-800/50'
       }`}
     >
       {/* Top row: Ticker + Reliability Badge */}
@@ -187,11 +205,11 @@ export function PeerGuidanceSummaryCard({
             style={{ backgroundColor: peerColor }}
             aria-hidden="true"
           />
-          <span className="font-mono text-xs font-bold text-slate-900 truncate">
+          <span className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
             {peer.ticker}
           </span>
           {entryCount > 0 && (
-            <span className="text-[11px] font-mono tabular-nums text-slate-500 shrink-0">
+            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
               ({entryCount})
             </span>
           )}
@@ -208,7 +226,7 @@ export function PeerGuidanceSummaryCard({
       </div>
 
       {/* Company Name */}
-      <div className="text-[11px] text-slate-500 truncate mt-0.5" title={peer.companyName}>
+      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5" title={peer.companyName}>
         {peer.companyName}
       </div>
 
@@ -285,15 +303,15 @@ export function GuidanceReliabilityHeatmap({
   return (
     <div
       data-testid="guidance-reliability-heatmap"
-      className="px-5 py-4 border-b border-slate-200 bg-white space-y-3"
+      className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3"
     >
       {/* Header Row: Title + Reliability Summary Badges + Legend */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <h4 className="text-xs font-bold text-slate-900 tracking-tight">
+          <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 tracking-tight">
             Guidance Reliability Heatmap
           </h4>
-          <span className="text-xs text-slate-500">· Last 4 Reported Quarters</span>
+          <span className="text-xs text-slate-500 dark:text-slate-400">· Last 4 Reported Quarters</span>
           <span
             data-testid="heatmap-reliability-tier-badge"
             className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded whitespace-nowrap ${tierInfo.className}`}
@@ -308,34 +326,37 @@ export function GuidanceReliabilityHeatmap({
         </div>
 
         {/* Quantitative Breakdown + Color Legend */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 dark:text-slate-400">
           <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-            <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-blue-100 text-blue-800 border border-blue-200">
+            <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-blue-100 dark:bg-blue-900/70 text-blue-800 dark:text-blue-200 border border-blue-200 dark:border-blue-700">
               In Range
             </span>
-            <span className="font-mono tabular-nums font-medium text-slate-800">
+            <span className="font-mono tabular-nums font-medium text-slate-800 dark:text-slate-200">
               {heatmap.inRangeCount}
             </span>
           </span>
           <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-            <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
+            <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-emerald-100 dark:bg-emerald-900/70 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-700">
               Beat
             </span>
-            <span className="font-mono tabular-nums font-medium text-slate-800">
+            <span className="font-mono tabular-nums font-medium text-slate-800 dark:text-slate-200">
               {heatmap.beatCount}
             </span>
           </span>
           <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-            <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-red-100 text-red-800 border border-red-200">
+            <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-red-100 dark:bg-red-900/70 text-red-800 dark:text-red-200 border border-red-200 dark:border-red-700">
               Missed
             </span>
-            <span className="font-mono tabular-nums font-medium text-slate-800">
+            <span className="font-mono tabular-nums font-medium text-slate-800 dark:text-slate-200">
               {heatmap.missedCount}
             </span>
           </span>
           {heatmap.strictInRangePct !== null && (
-            <span className="text-slate-500 font-mono tabular-nums whitespace-nowrap">
-              · Exact Band: <strong className="text-slate-800">{heatmap.strictInRangePct}%</strong>
+            <span className="text-slate-500 dark:text-slate-400 font-mono tabular-nums whitespace-nowrap">
+              · Exact Band:{' '}
+              <strong className="text-slate-800 dark:text-slate-200">
+                {heatmap.strictInRangePct}%
+              </strong>
             </span>
           )}
         </div>
@@ -343,14 +364,14 @@ export function GuidanceReliabilityHeatmap({
 
       {/* Heatmap Matrix Grid */}
       {heatmap.quarters.length === 0 ? (
-        <div className="text-xs text-slate-500 py-2">
+        <div className="text-xs text-slate-500 dark:text-slate-400 py-2">
           Quarterly Screener.in history is not available for {ticker} yet.
         </div>
       ) : (
         <div className="overflow-x-auto screener-scroll">
           <div className="min-w-[620px]">
             {/* Column Headers (Last 4 Quarters + Row Hit Rate) */}
-            <div className="grid grid-cols-[150px_repeat(4,minmax(0,1fr))_92px] gap-2 pb-1.5 text-[11px] font-semibold text-slate-600">
+            <div className="grid grid-cols-[150px_repeat(4,minmax(0,1fr))_92px] gap-2 pb-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
               <div className="pl-1">Metric</div>
               {heatmap.quarters.map((q) => {
                 const qStyle = getQuarterBadgeStyle(q.status);
@@ -359,7 +380,9 @@ export function GuidanceReliabilityHeatmap({
                     key={q.quarterEndDate}
                     className="flex items-center justify-between gap-1 px-1"
                   >
-                    <span className="font-mono text-slate-800">{q.quarterLabel}</span>
+                    <span className="font-mono text-slate-800 dark:text-slate-200">
+                      {q.quarterLabel}
+                    </span>
                     {q.evaluatedCount > 0 && (
                       <span
                         className={`px-1.5 py-0.5 text-[9px] font-semibold rounded whitespace-nowrap ${qStyle.className}`}
@@ -383,19 +406,19 @@ export function GuidanceReliabilityHeatmap({
                     : null;
                 const rowRateClass =
                   rowHitPct === null
-                    ? 'text-slate-400'
+                    ? 'text-slate-400 dark:text-slate-500'
                     : rowHitPct >= 75
-                      ? 'text-emerald-700'
+                      ? 'text-emerald-700 dark:text-emerald-400'
                       : rowHitPct >= 50
-                        ? 'text-amber-700'
-                        : 'text-red-700';
+                        ? 'text-amber-700 dark:text-amber-400'
+                        : 'text-red-700 dark:text-red-400';
 
                 return (
                   <div
                     key={row.metric}
                     className="grid grid-cols-[150px_repeat(4,minmax(0,1fr))_92px] gap-2 items-stretch"
                   >
-                    <div className="flex items-center pl-1 text-xs font-medium text-slate-800">
+                    <div className="flex items-center pl-1 text-xs font-medium text-slate-800 dark:text-slate-200">
                       {row.label}
                     </div>
 
@@ -427,17 +450,17 @@ export function GuidanceReliabilityHeatmap({
                                   {style.label}
                                 </span>
                                 {cell.variancePct !== null && (
-                                  <span className="text-[10px] font-mono tabular-nums font-medium text-slate-600 whitespace-nowrap">
+                                  <span className="text-[10px] font-mono tabular-nums font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap">
                                     {formatPercent(cell.variancePct, 1, true)}
                                   </span>
                                 )}
                               </div>
-                              <div className="text-[10px] font-mono tabular-nums text-slate-700 truncate">
+                              <div className="text-[10px] font-mono tabular-nums text-slate-700 dark:text-slate-200 truncate">
                                 {cell.actual !== null
                                   ? `Act ${formatMetricActual(cell.actual, cell.metric)}`
                                   : 'Awaiting actual'}
                                 {cell.resolvedRange && (
-                                  <span className="text-slate-500">
+                                  <span className="text-slate-500 dark:text-slate-400">
                                     {' '}
                                     / {formatMetricBand(
                                       cell.resolvedRange.low,
@@ -449,7 +472,7 @@ export function GuidanceReliabilityHeatmap({
                               </div>
                             </div>
                           ) : (
-                            <div className="h-full min-h-[34px] flex items-center justify-center text-[11px] font-mono text-slate-400 group-hover:text-blue-700">
+                            <div className="h-full min-h-[34px] flex items-center justify-center text-[11px] font-mono text-slate-400 dark:text-slate-500 group-hover:text-blue-700 dark:group-hover:text-blue-400">
                               <span className="group-hover:hidden">—</span>
                               <span className="hidden group-hover:inline font-sans font-medium">
                                 + Log
@@ -477,10 +500,11 @@ export function GuidanceReliabilityHeatmap({
 
       {/* Subtle instructional caption when no quarterly guidance has been recorded yet */}
       {heatmap.evaluatedCount === 0 && (
-        <p className="text-[11px] text-slate-500">
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">
           Click any quarter cell above to log past quarterly guidance for{' '}
-          <strong className="font-mono text-slate-700">{ticker}</strong>, or use{' '}
-          <strong>Search Guidance</strong> / <strong>LLM Prompt &amp; Import</strong> to populate
+          <strong className="font-mono text-slate-700 dark:text-slate-200">{ticker}</strong>, or use{' '}
+          <strong className="text-slate-700 dark:text-slate-200">Search Guidance</strong> /{' '}
+          <strong className="text-slate-700 dark:text-slate-200">LLM Prompt &amp; Import</strong> to populate
           historical 4-quarter ranges automatically.
         </p>
       )}

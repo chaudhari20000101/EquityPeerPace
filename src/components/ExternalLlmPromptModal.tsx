@@ -200,7 +200,7 @@ export function ExternalLlmPromptModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-900/45"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-900/45 dark:bg-slate-950/75"
       role="dialog"
       aria-modal="true"
       aria-labelledby="external-llm-modal-title"
@@ -209,20 +209,20 @@ export function ExternalLlmPromptModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-white border border-slate-200 rounded-md w-full max-w-6xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md shadow-xl w-full max-w-6xl max-h-[90vh] flex flex-col overflow-hidden">
         {/* Modal Header */}
-        <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-4 shrink-0">
+        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between gap-4 shrink-0">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <FileCode2 className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
+              <FileCode2 className="w-4 h-4 text-blue-700 dark:text-blue-400 shrink-0" aria-hidden="true" />
               <h2
                 id="external-llm-modal-title"
-                className="font-display text-base font-bold text-slate-900 truncate"
+                className="font-display text-base font-bold text-slate-900 dark:text-slate-100 truncate"
               >
                 External LLM Guidance Prompt &amp; JSON Import
               </h2>
             </div>
-            <p className="text-xs text-slate-600 mt-0.5">
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
               Generate a zero-API research prompt grounded in your Screener actuals, run it in any
               web-search LLM (ChatGPT, Perplexity, Gemini, Claude), and import the JSON straight back.
             </p>
@@ -233,7 +233,7 @@ export function ExternalLlmPromptModal({
             onClick={onClose}
             aria-label="Close External LLM Prompt modal"
             data-testid="close-llm-prompt-modal-btn"
-            className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 rounded transition-colors cursor-pointer shrink-0"
+            className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-slate-700 rounded transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -244,13 +244,13 @@ export function ExternalLlmPromptModal({
           <div
             role="alert"
             data-testid="llm-modal-api-error-banner"
-            className="px-5 py-2.5 bg-amber-50 border-b border-amber-200 text-xs text-amber-950 flex items-start gap-2.5 shrink-0"
+            className="px-5 py-2.5 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800/80 text-xs text-amber-950 dark:text-amber-200 flex items-start gap-2.5 shrink-0"
           >
-            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+            <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
             <div className="min-w-0 leading-relaxed">
               <span className="font-semibold">Live API guidance search unavailable:</span>{' '}
               <span>{apiErrorReason}</span>{' '}
-              <span className="text-amber-800">
+              <span className="text-amber-800 dark:text-amber-300">
                 Use the ready-to-copy prompt below with any web-search LLM, then paste or upload
                 the returned JSON on the right.
               </span>
@@ -259,17 +259,17 @@ export function ExternalLlmPromptModal({
         )}
 
         {/* Two-Column Body */}
-        <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
+        <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-800">
           {/* LEFT COLUMN: Step 1 & Step 2 — Scope & Prompt Generator */}
           <div className="p-5 flex flex-col gap-3.5 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-bold uppercase tracking-wider text-slate-700">
+              <div className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                 Step 1 · Generate &amp; Copy Prompt
               </div>
 
               {/* Scope Switcher: Single Stock vs. All Peers */}
               <div
-                className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-md"
+                className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md"
                 role="tablist"
                 aria-label="Prompt scope"
               >
@@ -281,8 +281,8 @@ export function ExternalLlmPromptModal({
                   onClick={() => setScope('single')}
                   className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors whitespace-nowrap cursor-pointer ${
                     scope === 'single'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   Single Stock
@@ -296,8 +296,8 @@ export function ExternalLlmPromptModal({
                   onClick={() => setScope('batch')}
                   className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                     scope === 'batch'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   All Peers ({peers.length})
@@ -311,7 +311,7 @@ export function ExternalLlmPromptModal({
                 <div className="flex flex-wrap items-center gap-2">
                   <label
                     htmlFor="llm-prompt-stock-select"
-                    className="text-xs font-medium text-slate-600 whitespace-nowrap"
+                    className="text-xs font-medium text-slate-600 dark:text-slate-400 whitespace-nowrap"
                   >
                     Target Stock:
                   </label>
@@ -320,7 +320,7 @@ export function ExternalLlmPromptModal({
                     data-testid="llm-prompt-stock-select"
                     value={selectedPeer.ticker}
                     onChange={(e) => setSelectedTicker(e.target.value)}
-                    className="h-8 px-2.5 text-xs font-mono font-semibold text-slate-900 bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    className="h-8 px-2.5 text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                   >
                     {peers.map((p) => (
                       <option key={p.ticker} value={p.ticker}>
@@ -330,32 +330,32 @@ export function ExternalLlmPromptModal({
                   </select>
                 </div>
 
-                <div className="text-[11px] font-mono tabular-nums text-slate-600 leading-relaxed">
+                <div className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400 leading-relaxed">
                   <span>
                     TTM Sales:{' '}
-                    <strong className="text-slate-900">
+                    <strong className="text-slate-900 dark:text-slate-100">
                       {selectedPeerContext.ttmSalesCr != null
                         ? `₹${selectedPeerContext.ttmSalesCr.toLocaleString('en-IN')} Cr`
                         : '—'}
                     </strong>
                   </span>
-                  <span className="mx-1.5 text-slate-300" aria-hidden="true">
+                  <span className="mx-1.5 text-slate-300 dark:text-slate-600" aria-hidden="true">
                     ·
                   </span>
                   <span>
                     OPM:{' '}
-                    <strong className="text-slate-900">
+                    <strong className="text-slate-900 dark:text-slate-100">
                       {selectedPeerContext.ttmOpmPct != null
                         ? `${selectedPeerContext.ttmOpmPct}%`
                         : '—'}
                     </strong>
                   </span>
-                  <span className="mx-1.5 text-slate-300" aria-hidden="true">
+                  <span className="mx-1.5 text-slate-300 dark:text-slate-600" aria-hidden="true">
                     ·
                   </span>
                   <span>
                     Window:{' '}
-                    <strong className="text-slate-900">
+                    <strong className="text-slate-900 dark:text-slate-100">
                       Last {selectedPeerContext.recentQuarters.length}Q +{' '}
                       {selectedPeerContext.targetForwardYears[0]}–
                       {selectedPeerContext.targetForwardYears[selectedPeerContext.targetForwardYears.length - 1]}
@@ -364,10 +364,10 @@ export function ExternalLlmPromptModal({
                 </div>
               </div>
             ) : (
-              <div className="text-[11px] font-mono text-slate-600 leading-relaxed">
+              <div className="text-[11px] font-mono text-slate-600 dark:text-slate-400 leading-relaxed">
                 Batch prompt injects Screener TTM baselines &amp; last 4 quarters for all{' '}
-                <strong className="text-slate-900">{peers.length} loaded peers</strong>:{' '}
-                <span className="text-slate-800">{peers.map((p) => p.ticker).join(' · ')}</span>
+                <strong className="text-slate-900 dark:text-slate-100">{peers.length} loaded peers</strong>:{' '}
+                <span className="text-slate-800 dark:text-slate-200">{peers.map((p) => p.ticker).join(' · ')}</span>
               </div>
             )}
 
@@ -378,7 +378,7 @@ export function ExternalLlmPromptModal({
               data-testid="llm-prompt-textarea"
               aria-label="Generated external LLM prompt"
               rows={13}
-              className="w-full flex-1 min-h-[240px] p-3 font-mono text-[11px] leading-relaxed text-slate-800 bg-slate-50 border border-slate-200 rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full flex-1 min-h-[240px] p-3 font-mono text-[11px] leading-relaxed text-slate-800 dark:text-slate-200 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
 
             {/* Copy / Download Action Bar */}
@@ -390,8 +390,8 @@ export function ExternalLlmPromptModal({
                   onClick={() => void handleCopyPrompt()}
                   className={`inline-flex items-center gap-1.5 h-8 px-3.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     copied
-                      ? 'bg-emerald-700 text-white'
-                      : 'bg-blue-700 hover:bg-blue-800 text-white'
+                      ? 'bg-emerald-700 dark:bg-emerald-600 text-white'
+                      : 'bg-blue-700 dark:bg-blue-600 hover:bg-blue-800 dark:hover:bg-blue-500 text-white'
                   }`}
                 >
                   {copied ? (
@@ -406,25 +406,25 @@ export function ExternalLlmPromptModal({
                   type="button"
                   data-testid="download-llm-prompt-btn"
                   onClick={handleDownloadPromptTxt}
-                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Download .txt</span>
                 </button>
               </div>
 
-              <span className="text-[11px] font-mono tabular-nums text-slate-500">
+              <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
                 {promptText.length.toLocaleString('en-IN')} chars
               </span>
             </div>
 
             {/* Step 2 Short Instruction */}
-            <div className="pt-2.5 border-t border-slate-200 text-xs text-slate-600 leading-relaxed">
-              <strong className="text-slate-800">Step 2 · Run externally:</strong> Paste into{' '}
-              <span className="font-medium text-slate-800">
+            <div className="pt-2.5 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              <strong className="text-slate-800 dark:text-slate-200">Step 2 · Run externally:</strong> Paste into{' '}
+              <span className="font-medium text-slate-800 dark:text-slate-200">
                 ChatGPT, Perplexity, Gemini, or Claude
               </span>{' '}
-              with <strong>Web Search</strong> enabled, then paste or upload the JSON block on the
+              with <strong className="text-slate-800 dark:text-slate-200">Web Search</strong> enabled, then paste or upload the JSON block on the
               right.
             </div>
           </div>
@@ -432,7 +432,7 @@ export function ExternalLlmPromptModal({
           {/* RIGHT COLUMN: Step 3 — Paste JSON or Upload .json File */}
           <div className="p-5 flex flex-col gap-3.5 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-bold uppercase tracking-wider text-slate-700">
+              <div className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                 Step 3 · Paste JSON or Upload File
               </div>
 
@@ -441,7 +441,7 @@ export function ExternalLlmPromptModal({
                   type="button"
                   data-testid="llm-upload-json-btn"
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Upload .json</span>
@@ -464,7 +464,7 @@ export function ExternalLlmPromptModal({
                       setRawJsonInput('');
                       setUploadedFileName(null);
                     }}
-                    className="h-8 px-2.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer whitespace-nowrap shrink-0"
+                    className="h-8 px-2.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer whitespace-nowrap shrink-0"
                   >
                     Clear
                   </button>
@@ -473,8 +473,8 @@ export function ExternalLlmPromptModal({
             </div>
 
             {uploadedFileName && (
-              <div className="text-[11px] font-mono text-slate-600">
-                Loaded file: <strong className="text-slate-900">{uploadedFileName}</strong>
+              <div className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
+                Loaded file: <strong className="text-slate-900 dark:text-slate-100">{uploadedFileName}</strong>
               </div>
             )}
 
@@ -490,81 +490,81 @@ export function ExternalLlmPromptModal({
                 'Paste the full LLM response here (```json ... ``` blocks are automatically extracted), or click Upload .json above.\n\nSupports:\n• Single-stock JSON ({ "ticker": "TRENT", "entries": [...], "drivers": [...] })\n• Batch multi-stock JSON ({ "schemaVersion": 2, "guidanceByTicker": { ... } })\n• Array of stock objects ([ { "ticker": "TRENT", ... } ])'
               }
               rows={11}
-              className="w-full min-h-[200px] p-3 font-mono text-[11px] leading-relaxed text-slate-900 bg-white border border-slate-300 rounded-md resize-y focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full min-h-[200px] p-3 font-mono text-[11px] leading-relaxed text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-md resize-y focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
 
             {/* Live Validation & Structured Preview */}
             <div className="flex-1 min-h-[116px]">
               {!rawJsonInput.trim() ? (
-                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-600 leading-relaxed">
-                  <div className="font-semibold text-slate-800 mb-1">
+                <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-md text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  <div className="font-semibold text-slate-800 dark:text-slate-200 mb-1">
                     Resilient Normalization Enabled
                   </div>
-                  Markdown fences (<code className="font-mono text-[11px]">```json</code>), missing
+                  Markdown fences (<code className="font-mono text-[11px] text-slate-800 dark:text-slate-200">```json</code>), missing
                   IDs, qualitative phrases (e.g. <em>“low double-digit”</em>), and{' '}
-                  <code className="font-mono text-[11px]">Q1→Q4</code> revision directions are
+                  <code className="font-mono text-[11px] text-slate-800 dark:text-slate-200">Q1→Q4</code> revision directions are
                   normalized automatically before updating your charts and Screener P&amp;L table.
                 </div>
               ) : parseState.error ? (
                 <div
                   role="alert"
                   data-testid="llm-json-parse-error"
-                  className="p-3.5 bg-red-50 border border-red-200 rounded-md text-xs text-red-800 leading-relaxed"
+                  className="p-3.5 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/80 rounded-md text-xs text-red-800 dark:text-red-300 leading-relaxed"
                 >
-                  <div className="font-semibold text-red-900 mb-0.5">Invalid JSON Output</div>
+                  <div className="font-semibold text-red-900 dark:text-red-200 mb-0.5">Invalid JSON Output</div>
                   <div>{parseState.error}</div>
                 </div>
               ) : parseState.result ? (
                 <div
                   data-testid="llm-json-preview"
-                  className="border border-emerald-200 bg-emerald-50/50 rounded-md overflow-hidden"
+                  className="border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/50 dark:bg-emerald-950/30 rounded-md overflow-hidden"
                 >
-                  <div className="px-3.5 py-2 border-b border-emerald-200/80 flex items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-1.5 font-semibold text-emerald-900">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
+                  <div className="px-3.5 py-2 border-b border-emerald-200/80 dark:border-emerald-800/80 flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-1.5 font-semibold text-emerald-900 dark:text-emerald-200">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" aria-hidden="true" />
                       <span>
                         Ready to import {parseState.result.importedCount}{' '}
                         {parseState.result.importedCount === 1 ? 'stock' : 'stocks'}
                       </span>
                     </div>
-                    <span className="text-[11px] text-emerald-800">
+                    <span className="text-[11px] text-emerald-800 dark:text-emerald-300">
                       Merges cleanly into browser storage
                     </span>
                   </div>
 
-                  <div className="divide-y divide-emerald-200/60 max-h-40 overflow-y-auto">
+                  <div className="divide-y divide-emerald-200/60 dark:divide-emerald-900/60 max-h-40 overflow-y-auto">
                     {parseState.result.summaries.map((item) => {
                       const willUpdate = Boolean(existingGuidanceByTicker[item.ticker]);
                       return (
                         <div
                           key={item.ticker}
-                          className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs bg-white/80"
+                          className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs bg-white/80 dark:bg-slate-900/80"
                         >
                           <div className="min-w-0">
-                            <span className="font-mono font-bold text-slate-900">
+                            <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
                               {item.ticker}
                             </span>
-                            <span className="text-slate-600 ml-1.5">{item.companyName}</span>
-                            <span className="text-slate-300 mx-1.5" aria-hidden="true">
+                            <span className="text-slate-600 dark:text-slate-400 ml-1.5">{item.companyName}</span>
+                            <span className="text-slate-300 dark:text-slate-600 mx-1.5" aria-hidden="true">
                               ·
                             </span>
                             <span
                               className={
                                 willUpdate
-                                  ? 'text-amber-700 font-medium'
-                                  : 'text-emerald-700 font-medium'
+                                  ? 'text-amber-700 dark:text-amber-400 font-medium'
+                                  : 'text-emerald-700 dark:text-emerald-400 font-medium'
                               }
                             >
                               {willUpdate ? 'Updates existing' : 'New record'}
                             </span>
                             {!item.matchedLoadedPeer && (
-                              <span className="text-slate-500 ml-1.5">
+                              <span className="text-slate-500 dark:text-slate-400 ml-1.5">
                                 (not in current basket — saved for later)
                               </span>
                             )}
                           </div>
 
-                          <div className="font-mono tabular-nums text-[11px] text-slate-700 whitespace-nowrap">
+                          <div className="font-mono tabular-nums text-[11px] text-slate-700 dark:text-slate-300 whitespace-nowrap">
                             {item.historicalEntryCount} past · {item.forwardEntryCount} fwd ·{' '}
                             {item.revisionCount} rev · {item.driverCount} drivers
                           </div>
@@ -574,7 +574,7 @@ export function ExternalLlmPromptModal({
                   </div>
 
                   {parseState.result.warnings.length > 0 && (
-                    <div className="px-3.5 py-2 border-t border-amber-200 bg-amber-50/70 text-[11px] text-amber-900 space-y-0.5">
+                    <div className="px-3.5 py-2 border-t border-amber-200 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/40 text-[11px] text-amber-900 dark:text-amber-200 space-y-0.5">
                       {parseState.result.warnings.slice(0, 3).map((w, i) => (
                         <div key={i}>Note: {w}</div>
                       ))}
@@ -587,8 +587,8 @@ export function ExternalLlmPromptModal({
         </div>
 
         {/* Footer Action Bar */}
-        <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="text-[11px] text-slate-500">
+        <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">
             Imported guidance updates fundamental chart overlays (Sales, OPM, PAT), Q1→Q4 revision
             trails, and Screener P&amp;L Low–High projection columns immediately.
           </div>
@@ -597,7 +597,7 @@ export function ExternalLlmPromptModal({
             <button
               type="button"
               onClick={onClose}
-              className="h-8 px-3.5 text-xs font-medium text-slate-700 hover:text-slate-900 rounded-md cursor-pointer whitespace-nowrap"
+              className="h-8 px-3.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 rounded-md cursor-pointer whitespace-nowrap"
             >
               Cancel
             </button>
@@ -606,7 +606,7 @@ export function ExternalLlmPromptModal({
               disabled={!parseState.result}
               data-testid="confirm-llm-import-btn"
               onClick={handleCommitImport}
-              className="h-8 px-4 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed rounded-md transition-colors cursor-pointer whitespace-nowrap"
+              className="h-8 px-4 text-xs font-semibold text-white dark:text-slate-950 bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed rounded-md transition-colors cursor-pointer whitespace-nowrap"
             >
               {importCount > 0
                 ? `Import ${importCount} ${importCount === 1 ? 'Stock' : 'Stocks'}`

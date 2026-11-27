@@ -8,6 +8,7 @@ import {
   zoomWindowAroundCenter,
 } from '../utils/valuation.ts';
 import { formatShortDate } from '../utils/formatters.ts';
+import { useTheme } from '../context/ThemeContext.tsx';
 
 interface TimelineZoomBarProps {
   timeline: TimelineSlot[];
@@ -26,6 +27,7 @@ export function TimelineZoomBar({
   onZoomChange,
   onResetZoom,
 }: TimelineZoomBarProps) {
+  const { isDark } = useTheme();
   const trackRef = useRef<HTMLDivElement | null>(null);
   const dragStateRef = useRef<{
     mode: DragMode;
@@ -153,28 +155,28 @@ export function TimelineZoomBar({
   return (
     <div
       data-testid="x-axis-zoom-bar"
-      className="bg-white border border-slate-200 rounded-md px-4 py-3 space-y-2.5"
+      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md px-4 py-3 space-y-2.5"
     >
       {/* Top Row: Label, Visible Date Readout & Zoom/Pan Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs">
-          <span className="font-semibold text-slate-800">X-Axis Zoom &amp; Scroll</span>
-          <span className="text-slate-400" aria-hidden="true">
+          <span className="font-semibold text-slate-800 dark:text-slate-200">X-Axis Zoom &amp; Scroll</span>
+          <span className="text-slate-400 dark:text-slate-600" aria-hidden="true">
             ·
           </span>
           <span
             data-testid="zoom-date-range"
-            className="font-mono tabular-nums font-medium text-blue-700"
+            className="font-mono tabular-nums font-medium text-blue-700 dark:text-blue-400"
           >
             {startDate ? formatShortDate(startDate) : '—'} – {endDate ? formatShortDate(endDate) : '—'}
           </span>
-          <span className="text-slate-400" aria-hidden="true">
+          <span className="text-slate-400 dark:text-slate-600" aria-hidden="true">
             ·
           </span>
-          <span className="font-mono tabular-nums text-slate-500">
+          <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
             {visibleWeeks} / {total} wks
           </span>
-          <span className="hidden lg:inline text-slate-400">
+          <span className="hidden lg:inline text-slate-400 dark:text-slate-500">
             (Applies to all chart panes · Drag handles to zoom, drag bar to scroll)
           </span>
         </div>
@@ -186,7 +188,7 @@ export function TimelineZoomBar({
             disabled={!canPanLeft}
             aria-label="Scroll timeline left"
             title="Scroll timeline earlier"
-            className="inline-flex items-center justify-center h-7 w-7 text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors"
+            className="inline-flex items-center justify-center h-7 w-7 text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors"
           >
             <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
@@ -196,7 +198,7 @@ export function TimelineZoomBar({
             disabled={!canZoomIn}
             aria-label="Zoom in X-axis"
             title="Zoom in all panes"
-            className="inline-flex items-center gap-1 h-7 px-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1 h-7 px-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors whitespace-nowrap"
           >
             <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Zoom In</span>
@@ -207,7 +209,7 @@ export function TimelineZoomBar({
             disabled={!canZoomOut}
             aria-label="Zoom out X-axis"
             title="Zoom out all panes"
-            className="inline-flex items-center gap-1 h-7 px-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1 h-7 px-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors whitespace-nowrap"
           >
             <ZoomOut className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Zoom Out</span>
@@ -218,7 +220,7 @@ export function TimelineZoomBar({
             disabled={!canPanRight}
             aria-label="Scroll timeline right"
             title="Scroll timeline later"
-            className="inline-flex items-center justify-center h-7 w-7 text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors"
+            className="inline-flex items-center justify-center h-7 w-7 text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors"
           >
             <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
@@ -228,7 +230,7 @@ export function TimelineZoomBar({
             disabled={isFullRange}
             aria-label="Reset X-axis zoom"
             title="Reset zoom to full range"
-            className="inline-flex items-center gap-1 h-7 px-2 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors whitespace-nowrap ml-1"
+            className="inline-flex items-center gap-1 h-7 px-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors whitespace-nowrap ml-1"
           >
             <RotateCcw className="w-3 h-3" aria-hidden="true" />
             <span>Reset</span>
@@ -242,7 +244,7 @@ export function TimelineZoomBar({
         role="group"
         aria-label="Shared X-axis zoom and scroll track"
         onPointerDown={handleTrackClick}
-        className="relative h-9 bg-slate-100 border border-slate-200 rounded select-none overflow-hidden touch-none cursor-pointer"
+        className="relative h-9 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded select-none overflow-hidden touch-none cursor-pointer"
       >
         {/* Subtle Focal Sparkline Overview */}
         {sparklinePath && (
@@ -255,7 +257,7 @@ export function TimelineZoomBar({
             <path
               d={sparklinePath}
               fill="none"
-              stroke="#94A3B8"
+              stroke={isDark ? '#64748B' : '#94A3B8'}
               strokeWidth="1.5"
               vectorEffect="non-scaling-stroke"
             />
@@ -267,14 +269,14 @@ export function TimelineZoomBar({
           <>
             <div
               data-track-bg="true"
-              className="absolute top-0 bottom-0 bg-blue-50/70 pointer-events-none"
+              className="absolute top-0 bottom-0 bg-blue-50/70 dark:bg-blue-950/50 pointer-events-none"
               style={{
                 left: `${historicalEndPct}%`,
                 width: `${Math.max(0, 100 - historicalEndPct)}%`,
               }}
             />
             <div
-              className="absolute top-0 bottom-0 border-l border-dashed border-blue-500/70 pointer-events-none"
+              className="absolute top-0 bottom-0 border-l border-dashed border-blue-500/70 dark:border-blue-400/70 pointer-events-none"
               style={{ left: `${historicalEndPct}%` }}
               aria-hidden="true"
             />
@@ -284,14 +286,14 @@ export function TimelineZoomBar({
         {/* Left Dimmed Mask */}
         <div
           data-track-bg="true"
-          className="absolute top-0 bottom-0 left-0 bg-slate-900/10"
+          className="absolute top-0 bottom-0 left-0 bg-slate-900/10 dark:bg-slate-950/45"
           style={{ width: `${startPct}%` }}
         />
 
         {/* Right Dimmed Mask */}
         <div
           data-track-bg="true"
-          className="absolute top-0 bottom-0 right-0 bg-slate-900/10"
+          className="absolute top-0 bottom-0 right-0 bg-slate-900/10 dark:bg-slate-950/45"
           style={{ width: `${Math.max(0, 100 - endPct)}%` }}
         />
 
@@ -302,8 +304,10 @@ export function TimelineZoomBar({
           onPointerMove={handlePointerMove}
           onPointerUp={endPointerDrag}
           onPointerCancel={endPointerDrag}
-          className={`absolute top-0 bottom-0 border-y-2 border-blue-600 bg-blue-600/12 transition-colors ${
-            activeDrag === 'move' ? 'cursor-grabbing bg-blue-600/20' : 'cursor-grab hover:bg-blue-600/18'
+          className={`absolute top-0 bottom-0 border-y-2 border-blue-600 dark:border-blue-400 bg-blue-600/12 dark:bg-blue-400/15 transition-colors ${
+            activeDrag === 'move'
+              ? 'cursor-grabbing bg-blue-600/20 dark:bg-blue-400/25'
+              : 'cursor-grab hover:bg-blue-600/18 dark:hover:bg-blue-400/20'
           }`}
           style={{
             left: `${startPct}%`,
@@ -332,7 +336,7 @@ export function TimelineZoomBar({
                 onZoomChange(clampZoomWindow(zoomWindow.start + 4, zoomWindow.end, total));
               }
             }}
-            className="absolute top-0 bottom-0 -left-1.5 w-3.5 bg-blue-700 hover:bg-blue-800 rounded-l flex items-center justify-center cursor-ew-resize focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="absolute top-0 bottom-0 -left-1.5 w-3.5 bg-blue-700 dark:bg-blue-500 hover:bg-blue-800 dark:hover:bg-blue-400 rounded-l flex items-center justify-center cursor-ew-resize focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
             <span className="w-0.5 h-3.5 bg-white/85 rounded-full" aria-hidden="true" />
           </div>
@@ -359,7 +363,7 @@ export function TimelineZoomBar({
                 onZoomChange(clampZoomWindow(zoomWindow.start, zoomWindow.end + 4, total));
               }
             }}
-            className="absolute top-0 bottom-0 -right-1.5 w-3.5 bg-blue-700 hover:bg-blue-800 rounded-r flex items-center justify-center cursor-ew-resize focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="absolute top-0 bottom-0 -right-1.5 w-3.5 bg-blue-700 dark:bg-blue-500 hover:bg-blue-800 dark:hover:bg-blue-400 rounded-r flex items-center justify-center cursor-ew-resize focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
             <span className="w-0.5 h-3.5 bg-white/85 rounded-full" aria-hidden="true" />
           </div>
@@ -367,10 +371,10 @@ export function TimelineZoomBar({
       </div>
 
       {/* Track Axis Boundary Labels */}
-      <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-400">
+      <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-500">
         <span>{timeline[0]?.date ? formatShortDate(timeline[0].date) : ''}</span>
         {hasFutureGuidance && (
-          <span className="font-sans text-[11px] text-slate-500">
+          <span className="font-sans text-[11px] text-slate-500 dark:text-slate-400">
             Historical ({formatShortDate(timeline[lastHistoricalIdx]?.date ?? '')}) | Guided Forward
           </span>
         )}

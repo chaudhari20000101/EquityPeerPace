@@ -75,6 +75,25 @@ export const PEER_PALETTE = [
   '#475569', // Cool Slate
 ];
 
-export function getPeerColor(index: number): string {
-  return PEER_PALETTE[index % PEER_PALETTE.length];
+export const PEER_PALETTE_DARK = [
+  '#60A5FA', // Luminous Cobalt
+  '#2DD4BF', // Bright Teal
+  '#FBBF24', // Warm Amber
+  '#A78BFA', // Soft Violet
+  '#FB7185', // Bright Rose
+  '#38BDF8', // Sky Cerulean
+  '#A3E635', // Crisp Lime
+  '#FB923C', // Vibrant Orange
+  '#818CF8', // Luminous Indigo
+  '#34D399', // Bright Emerald
+  '#E879F9', // Bright Fuchsia
+  '#FACC15', // Warm Gold
+  '#93C5FD', // Ice Blue
+  '#F472B6', // Bright Pink
+  '#94A3B8', // Light Cool Slate
+];
+
+export function getPeerColor(index: number, isDark = false): string {
+  const palette = isDark ? PEER_PALETTE_DARK : PEER_PALETTE;
+  return palette[index % palette.length];
 }

@@ -46,6 +46,7 @@ import {
   PeerGuidanceSummaryCard,
 } from './GuidanceReliabilityHeatmap.tsx';
 import { GuidanceDriftChart } from './GuidanceDriftChart.tsx';
+import { useTheme } from '../context/ThemeContext.tsx';
 
 export interface NewGuidanceEntryInput {
   metric: GuidanceMetric;
@@ -217,30 +218,30 @@ function directionDisplay(dir: GuidanceRevisionDirection): {
 } {
   switch (dir) {
     case 'raised':
-      return { text: '↑ Raised', className: 'text-emerald-700' };
+      return { text: '↑ Raised', className: 'text-emerald-700 dark:text-emerald-400' };
     case 'lowered':
-      return { text: '↓ Lowered', className: 'text-red-700' };
+      return { text: '↓ Lowered', className: 'text-red-700 dark:text-red-400' };
     case 'narrowed':
-      return { text: '↔ Narrowed', className: 'text-blue-700' };
+      return { text: '↔ Narrowed', className: 'text-blue-700 dark:text-blue-400' };
     case 'widened':
-      return { text: '↔ Widened', className: 'text-amber-700' };
+      return { text: '↔ Widened', className: 'text-amber-700 dark:text-amber-400' };
     case 'reiterated':
-      return { text: '→ Reiterated', className: 'text-slate-600' };
+      return { text: '→ Reiterated', className: 'text-slate-600 dark:text-slate-400' };
     default:
-      return { text: '• Initial', className: 'text-slate-500' };
+      return { text: '• Initial', className: 'text-slate-500 dark:text-slate-400' };
   }
 }
 
 function verdictDisplay(verdict: GuidanceVerdict): { text: string; className: string } {
   switch (verdict) {
     case 'beat':
-      return { text: 'Beat', className: 'text-emerald-700' };
+      return { text: 'Beat', className: 'text-emerald-700 dark:text-emerald-400' };
     case 'in_range':
-      return { text: 'In-Range', className: 'text-blue-700' };
+      return { text: 'In-Range', className: 'text-blue-700 dark:text-blue-400' };
     case 'missed':
-      return { text: 'Missed', className: 'text-red-700' };
+      return { text: 'Missed', className: 'text-red-700 dark:text-red-400' };
     default:
-      return { text: 'Forward', className: 'text-slate-600' };
+      return { text: 'Forward', className: 'text-slate-600 dark:text-slate-400' };
   }
 }
 
@@ -264,6 +265,7 @@ export function GuidanceSection({
   externalNotice,
   onDismissExternalNotice,
 }: GuidanceSectionProps) {
+  const { isDark } = useTheme();
   const activePeer =
     peers.find((p) => p.ticker === focalTicker) ?? peers[0] ?? null;
 
@@ -551,10 +553,10 @@ export function GuidanceSection({
     >
       {/* Section Header */}
       <div>
-        <h2 className="font-display text-xl font-bold text-slate-900 tracking-tight">
+        <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
           Management Guidance &amp; Revision Tracker
         </h2>
-        <p className="text-xs text-slate-500 mt-0.5">
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
           Track Low / Mid / High ranges (past 4 quarters vs. actuals &amp; up to 3 years forward),
           4-quarter reliability heatmaps, actual-vs-midpoint drift trends, unit drivers, and Q1→Q4
           revision trails · Saved locally in your browser
@@ -575,7 +577,7 @@ export function GuidanceSection({
             <PeerGuidanceSummaryCard
               key={peer.ticker}
               peer={peer}
-              peerColor={getPeerColor(idx)}
+              peerColor={getPeerColor(idx, isDark)}
               entryCount={entryCount}
               heatmap={heatmap}
               isSelected={peer.ticker === activePeer.ticker}
@@ -586,51 +588,51 @@ export function GuidanceSection({
       </div>
 
       {/* Main Workbench Card */}
-      <div className="bg-white border border-slate-200 rounded-md overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md overflow-hidden">
         {/* Top Action & Credibility Strip */}
-        <div className="px-5 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-slate-50/50">
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-slate-50/50 dark:bg-slate-800/40">
           <div className="min-w-0">
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-              <h3 className="font-display text-base font-bold text-slate-900">
+              <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                 {activePeer.companyName}
               </h3>
-              <span className="font-mono text-xs font-semibold text-slate-600">
+              <span className="font-mono text-xs font-semibold text-slate-600 dark:text-slate-400">
                 {activePeer.ticker}
               </span>
               {activeGuidance?.horizonLabel && (
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-slate-500 dark:text-slate-400">
                   · Horizon {activeGuidance.horizonLabel}
                 </span>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600 mt-1">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600 dark:text-slate-400 mt-1">
               <span>
                 Style:{' '}
                 <strong
                   className={
                     activeCredibility?.managementStyle === 'Conservative'
-                      ? 'text-emerald-700'
+                      ? 'text-emerald-700 dark:text-emerald-400'
                       : activeCredibility?.managementStyle === 'Accurate'
-                        ? 'text-blue-700'
+                        ? 'text-blue-700 dark:text-blue-400'
                         : activeCredibility?.managementStyle === 'Aggressive'
-                          ? 'text-red-700'
-                          : 'text-slate-800'
+                          ? 'text-red-700 dark:text-red-400'
+                          : 'text-slate-800 dark:text-slate-200'
                   }
                 >
                   {activeCredibility?.managementStyle ?? 'Unrated'}
                 </strong>
               </span>
-              <span className="text-slate-300" aria-hidden="true">
+              <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">
                 ·
               </span>
               <span className="font-mono tabular-nums">
                 Past Delivery:{' '}
-                <strong className="text-slate-900">
+                <strong className="text-slate-900 dark:text-slate-100">
                   {evalCount > 0 ? `${metCount}/${evalCount} Met or Beat` : 'Not evaluated yet'}
                 </strong>
               </span>
-              <span className="text-slate-300" aria-hidden="true">
+              <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">
                 ·
               </span>
               <span>
@@ -638,10 +640,10 @@ export function GuidanceSection({
                 <strong
                   className={
                     activeCredibility?.netRevisionTrend === 'raised'
-                      ? 'text-emerald-700'
+                      ? 'text-emerald-700 dark:text-emerald-400'
                       : activeCredibility?.netRevisionTrend === 'lowered'
-                        ? 'text-red-700'
-                        : 'text-slate-800'
+                        ? 'text-red-700 dark:text-red-400'
+                        : 'text-slate-800 dark:text-slate-200'
                   }
                 >
                   {activeCredibility?.netRevisionTrend === 'raised'
@@ -662,7 +664,7 @@ export function GuidanceSection({
               onClick={() => onFetchGuidance(activePeer, Boolean(activeGuidance))}
               disabled={isFetching}
               data-testid="search-guidance-btn"
-              className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-transparent dark:border-blue-800/80 disabled:opacity-50 rounded-md transition-colors cursor-pointer whitespace-nowrap"
             >
               {isFetching ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -677,9 +679,9 @@ export function GuidanceSection({
               data-testid="open-llm-prompt-btn"
               onClick={() => onOpenExternalPrompt(activePeer.ticker, errorMsg ?? undefined)}
               title="Generate a detailed web-search prompt for ChatGPT, Perplexity, Gemini, or Claude and import the JSON result"
-              className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer whitespace-nowrap"
             >
-              <FileCode2 className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
+              <FileCode2 className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
               <span>LLM Prompt &amp; Import</span>
             </button>
 
@@ -690,7 +692,7 @@ export function GuidanceSection({
                 setShowAddDriverForm(false);
                 setShowAddRangeForm((v) => !v);
               }}
-              className="inline-flex items-center gap-1 h-8 px-3 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1 h-8 px-3 text-xs font-semibold text-white dark:text-slate-950 bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white rounded-md transition-colors cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Add Range</span>
@@ -703,19 +705,19 @@ export function GuidanceSection({
                 setShowAddRangeForm(false);
                 setShowAddDriverForm((v) => !v);
               }}
-              className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Add Driver</span>
             </button>
 
-            <div className="inline-flex items-center rounded-md border border-slate-300 bg-white divide-x divide-slate-200">
+            <div className="inline-flex items-center rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 divide-x divide-slate-200 dark:divide-slate-700 overflow-hidden">
               <button
                 type="button"
                 data-testid="export-guidance-json-btn"
                 onClick={onExportGuidanceJson}
                 title="Export all saved guidance history to JSON"
-                className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Export</span>
@@ -725,7 +727,7 @@ export function GuidanceSection({
                 data-testid="import-guidance-json-btn"
                 onClick={() => fileInputRef.current?.click()}
                 title="Import a saved EquityPeerPace guidance JSON backup"
-                className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Import</span>
@@ -765,16 +767,16 @@ export function GuidanceSection({
         {errorMsg && (
           <div
             role="alert"
-            className="mx-5 mt-4 p-3 text-xs text-red-800 bg-red-50 border border-red-200 rounded-md flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+            className="mx-5 mt-4 p-3 text-xs text-red-800 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/80 rounded-md flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
           >
             <span className="leading-relaxed">{errorMsg}</span>
             <button
               type="button"
               data-testid="error-open-llm-prompt-btn"
               onClick={() => onOpenExternalPrompt(activePeer.ticker, errorMsg)}
-              className="inline-flex items-center gap-1.5 h-7 px-2.5 text-xs font-semibold text-slate-900 bg-white border border-red-300 hover:bg-red-100/50 rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
+              className="inline-flex items-center gap-1.5 h-7 px-2.5 text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-red-300 dark:border-red-800 hover:bg-red-100/50 dark:hover:bg-red-950/60 rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
             >
-              <FileCode2 className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
+              <FileCode2 className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
               <span>Open LLM Prompt &amp; Import</span>
             </button>
           </div>
@@ -786,8 +788,8 @@ export function GuidanceSection({
             data-testid="guidance-import-notice"
             className={`mx-5 mt-4 p-3 text-xs rounded-md flex items-center justify-between gap-2 border ${
               (importNotice ?? externalNotice)!.kind === 'success'
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-red-50 border-red-200 text-red-800'
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/80 text-emerald-900 dark:text-emerald-200'
+                : 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-900/80 text-red-800 dark:text-red-300'
             }`}
           >
             <span>{(importNotice ?? externalNotice)!.message}</span>
@@ -810,38 +812,38 @@ export function GuidanceSection({
           <form
             onSubmit={handleRangeSubmit}
             data-testid="add-guidance-range-form"
-            className="mx-5 mt-4 p-4 bg-slate-50 border border-slate-200 rounded-md space-y-3.5"
+            className="mx-5 mt-4 p-4 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-md space-y-3.5"
           >
             <div className="flex items-center justify-between">
-              <div className="text-xs font-bold text-slate-900">
+              <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
                 Record Guidance Range ({activePeer.ticker}) — Past 4Q or Forward up to 3Y
               </div>
               <button
                 type="button"
                 onClick={() => setShowAddRangeForm(false)}
                 aria-label="Close Add Range form"
-                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {rangeFormError && (
-              <div role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">
+              <div role="alert" className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/80 rounded px-3 py-2">
                 {rangeFormError}
               </div>
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
-                <label htmlFor="guid-metric" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="guid-metric" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Parameter
                 </label>
                 <select
                   id="guid-metric"
                   value={metric}
                   onChange={(e) => handleMetricChange(e.target.value as GuidanceMetric)}
-                  className="w-full h-8 px-2 text-xs bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 >
                   <option value="sales">Sales / Revenue</option>
                   <option value="opm">OPM (%)</option>
@@ -851,14 +853,14 @@ export function GuidanceSection({
               </div>
 
               <div>
-                <label htmlFor="guid-freq" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="guid-freq" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Cadence
                 </label>
                 <select
                   id="guid-freq"
                   value={frequency}
                   onChange={(e) => handleFrequencyChange(e.target.value as GuidanceFrequency)}
-                  className="w-full h-8 px-2 text-xs bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 >
                   <option value="yearly">Yearly (FY26E–FY28E)</option>
                   <option value="quarterly">Quarterly (Past 4Q / Next Q)</option>
@@ -866,7 +868,7 @@ export function GuidanceSection({
               </div>
 
               <div>
-                <label htmlFor="guid-period" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="guid-period" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Target Period *
                 </label>
                 <input
@@ -875,7 +877,7 @@ export function GuidanceSection({
                   value={periodLabel}
                   onChange={(e) => setPeriodLabel(e.target.value)}
                   placeholder={frequency === 'quarterly' ? 'e.g. Sep 2025 or Q2 FY26' : 'e.g. FY27E'}
-                  className="w-full h-8 px-2 text-xs font-mono bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
                 <div className="flex flex-wrap gap-1.5 mt-1">
                   {(frequency === 'quarterly'
@@ -886,7 +888,7 @@ export function GuidanceSection({
                       key={suggestion}
                       type="button"
                       onClick={() => setPeriodLabel(suggestion)}
-                      className="text-[10px] font-mono text-blue-700 hover:underline cursor-pointer"
+                      className="text-[10px] font-mono text-blue-700 dark:text-blue-400 hover:underline cursor-pointer"
                     >
                       {suggestion}
                     </button>
@@ -895,14 +897,14 @@ export function GuidanceSection({
               </div>
 
               <div>
-                <label htmlFor="guid-valtype" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="guid-valtype" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Unit / Scale
                 </label>
                 <select
                   id="guid-valtype"
                   value={valueType}
                   onChange={(e) => setValueType(e.target.value as GuidanceValueType)}
-                  className="w-full h-8 px-2 text-xs bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 >
                   <option value="growth_pct">YoY Growth (%)</option>
                   <option value="margin_pct">OPM Margin (%)</option>
@@ -914,7 +916,7 @@ export function GuidanceSection({
 
             <div className="grid grid-cols-1 lg:grid-cols-6 gap-3">
               <div className="lg:col-span-3">
-                <label htmlFor="guid-phrase" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="guid-phrase" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Verbatim Phrase (auto-parses “low double-digit”, “high single-digit”, “20-25%”)
                 </label>
                 <input
@@ -923,12 +925,12 @@ export function GuidanceSection({
                   value={rawPhrase}
                   onChange={(e) => handlePhraseInputChange(e.target.value)}
                   placeholder='e.g. "low double-digit" or "20-25%" or "mid-teens"'
-                  className="w-full h-8 px-2.5 text-xs bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
               <div>
-                <label htmlFor="guid-low" className="block text-[11px] font-medium text-amber-800 mb-1">
+                <label htmlFor="guid-low" className="block text-[11px] font-medium text-amber-800 dark:text-amber-400 mb-1">
                   Low *
                 </label>
                 <input
@@ -938,12 +940,12 @@ export function GuidanceSection({
                   value={lowStr}
                   onChange={(e) => setLowStr(e.target.value)}
                   placeholder="Low"
-                  className="w-full h-8 px-2 text-xs font-mono bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
               <div>
-                <label htmlFor="guid-mid" className="block text-[11px] font-medium text-blue-800 mb-1">
+                <label htmlFor="guid-mid" className="block text-[11px] font-medium text-blue-800 dark:text-blue-400 mb-1">
                   Mid
                 </label>
                 <input
@@ -953,12 +955,12 @@ export function GuidanceSection({
                   value={midStr}
                   onChange={(e) => setMidStr(e.target.value)}
                   placeholder="Auto"
-                  className="w-full h-8 px-2 text-xs font-mono bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
               <div>
-                <label htmlFor="guid-high" className="block text-[11px] font-medium text-emerald-800 mb-1">
+                <label htmlFor="guid-high" className="block text-[11px] font-medium text-emerald-800 dark:text-emerald-400 mb-1">
                   High *
                 </label>
                 <input
@@ -968,14 +970,14 @@ export function GuidanceSection({
                   value={highStr}
                   onChange={(e) => setHighStr(e.target.value)}
                   placeholder="High"
-                  className="w-full h-8 px-2 text-xs font-mono bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <div>
-                <label htmlFor="guid-asof" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="guid-asof" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   As-Of Quarter
                 </label>
                 <input
@@ -984,12 +986,12 @@ export function GuidanceSection({
                   value={asOfQuarter}
                   onChange={(e) => setAsOfQuarter(e.target.value)}
                   placeholder="e.g. Q1 FY26"
-                  className="w-full h-8 px-2 text-xs font-mono bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
               <div>
-                <label htmlFor="guid-date" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="guid-date" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Source Date
                 </label>
                 <input
@@ -997,12 +999,12 @@ export function GuidanceSection({
                   type="date"
                   value={reportedDate}
                   onChange={(e) => setReportedDate(e.target.value)}
-                  className="w-full h-8 px-2 text-xs font-mono bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
               <div>
-                <label htmlFor="guid-speaker" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="guid-speaker" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Who Said (Speaker)
                 </label>
                 <input
@@ -1011,19 +1013,19 @@ export function GuidanceSection({
                   value={speaker}
                   onChange={(e) => setSpeaker(e.target.value)}
                   placeholder="e.g. MD / CFO"
-                  className="w-full h-8 px-2 text-xs bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
               <div>
-                <label htmlFor="guid-src-type" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="guid-src-type" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Source Type
                 </label>
                 <select
                   id="guid-src-type"
                   value={sourceType}
                   onChange={(e) => setSourceType(e.target.value as GuidanceSourceType)}
-                  className="w-full h-8 px-2 text-xs bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 >
                   <option value="concall">Earnings Concall</option>
                   <option value="ppt">Investor PPT</option>
@@ -1034,7 +1036,7 @@ export function GuidanceSection({
               </div>
 
               <div>
-                <label htmlFor="guid-url" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="guid-url" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Source URL (Optional)
                 </label>
                 <input
@@ -1043,14 +1045,14 @@ export function GuidanceSection({
                   value={sourceUrl}
                   onChange={(e) => setSourceUrl(e.target.value)}
                   placeholder="https://..."
-                  className="w-full h-8 px-2 text-xs bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
               <div>
-                <label htmlFor="guid-src-title" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="guid-src-title" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Source Title
                 </label>
                 <input
@@ -1059,11 +1061,11 @@ export function GuidanceSection({
                   value={sourceTitle}
                   onChange={(e) => setSourceTitle(e.target.value)}
                   placeholder="e.g. Q1 FY26 Earnings Call Transcript"
-                  className="w-full h-8 px-2.5 text-xs bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
               <div>
-                <label htmlFor="guid-quote" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="guid-quote" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Verbatim Commentary / Derivation Note
                 </label>
                 <input
@@ -1072,14 +1074,14 @@ export function GuidanceSection({
                   value={quote}
                   onChange={(e) => setQuote(e.target.value)}
                   placeholder="Exact management quote or how unit drivers imply this range..."
-                  className="w-full h-8 px-2.5 text-xs bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
             </div>
 
             {drivers.length > 0 && (
               <div>
-                <div className="text-[11px] font-medium text-slate-600 mb-1.5">
+                <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1.5">
                   Link Unit Drivers Feeding This Target:
                 </div>
                 <div className="flex flex-wrap gap-3">
@@ -1088,7 +1090,7 @@ export function GuidanceSection({
                     return (
                       <label
                         key={drv.id}
-                        className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer"
                       >
                         <input
                           type="checkbox"
@@ -1098,7 +1100,7 @@ export function GuidanceSection({
                               checked ? prev.filter((id) => id !== drv.id) : [...prev, drv.id],
                             )
                           }
-                          className="rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                          className="rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
                         />
                         <span>
                           {drv.driverName} ({drv.guidedRangeText})
@@ -1111,21 +1113,21 @@ export function GuidanceSection({
             )}
 
             <div className="flex items-center justify-between pt-1">
-              <span className="text-[11px] font-mono text-slate-500">
+              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                 Resolves to period end: {resolveGuidancePeriodDate(periodLabel || 'FY27E', frequency)}
               </span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setShowAddRangeForm(false)}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                  className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   data-testid="submit-guidance-range-btn"
-                  className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded transition-colors cursor-pointer"
+                  className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 dark:bg-blue-600 hover:bg-blue-800 dark:hover:bg-blue-500 rounded transition-colors cursor-pointer"
                 >
                   Save Guidance Range
                 </button>
@@ -1139,30 +1141,30 @@ export function GuidanceSection({
           <form
             onSubmit={handleDriverSubmit}
             data-testid="add-guidance-driver-form"
-            className="mx-5 mt-4 p-4 bg-slate-50 border border-slate-200 rounded-md space-y-3.5"
+            className="mx-5 mt-4 p-4 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-md space-y-3.5"
           >
             <div className="flex items-center justify-between">
-              <div className="text-xs font-bold text-slate-900">
+              <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
                 Add Unit Driver &amp; Source Attribution ({activePeer.ticker})
               </div>
               <button
                 type="button"
                 onClick={() => setShowAddDriverForm(false)}
                 aria-label="Close Add Driver form"
-                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {driverFormError && (
-              <div role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">
+              <div role="alert" className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/80 rounded px-3 py-2">
                 {driverFormError}
               </div>
             )}
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-[11px] font-medium text-slate-600">Sector Templates:</span>
+              <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">Sector Templates:</span>
               {(['retail', 'manufacturing', 'it_banks', 'general'] as GuidanceDriverSector[]).map(
                 (sec) => (
                   <button
@@ -1171,8 +1173,8 @@ export function GuidanceSection({
                     onClick={() => setDriverSector(sec)}
                     className={`px-2.5 py-1 rounded text-xs font-medium border transition-colors cursor-pointer ${
                       driverSector === sec
-                        ? 'bg-blue-50 border-blue-600 text-blue-900'
-                        : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'
+                        ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-600 dark:border-blue-500 text-blue-900 dark:text-blue-200'
+                        : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
                     }`}
                   >
                     {SECTOR_LABELS[sec]}
@@ -1191,7 +1193,7 @@ export function GuidanceSection({
                     setDriverMetrics(tpl.metrics);
                     if (!driverNote) setDriverNote(tpl.note);
                   }}
-                  className="text-[11px] text-blue-700 hover:underline cursor-pointer"
+                  className="text-[11px] text-blue-700 dark:text-blue-400 hover:underline cursor-pointer"
                 >
                   + {tpl.name}
                 </button>
@@ -1200,7 +1202,7 @@ export function GuidanceSection({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <div>
-                <label htmlFor="drv-name" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="drv-name" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Unit Driver Name *
                 </label>
                 <input
@@ -1209,12 +1211,12 @@ export function GuidanceSection({
                   value={driverName}
                   onChange={(e) => setDriverName(e.target.value)}
                   placeholder="e.g. Store Additions / Capex / Deal TCV"
-                  className="w-full h-8 px-2.5 text-xs bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
               <div>
-                <label htmlFor="drv-range" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="drv-range" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Guided Value / Range *
                 </label>
                 <input
@@ -1223,19 +1225,19 @@ export function GuidanceSection({
                   value={driverRangeText}
                   onChange={(e) => setDriverRangeText(e.target.value)}
                   placeholder={SECTOR_DRIVER_TEMPLATES[driverSector][0]?.placeholder}
-                  className="w-full h-8 px-2.5 text-xs bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
               <div>
-                <div className="block text-[11px] font-medium text-slate-600 mb-1.5">
+                <div className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1.5">
                   Directly Feeds Parameters
                 </div>
                 <div className="flex flex-wrap items-center gap-3 pt-0.5">
                   {(['sales', 'opm', 'net_profit', 'eps'] as GuidanceMetric[]).map((m) => {
                     const checked = driverMetrics.includes(m);
                     return (
-                      <label key={m} className="inline-flex items-center gap-1 text-xs text-slate-700 cursor-pointer">
+                      <label key={m} className="inline-flex items-center gap-1 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={checked}
@@ -1244,7 +1246,7 @@ export function GuidanceSection({
                               checked ? prev.filter((x) => x !== m) : [...prev, m],
                             )
                           }
-                          className="rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                          className="rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
                         />
                         <span>{m === 'net_profit' ? 'PAT' : m.toUpperCase()}</span>
                       </label>
@@ -1255,7 +1257,7 @@ export function GuidanceSection({
             </div>
 
             <div>
-              <label htmlFor="drv-note" className="block text-[11px] font-medium text-slate-600 mb-1">
+              <label htmlFor="drv-note" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                 Derivation Logic (how this unit driver maps to Sales / OPM / PAT)
               </label>
               <input
@@ -1264,13 +1266,13 @@ export function GuidanceSection({
                 value={driverNote}
                 onChange={(e) => setDriverNote(e.target.value)}
                 placeholder="e.g. 220 net new Zudio stores + high single-digit LFL implies 22-26% revenue growth"
-                className="w-full h-8 px-2.5 text-xs bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="w-full h-8 px-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <div>
-                <label htmlFor="drv-speaker" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="drv-speaker" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Who Said (Speaker)
                 </label>
                 <input
@@ -1278,18 +1280,18 @@ export function GuidanceSection({
                   type="text"
                   value={driverSpeaker}
                   onChange={(e) => setDriverSpeaker(e.target.value)}
-                  className="w-full h-8 px-2 text-xs bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
               <div>
-                <label htmlFor="drv-src-type" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="drv-src-type" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Source Type
                 </label>
                 <select
                   id="drv-src-type"
                   value={driverSourceType}
                   onChange={(e) => setDriverSourceType(e.target.value as GuidanceSourceType)}
-                  className="w-full h-8 px-2 text-xs bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 >
                   <option value="concall">Earnings Concall</option>
                   <option value="ppt">Investor PPT</option>
@@ -1299,7 +1301,7 @@ export function GuidanceSection({
                 </select>
               </div>
               <div>
-                <label htmlFor="drv-date" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="drv-date" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Date
                 </label>
                 <input
@@ -1307,11 +1309,11 @@ export function GuidanceSection({
                   type="date"
                   value={driverSourceDate}
                   onChange={(e) => setDriverSourceDate(e.target.value)}
-                  className="w-full h-8 px-2 text-xs font-mono bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
               <div>
-                <label htmlFor="drv-title" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="drv-title" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Source Title
                 </label>
                 <input
@@ -1320,11 +1322,11 @@ export function GuidanceSection({
                   value={driverSourceTitle}
                   onChange={(e) => setDriverSourceTitle(e.target.value)}
                   placeholder="e.g. Q2 Business Update"
-                  className="w-full h-8 px-2 text-xs bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
               <div>
-                <label htmlFor="drv-url" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="drv-url" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Source URL (Optional)
                 </label>
                 <input
@@ -1333,7 +1335,7 @@ export function GuidanceSection({
                   value={driverSourceUrl}
                   onChange={(e) => setDriverSourceUrl(e.target.value)}
                   placeholder="https://..."
-                  className="w-full h-8 px-2 text-xs bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
             </div>
@@ -1342,14 +1344,14 @@ export function GuidanceSection({
               <button
                 type="button"
                 onClick={() => setShowAddDriverForm(false)}
-                className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 data-testid="submit-guidance-driver-btn"
-                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded transition-colors cursor-pointer"
+                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 dark:bg-blue-600 hover:bg-blue-800 dark:hover:bg-blue-500 rounded transition-colors cursor-pointer"
               >
                 Save Unit Driver
               </button>
@@ -1359,7 +1361,7 @@ export function GuidanceSection({
 
         {/* Workbench Tabs */}
         <div
-          className="px-5 pt-4 border-b border-slate-200 flex items-center gap-6 overflow-x-auto"
+          className="px-5 pt-4 border-b border-slate-200 dark:border-slate-800 flex items-center gap-6 overflow-x-auto"
           role="tablist"
           aria-label="Guidance workbench views"
         >
@@ -1381,8 +1383,8 @@ export function GuidanceSection({
                 onClick={() => setActiveTab(tab.key)}
                 className={`pb-2.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
                   isSelected
-                    ? 'border-blue-700 text-blue-800'
-                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                    ? 'border-blue-700 dark:border-blue-400 text-blue-800 dark:text-blue-300'
+                    : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
                 {tab.label}
@@ -1396,16 +1398,16 @@ export function GuidanceSection({
           <div className="overflow-x-auto screener-scroll">
             {entries.length === 0 ? (
               <div className="px-5 py-8 text-center space-y-2">
-                <p className="text-xs text-slate-600 max-w-xl mx-auto leading-relaxed">
-                  No structured guidance ranges recorded for <strong className="font-mono text-slate-900">{activePeer.ticker}</strong> yet.
-                  Click <strong>Search Guidance</strong> to scan recent earnings calls, investor presentations, and business updates,
-                  or click <strong>+ Add Range</strong> to record past 4Q &amp; forward up-to-3Y targets with qualitative phrase parsing.
+                <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xl mx-auto leading-relaxed">
+                  No structured guidance ranges recorded for <strong className="font-mono text-slate-900 dark:text-slate-100">{activePeer.ticker}</strong> yet.
+                  Click <strong className="text-slate-900 dark:text-slate-100">Search Guidance</strong> to scan recent earnings calls, investor presentations, and business updates,
+                  or click <strong className="text-slate-900 dark:text-slate-100">+ Add Range</strong> to record past 4Q &amp; forward up-to-3Y targets with qualitative phrase parsing.
                 </p>
               </div>
             ) : (
               <table className="w-full text-xs border-collapse" data-testid="guidance-ranges-table">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
                     <th scope="col" className="py-2.5 pl-5 pr-3 text-left font-semibold whitespace-nowrap">
                       Period
                     </th>
@@ -1432,7 +1434,7 @@ export function GuidanceSection({
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {entries.map((entry) => {
                     const evalRes = evaluateEntryPromiseVsDelivery(activePeer, entry, entries);
                     const vInfo = verdictDisplay(evalRes.verdict);
@@ -1441,39 +1443,39 @@ export function GuidanceSection({
                     const dInfo = directionDisplay(latestRev?.direction ?? 'initial');
 
                     return (
-                      <tr key={entry.id} className="hover:bg-slate-50/80 transition-colors">
+                      <tr key={entry.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
                         <td className="py-2.5 pl-5 pr-3 whitespace-nowrap">
-                          <div className="font-mono font-semibold text-slate-900">
+                          <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                             {entry.periodLabel}
                           </div>
-                          <div className="text-[10px] text-slate-500 font-mono">
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
                             {entry.isHistorical ? 'Historical' : 'Forward'} · {entry.frequency}
                           </div>
                         </td>
-                        <td className="py-2.5 px-3 text-slate-800 font-medium whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-slate-800 dark:text-slate-200 font-medium whitespace-nowrap">
                           {METRIC_LABELS[entry.metric]}
                         </td>
-                        <td className="py-2.5 px-3 text-slate-600 max-w-[230px]">
+                        <td className="py-2.5 px-3 text-slate-600 dark:text-slate-400 max-w-[230px]">
                           {entry.currentRange.rawPhrase ? (
                             <span className="italic">“{entry.currentRange.rawPhrase}”</span>
                           ) : (
-                            <span className="text-slate-400">—</span>
+                            <span className="text-slate-400 dark:text-slate-600">—</span>
                           )}
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                          <span className="text-amber-800">
+                          <span className="text-amber-800 dark:text-amber-400">
                             {formatRangeVal(entry.currentRange.low, entry.valueType)}
                           </span>
-                          <span className="text-slate-400"> / </span>
-                          <span className="font-bold text-slate-900">
+                          <span className="text-slate-400 dark:text-slate-600"> / </span>
+                          <span className="font-bold text-slate-900 dark:text-slate-100">
                             {formatRangeVal(entry.currentRange.mid, entry.valueType)}
                           </span>
-                          <span className="text-slate-400"> / </span>
-                          <span className="text-emerald-800">
+                          <span className="text-slate-400 dark:text-slate-600"> / </span>
+                          <span className="text-emerald-800 dark:text-emerald-400">
                             {formatRangeVal(entry.currentRange.high, entry.valueType)}
                           </span>
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-900 whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100 whitespace-nowrap">
                           {evalRes.actual !== null
                             ? formatActualVal(evalRes.actual, entry.metric)
                             : '—'}
@@ -1483,7 +1485,7 @@ export function GuidanceSection({
                             {vInfo.text}
                           </span>
                           {evalRes.variancePct !== null && (
-                            <span className="ml-1 text-[11px] font-mono text-slate-500">
+                            <span className="ml-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
                               ({formatPercent(evalRes.variancePct, 1, true)})
                             </span>
                           )}
@@ -1493,7 +1495,7 @@ export function GuidanceSection({
                             {dInfo.text}
                           </span>
                           {latestRev && (
-                            <span className="ml-1 text-[11px] font-mono text-slate-500">
+                            <span className="ml-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
                               · {latestRev.asOfQuarter}
                               {orderedRevs.length > 1 ? ` (${orderedRevs.length})` : ''}
                             </span>
@@ -1505,7 +1507,7 @@ export function GuidanceSection({
                               type="button"
                               data-testid={`open-trail-${entry.periodLabel}`}
                               onClick={() => onOpenGuidanceTrail(activePeer.ticker, entry.id)}
-                              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 rounded transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/60 rounded transition-colors cursor-pointer"
                             >
                               <History className="w-3.5 h-3.5" aria-hidden="true" />
                               <span>Trail</span>
@@ -1514,7 +1516,7 @@ export function GuidanceSection({
                               type="button"
                               onClick={() => onDeleteGuidanceEntry(activePeer.ticker, entry.id)}
                               aria-label={`Delete ${entry.periodLabel} ${entry.metric} guidance`}
-                              className="p-1 text-slate-400 hover:text-red-600 rounded transition-colors cursor-pointer"
+                              className="p-1 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 rounded transition-colors cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
@@ -1534,15 +1536,15 @@ export function GuidanceSection({
           <div className="overflow-x-auto screener-scroll">
             {drivers.length === 0 ? (
               <div className="px-5 py-8 text-center space-y-2">
-                <p className="text-xs text-slate-600 max-w-xl mx-auto leading-relaxed">
-                  No operational unit drivers recorded for <strong className="font-mono text-slate-900">{activePeer.ticker}</strong> yet.
+                <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xl mx-auto leading-relaxed">
+                  No operational unit drivers recorded for <strong className="font-mono text-slate-900 dark:text-slate-100">{activePeer.ticker}</strong> yet.
                   Add drivers such as Store Additions, SSSG %, Capex &amp; Asset Turn, Order Book, Deal TCV, or NIM % with speaker and source attribution.
                 </p>
               </div>
             ) : (
               <table className="w-full text-xs border-collapse" data-testid="guidance-drivers-table">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
                     <th scope="col" className="py-2.5 pl-5 pr-3 text-left font-semibold whitespace-nowrap">
                       Sector
                     </th>
@@ -1563,29 +1565,29 @@ export function GuidanceSection({
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {drivers.map((drv) => (
-                    <tr key={drv.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="py-2.5 pl-5 pr-3 text-slate-600 whitespace-nowrap">
+                    <tr key={drv.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
+                      <td className="py-2.5 pl-5 pr-3 text-slate-600 dark:text-slate-400 whitespace-nowrap">
                         {SECTOR_LABELS[drv.sectorType]}
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
-                        <div className="font-semibold text-slate-900">{drv.driverName}</div>
-                        <div className="font-mono text-[11px] text-blue-800 mt-0.5">
+                        <div className="font-semibold text-slate-900 dark:text-slate-100">{drv.driverName}</div>
+                        <div className="font-mono text-[11px] text-blue-800 dark:text-blue-400 mt-0.5">
                           {drv.guidedRangeText}
                         </div>
                       </td>
-                      <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700 whitespace-nowrap">
+                      <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700 dark:text-slate-300 whitespace-nowrap">
                         {drv.targetMetrics
                           .map((m) => (m === 'net_profit' ? 'PAT' : m.toUpperCase()))
                           .join(' · ')}
                       </td>
-                      <td className="py-2.5 px-3 text-slate-700 max-w-[300px] leading-relaxed">
+                      <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300 max-w-[300px] leading-relaxed">
                         {drv.derivationNote}
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
-                        <div className="font-medium text-slate-900">{drv.speaker}</div>
-                        <div className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5">
+                        <div className="font-medium text-slate-900 dark:text-slate-100">{drv.speaker}</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5">
                           <span>{SOURCE_LABELS[drv.sourceType]}</span>
                           <span>·</span>
                           <span className="font-mono">{drv.sourceDate}</span>
@@ -1594,7 +1596,7 @@ export function GuidanceSection({
                               href={drv.sourceUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-0.5 text-blue-700 hover:underline"
+                              className="inline-flex items-center gap-0.5 text-blue-700 dark:text-blue-400 hover:underline"
                             >
                               <span>Link</span>
                               <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -1607,7 +1609,7 @@ export function GuidanceSection({
                           type="button"
                           onClick={() => onDeleteGuidanceDriver(activePeer.ticker, drv.id)}
                           aria-label={`Delete unit driver ${drv.driverName}`}
-                          className="p-1 text-slate-400 hover:text-red-600 rounded transition-colors cursor-pointer"
+                          className="p-1 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 rounded transition-colors cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
@@ -1625,8 +1627,8 @@ export function GuidanceSection({
           <div className="overflow-x-auto screener-scroll">
             {entries.length === 0 || revisionMatrixColumns.length === 0 ? (
               <div className="px-5 py-8 text-center">
-                <p className="text-xs text-slate-600 max-w-xl mx-auto leading-relaxed">
-                  Add a target period and append quarterly revisions via the <strong>Trail</strong>{' '}
+                <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xl mx-auto leading-relaxed">
+                  Add a target period and append quarterly revisions via the <strong className="text-slate-900 dark:text-slate-100">Trail</strong>{' '}
                   button to compare how management raised, reiterated, or cut the same future target
                   across Q1 → Q2 → Q3 → Q4.
                 </p>
@@ -1634,7 +1636,7 @@ export function GuidanceSection({
             ) : (
               <table className="w-full text-xs border-collapse" data-testid="guidance-revisions-matrix">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
                     <th scope="col" className="py-2.5 pl-5 pr-3 text-left font-semibold whitespace-nowrap">
                       Target Period &amp; Metric
                     </th>
@@ -1652,7 +1654,7 @@ export function GuidanceSection({
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {entries.map((entry) => {
                     const orderedRevs = recomputeRevisionDirections(entry.revisions);
                     const byQuarter = new Map(orderedRevs.map((r) => [r.asOfQuarter, r]));
@@ -1660,17 +1662,17 @@ export function GuidanceSection({
                     const latestDir = directionDisplay(latestRev?.direction ?? 'initial');
 
                     return (
-                      <tr key={entry.id} className="hover:bg-slate-50/80 transition-colors">
+                      <tr key={entry.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
                         <td className="py-2.5 pl-5 pr-3 whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => onOpenGuidanceTrail(activePeer.ticker, entry.id)}
-                            className="text-left hover:text-blue-700 cursor-pointer"
+                            className="text-left hover:text-blue-700 dark:hover:text-blue-400 cursor-pointer"
                           >
-                            <div className="font-mono font-semibold text-slate-900">
+                            <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                               {entry.periodLabel}
                             </div>
-                            <div className="text-[11px] text-slate-500">
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
                               {METRIC_LABELS[entry.metric]}
                             </div>
                           </button>
@@ -1681,7 +1683,7 @@ export function GuidanceSection({
                             return (
                               <td
                                 key={qCol}
-                                className="py-2.5 px-3 text-right font-mono text-slate-300 whitespace-nowrap"
+                                className="py-2.5 px-3 text-right font-mono text-slate-300 dark:text-slate-700 whitespace-nowrap"
                               >
                                 —
                               </td>
@@ -1693,7 +1695,7 @@ export function GuidanceSection({
                               key={qCol}
                               className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap"
                             >
-                              <div className="text-slate-900 font-medium">
+                              <div className="text-slate-900 dark:text-slate-100 font-medium">
                                 {formatRangeVal(snap.low, entry.valueType)}–
                                 {formatRangeVal(snap.high, entry.valueType)}
                               </div>
@@ -1723,12 +1725,12 @@ export function GuidanceSection({
 
         {/* Grounded Commentary & Source Citations Footer */}
         {activeGuidance && (activeGuidance.statements.length > 0 || activeGuidance.sources.length > 0) && (
-          <div className="px-5 py-4 border-t border-slate-200 bg-slate-50/40 space-y-2">
-            <div className="text-[11px] font-semibold text-slate-600">
+          <div className="px-5 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30 space-y-2">
+            <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
               Management Commentary &amp; Grounded Sources · {activeGuidance.sourceSummary}
             </div>
             {activeGuidance.statements.length > 0 && (
-              <ul className="space-y-1 text-xs text-slate-700 list-disc pl-4">
+              <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300 list-disc pl-4">
                 {activeGuidance.statements.map((stmt, sIdx) => (
                   <li key={sIdx} className="leading-relaxed">
                     {stmt}
@@ -1744,7 +1746,7 @@ export function GuidanceSection({
                     href={src.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] text-blue-700 hover:underline max-w-[260px] truncate"
+                    className="inline-flex items-center gap-1 text-[11px] text-blue-700 dark:text-blue-400 hover:underline max-w-[260px] truncate"
                   >
                     <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
                     <span className="truncate">{src.title}</span>

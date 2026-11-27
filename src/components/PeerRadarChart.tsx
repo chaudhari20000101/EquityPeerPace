@@ -11,6 +11,7 @@ import {
 import type { CompanyPeerData, PeerRadarAxisPoint } from '../types/financial.ts';
 import { computePeerRadarMetrics } from '../utils/valuation.ts';
 import { getPeerColor } from '../utils/formatters.ts';
+import { useTheme } from '../context/ThemeContext.tsx';
 
 interface PeerRadarChartProps {
   peers: CompanyPeerData[];
@@ -30,9 +31,10 @@ interface RadarTooltipProps {
     payload?: PeerRadarAxisPoint;
   }>;
   peers: CompanyPeerData[];
+  isDark: boolean;
 }
 
-function PeerRadarTooltip({ active, payload, peers }: RadarTooltipProps) {
+function PeerRadarTooltip({ active, payload, peers, isDark }: RadarTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
   const axisPoint = payload[0]?.payload;
   if (!axisPoint) return null;
@@ -41,11 +43,11 @@ function PeerRadarTooltip({ active, payload, peers }: RadarTooltipProps) {
     axisPoint.axisKey === 'revenue_growth' || axisPoint.axisKey === 'eps_growth';
 
   return (
-    <div className="bg-white border border-slate-200 shadow-sm rounded-md p-3 text-xs min-w-[230px]">
-      <div className="flex items-center justify-between gap-3 pb-1.5 mb-2 border-b border-slate-100">
-        <span className="font-semibold text-slate-900">{axisPoint.axisLabel}</span>
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-sm dark:shadow-lg rounded-md p-3 text-xs min-w-[230px]">
+      <div className="flex items-center justify-between gap-3 pb-1.5 mb-2 border-b border-slate-100 dark:border-slate-800">
+        <span className="font-semibold text-slate-900 dark:text-slate-100">{axisPoint.axisLabel}</span>
         {axisPoint.minRaw !== null && axisPoint.maxRaw !== null && (
-          <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+          <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
             {formatAxisRawPct(axisPoint.minRaw, isGrowth)} –{' '}
             {formatAxisRawPct(axisPoint.maxRaw, isGrowth)}
           </span>
@@ -60,21 +62,21 @@ function PeerRadarTooltip({ active, payload, peers }: RadarTooltipProps) {
               key={peer.ticker}
               className="flex items-center justify-between gap-3 font-mono tabular-nums"
             >
-              <span className="inline-flex items-center gap-1.5 font-sans font-medium text-slate-800">
+              <span className="inline-flex items-center gap-1.5 font-sans font-medium text-slate-800 dark:text-slate-200">
                 <span
                   className="w-2 h-2 rounded-xs shrink-0"
-                  style={{ backgroundColor: getPeerColor(idx) }}
+                  style={{ backgroundColor: getPeerColor(idx, isDark) }}
                   aria-hidden="true"
                 />
-                <span className="font-mono font-semibold text-slate-900">
+                <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                   {peer.ticker}
                 </span>
               </span>
-              <span className="text-slate-700">
-                <strong className="text-slate-900">
+              <span className="text-slate-700 dark:text-slate-300">
+                <strong className="text-slate-900 dark:text-slate-100">
                   {formatAxisRawPct(raw, isGrowth)}
                 </strong>
-                <span className="text-slate-400 ml-1.5">
+                <span className="text-slate-400 dark:text-slate-500 ml-1.5">
                   ({score !== null ? `${Math.round(score)}/100` : '—'})
                 </span>
               </span>
@@ -91,24 +93,25 @@ export function PeerRadarChart({
   focalTicker,
   onFocusPeer,
 }: PeerRadarChartProps) {
+  const { isDark } = useTheme();
   const radarData = useMemo(() => computePeerRadarMetrics(peers), [peers]);
 
   return (
     <div
-      className="bg-white border border-slate-200 rounded-md p-4 flex flex-col justify-between h-full"
+      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-4 flex flex-col justify-between h-full"
       data-testid="peer-radar-panel"
     >
       {/* Header */}
       <div className="space-y-1">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="font-display text-sm font-bold text-slate-900">
+          <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
             Peer Strength Radar
           </h3>
-          <span className="text-[11px] font-mono text-slate-500 whitespace-nowrap">
+          <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
             0–100 Peer Scale
           </span>
         </div>
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-slate-500 dark:text-slate-400">
           {radarData.isSinglePeer
             ? 'Single stock active — neutral 50 baseline shown. Add 2+ peers to compare relative spread.'
             : 'Relative 0–100 normalization across Revenue Growth, OPM, Net Profit Margin, and EPS Growth.'}
@@ -127,13 +130,13 @@ export function PeerRadarChart({
               aria-pressed={isFocal}
               className={`inline-flex items-center gap-1.5 px-2 py-1 text-xs rounded border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 isFocal
-                  ? 'bg-blue-50/70 border-blue-300 text-slate-900 font-semibold'
-                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900'
+                  ? 'bg-blue-50/70 dark:bg-blue-950/60 border-blue-300 dark:border-blue-700 text-slate-900 dark:text-slate-100 font-semibold'
+                  : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               <span
                 className="w-2 h-2 rounded-xs shrink-0"
-                style={{ backgroundColor: getPeerColor(idx) }}
+                style={{ backgroundColor: getPeerColor(idx, isDark) }}
                 aria-hidden="true"
               />
               <span className="font-mono">{peer.ticker}</span>
@@ -152,11 +155,11 @@ export function PeerRadarChart({
               outerRadius="70%"
               data={radarData.axes}
             >
-              <PolarGrid stroke="#E2E8F0" />
+              <PolarGrid stroke={isDark ? '#334155' : '#E2E8F0'} />
               <PolarAngleAxis
                 dataKey="shortLabel"
                 tick={{
-                  fill: '#334155',
+                  fill: isDark ? '#CBD5E1' : '#334155',
                   fontSize: 11,
                   fontWeight: 600,
                 }}
@@ -166,14 +169,14 @@ export function PeerRadarChart({
                 domain={[0, 100]}
                 tickCount={5}
                 tick={{
-                  fill: '#94A3B8',
+                  fill: isDark ? '#64748B' : '#94A3B8',
                   fontSize: 10,
                   fontFamily: 'IBM Plex Mono, monospace',
                 }}
               />
-              <Tooltip content={<PeerRadarTooltip peers={peers} />} />
+              <Tooltip content={<PeerRadarTooltip peers={peers} isDark={isDark} />} />
               {peers.map((peer, idx) => {
-                const color = getPeerColor(idx);
+                const color = getPeerColor(idx, isDark);
                 const isFocal = focalTicker === peer.ticker;
                 const hasFocus = Boolean(focalTicker) && peers.length > 1;
                 return (
@@ -184,7 +187,7 @@ export function PeerRadarChart({
                     stroke={color}
                     strokeWidth={isFocal ? 2.5 : hasFocus ? 1.5 : 2}
                     fill={color}
-                    fillOpacity={isFocal ? 0.22 : hasFocus ? 0.06 : 0.14}
+                    fillOpacity={isFocal ? 0.24 : hasFocus ? 0.08 : 0.16}
                     isAnimationActive={false}
                   />
                 );
@@ -193,13 +196,13 @@ export function PeerRadarChart({
           </ResponsiveContainer>
         </div>
       ) : (
-        <div className="flex-1 flex items-center justify-center py-10 text-xs text-slate-500 text-center">
+        <div className="flex-1 flex items-center justify-center py-10 text-xs text-slate-500 dark:text-slate-400 text-center">
           Insufficient financial metrics in the active basket to plot the radar profile.
         </div>
       )}
 
       {/* Compact 4-Axis Basket Spread Summary */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 pt-3 border-t border-slate-100 text-[11px]">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 pt-3 border-t border-slate-100 dark:border-slate-800 text-[11px]">
         {radarData.axes.map((axis) => {
           const isGrowth =
             axis.axisKey === 'revenue_growth' || axis.axisKey === 'eps_growth';
@@ -214,11 +217,11 @@ export function PeerRadarChart({
           }
           return (
             <div key={axis.axisKey} className="flex items-center justify-between gap-2 min-w-0">
-              <span className="text-slate-500 truncate">{axis.shortLabel}</span>
-              <span className="font-mono tabular-nums text-slate-900 whitespace-nowrap">
+              <span className="text-slate-500 dark:text-slate-400 truncate">{axis.shortLabel}</span>
+              <span className="font-mono tabular-nums text-slate-900 dark:text-slate-100 whitespace-nowrap">
                 {leaderTicker && leaderVal !== null ? (
                   <>
-                    <span className="text-slate-500 mr-1">{leaderTicker}</span>
+                    <span className="text-slate-500 dark:text-slate-400 mr-1">{leaderTicker}</span>
                     <strong>{formatAxisRawPct(leaderVal, isGrowth)}</strong>
                   </>
                 ) : (
