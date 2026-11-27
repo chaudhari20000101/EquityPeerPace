@@ -498,12 +498,15 @@ export function ExternalLlmPromptModal({
               {!rawJsonInput.trim() ? (
                 <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-md text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                   <div className="font-semibold text-slate-800 dark:text-slate-200 mb-1">
-                    Resilient Normalization Enabled
+                    Resilient Normalization &amp; Non-Destructive Merge
                   </div>
-                  Markdown fences (<code className="font-mono text-[11px] text-slate-800 dark:text-slate-200">```json</code>), missing
-                  IDs, qualitative phrases (e.g. <em>“low double-digit”</em>), and{' '}
-                  <code className="font-mono text-[11px] text-slate-800 dark:text-slate-200">Q1→Q4</code> revision directions are
-                  normalized automatically before updating your charts and Screener P&amp;L table.
+                  Supports all 10 fundamental metrics (Sales, OPM, EBITDA, PAT, EPS, Capex,
+                  Borrowings, Gross/Net NPA, Inventory Days),{' '}
+                  <code className="font-mono text-[11px] text-slate-800 dark:text-slate-200">direct</code>{' '}
+                  vs.{' '}
+                  <code className="font-mono text-[11px] text-slate-800 dark:text-slate-200">estimated</code>{' '}
+                  basis, H1/H2 end-quarter mapping, and structured speaker attribution. Existing
+                  manual records and revision trails are merged rather than overwritten.
                 </div>
               ) : parseState.error ? (
                 <div
@@ -528,7 +531,7 @@ export function ExternalLlmPromptModal({
                       </span>
                     </div>
                     <span className="text-[11px] text-emerald-800 dark:text-emerald-300">
-                      Merges cleanly into browser storage
+                      Merges non-destructively with existing records
                     </span>
                   </div>
 
@@ -555,7 +558,7 @@ export function ExternalLlmPromptModal({
                                   : 'text-emerald-700 dark:text-emerald-400 font-medium'
                               }
                             >
-                              {willUpdate ? 'Updates existing' : 'New record'}
+                              {willUpdate ? 'Merges into existing' : 'New record'}
                             </span>
                             {!item.matchedLoadedPeer && (
                               <span className="text-slate-500 dark:text-slate-400 ml-1.5">
@@ -589,8 +592,9 @@ export function ExternalLlmPromptModal({
         {/* Footer Action Bar */}
         <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="text-[11px] text-slate-500 dark:text-slate-400">
-            Imported guidance updates fundamental chart overlays (Sales, OPM, PAT), Q1→Q4 revision
-            trails, and Screener P&amp;L Low–High projection columns immediately.
+            Imported guidance merges non-destructively into chart overlays (P&amp;L, Capex,
+            Borrowings, NPA, Inventory Days), Q1→Q4 revision trails, and Screener P&amp;L Low–High
+            projections immediately.
           </div>
 
           <div className="flex items-center gap-2 shrink-0">

@@ -1,7 +1,7 @@
 # EquityPeerPace — Functional Specification (FS)
 
 **Document ID:** EPP-FS-001  
-**Version:** 1.3  
+**Version:** 1.4  
 **Product:** EquityPeerPace  
 **Audience:** Product Owners, Engineers, QA Reviewers
 
@@ -36,7 +36,7 @@ EquityPeerPace operates as a single-page analytical workbench structured around 
 - **Load JSON:** Reads a user-selected `.json` file (supporting both `EquityPeerPace` and legacy `PeerPace` exports), validates schema and ticker/table integrity, saves valid peers and active basket to IndexedDB, merges/restores guidance into `localStorage`, and refreshes all workspace views. Invalid files display a non-blocking inline alert without mutating existing state.
 
 ### 2.4 Self-Contained Read-Only Interactive HTML Snapshot (`Share HTML`)
-- **Share HTML:** Generates a single, zero-dependency, offline-ready HTML5 file (`equitypeerpace-snapshot-<TICKERS>-<YYYY-MM-DD>.html`) capturing the exact active workspace state—including all active chart panes, Peer Matrix & Radar, Management Guidance (Heatmap, 4Q Drift, Ranges/Drivers/Trail Drawer), and Screener Financial Statements (including guided projections).
+- **Share HTML:** Generates a single, zero-dependency, offline-ready HTML5 file (`equitypeerpace-snapshot-<TICKERS>-<YYYY-MM-DD>.html`) capturing the exact active workspace state—including all active chart panes, Peer Matrix & Radar, Management Guidance (dynamic 10-metric Heatmap & 4Q Drift, Direct/Estimated basis, derivation rationales, structured speaker/source attribution, Ranges/Drivers/Trail Drawer), and Screener Financial Statements (including guided projections).
 - **Display-Only Interactivity:** Recipients opening the `.html` file offline retain hover tooltips with synchronized cross-pane crosshairs, peer visibility/solo toggles, timeframe & zoom controls, Fair Comparison (0% Indexed), Multi Y-Axis (Fit Peers), Guidance overlay & Drift metric toggles, read-only Trail drawer, and Financial Statement tabs.
 - **Strict Read-Only Boundary:** The exported HTML contains zero external CDN links, zero API/network calls, and zero controls for adding/removing peers, adding/reordering/changing panes, entering guidance, importing files, or exporting data.
 
@@ -91,23 +91,27 @@ EquityPeerPace operates as a single-page analytical workbench structured around 
 
 ## 5. Management Guidance Workbench (`#guidance`)
 
-### 5.1 Peer Guidance Summary Cards & Reliability Heatmap
+### 5.1 Peer Guidance Summary Cards & Dynamic Reliability Heatmap
 - **Summary Cards:** One selectable card per loaded peer showing its 4-quarter color-coded badge strip (`In-Range`, `Beat`, `Missed`, `Mixed`, `Untracked`) and overall reliability tier (`High`, `Moderate`, `Low`, `Unrated`).
-- **4-Quarter Reliability Heatmap:** Full `4 Metrics × 4 Reported Quarters` matrix for the focused company. Clicking an evaluated cell opens the Revision Trail Drawer; clicking an untracked cell pre-fills the **Add Range** form for that exact `(metric, quarter)`.
+- **Dynamic 4-Quarter Reliability Heatmap:** Always displays the 4 core P&L metrics (`Sales / Revenue`, `OPM / NIM %`, `Net Profit (PAT)`, `EPS`) across the last 4 reported quarters, and **dynamically appends** any of the 6 expanded metrics (`EBITDA`, `Capex`, `Borrowings`, `Gross NPA %`, `Net NPA %`, `Inventory Days`) whenever that company has guidance entries for them. Estimated cells display a subtle `Est.` cue. Clicking an evaluated cell opens the Revision Trail Drawer; clicking an untracked cell pre-fills the **Add Range** form for that exact `(metric, quarter)`.
 
 ### 5.2 4-Quarter Guidance Drift Trend Chart
 - Positioned directly below the Reliability Heatmap inside the Guidance Workbench.
 - Plots percentage delta from management's midpoint over the last 4 reported quarters:
   $$\text{Drift (\%)} = \frac{\text{Actual} - \text{Guided Midpoint}}{|\text{Guided Midpoint}|} \times 100$$
-- **Reference Baseline:** A dashed `0%` horizontal line separates beats (`> 0%`, conservative guidance / under-estimation) from misses (`< 0%`, aggressive guidance / over-estimation).
-- **Metric Toggles:** Independent interactive buttons for `Sales`, `OPM %`, `Net Profit`, and `EPS` let users overlay all four drift trajectories or isolate individual lines (at least one metric always remains active).
-- **Tooltips & Bias Summary:** Hovering any quarter displays exact Guided Midpoint, Reported Actual, and signed `%` drift; the footer strip summarizes each metric's 4Q average drift and directional bias (`Conservative`, `Aligned`, `Aggressive`, `Unrated`).
+- **Reference Baseline & Direction-Aware Semantics:** A dashed `0%` horizontal line separates beats from misses. For higher-is-better metrics (`Sales`, `OPM`, `EBITDA`, `Net Profit`, `EPS`, `Capex`), positive drift (`> 0%`) is favorable (**Conservative**). For lower-is-better metrics (`Borrowings`, `Gross NPA %`, `Net NPA %`, `Inventory Days`), negative drift (`< 0%`) is favorable (**Conservative**), with tooltip colors and bias badges inverting automatically.
+- **Dynamic Metric Toggles:** Displays independent toggle buttons for the 4 core metrics plus any active expanded metrics (auto-enabling newly active expanded metrics; at least one metric always remains active).
+- **Tooltips & Bias Summary:** Hovering any quarter displays exact Guided Midpoint, Reported Actual, `Est.` indicator when derived, and signed `%` drift; the footer strip summarizes each active metric's 4Q average drift and directional bias (`Conservative`, `Aligned`, `Aggressive`, `Unrated`).
 - **Empty State:** When no quarterly midpoints have been logged yet, shows an inline prompt with a 1-click button to record the latest quarter's guidance.
 
-### 5.3 Ranges, Unit Drivers, Revision Trails & External LLM Workflow
-- **Add Range / Add Driver:** Structured inline forms with qualitative phrase auto-parsing (`"mid-teens"` → `14–16%`) and driver-to-target linking.
-- **Revision Trail Drawer:** Slide-over chronological audit trail (`Initial`, `↑ Raised`, `↓ Lowered`, `↔ Narrowed`, `↔ Widened`, `→ Reiterated`) with ability to append new quarterly revisions.
-- **LLM Prompt & Import:** Generates ready-to-paste single-stock or full-basket research prompts for external LLMs and parses returned JSON blocks into local storage.
+### 5.3 Ranges, Direct vs. Estimated Basis, Unit Drivers, Revision Trails & Non-Destructive LLM Workflow
+- **Grouped 10-Metric Selector & Units:** The **Add Range** form groups metrics into **P&L Metrics** (`Sales`, `OPM / NIM %`, `EBITDA`, `Net Profit`, `EPS`) and **Balance Sheet, Capex & Asset Quality** (`Capex`, `Borrowings`, `Gross NPA %`, `Net NPA %`, `Inventory Days`), dynamically constraining unit types (`YoY Growth %`, `Absolute ₹ Cr`, `Margin / Ratio %`, `EPS ₹`, `Days`) and auto-parsing qualitative phrases (`"mid-teens"` → `14–16%`).
+- **Direct vs. Estimated (Derived) Basis:** Both **Add Range** and **Append Revision** include a `Direct` / `Estimated` segmented toggle. Selecting `Estimated` reveals a required **Derivation Basis** field recording how the range was inferred from unit drivers, ratios, or half-yearly targets. The Ranges table provides an **`All · Direct · Estimated`** segmented filter and renders inline `Basis:` notes, `Estimated` cues, and structured `Speaker · Designation · Source` attribution.
+- **H1 / H2 Ending-Quarter Normalization:** Entering or importing a half-yearly period (e.g., `H1 FY26`, `H2 FY27E`) displays an inline hint and automatically normalizes the entry onto its ending quarter (`Sep 2025` / `Mar 2027`) with `frequency: 'quarterly'`, `guidanceBasis: 'estimated'`, and an appended derivation note so it aligns cleanly with the +45-day chart reporting lag without introducing a separate half-yearly cadence.
+- **Structured Attribution & Full Source Types:** Both **Add Range**, **Add Driver**, and **Append Revision** capture separate **Speaker Name** and **Designation** fields alongside seven disclosure types: `Concall`, `Presentation`, `Business Update`, `Quarterly Report`, `Annual Report`, `Exchange Filing`, and `Other`.
+- **Revision Trail Drawer:** Slide-over chronological audit trail (`Initial`, `↑ Raised`, `↓ Lowered`, `↔ Narrowed`, `↔ Widened`, `→ Reiterated`) displaying a header `Direct Guidance` / `Estimated / Derived` indicator, a dedicated amber **Derivation Basis** callout box when estimated, direction-aware revision colors, and an inline **Append Revision** form (pre-filling existing derivation notes on estimated entries).
+- **Expanded Chart Overlays & Tooltips:** Matching fundamental panes (`Sales`, `OPM`, `EBITDA/Operating Profit`, `Net Profit`, `EPS`, `Capex/CWIP`, `Borrowings`, `Gross NPA %`, `Net NPA %`, `Inventory Days`) render Low/Mid/High guidance overlays with tooltips displaying `Estimated` cues, `Basis:` rationales, direction-aware revision status, and `Speaker · Source` attribution.
+- **LLM Prompt & Non-Destructive Merge:** **Re-scan Concalls** (server-side AI search) and **LLM Prompt & Import** cover all 10 metrics, Direct/Estimated basis, H1/H2 ending-quarter mapping, and structured speakers, and merge incoming entries non-destructively into existing records (`mergeManagementGuidance`) so manual entries, derivation notes, and prior revision history are preserved.
 
 ---
 

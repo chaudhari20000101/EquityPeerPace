@@ -1,7 +1,7 @@
 # EquityPeerPace — User Manual (UM)
 
 **Document ID:** EPP-UM-001  
-**Version:** 1.3  
+**Version:** 1.4  
 **Product:** EquityPeerPace — Indian Equity Peer Comparison Workbench
 
 ---
@@ -68,20 +68,26 @@
 
 ## 5. Tracking Management Guidance, Reliability & Drift
 
-### 4-Quarter Reliability Heatmap
-- **Top Cards:** Every stock in your basket displays a compact 4-quarter strip showing how often actual results landed **In-Range** (blue), **Beat** (emerald), or **Missed** (crimson).
-- **Detailed Matrix:** Select any company card to inspect all 4 metrics (`Sales`, `OPM %`, `Net Profit`, `EPS`) across its last 4 reported quarters. Click an untracked cell (`—`) to log management's past guidance directly.
+### 10 Fundamental Metrics & Direction-Aware Verdicts
+- Track guidance across **10 fundamental metrics** grouped in the **Add Range** dropdown:
+  - **P&L Metrics (Higher-is-Better):** `Sales / Revenue`, `OPM / NIM %`, `EBITDA`, `Net Profit (PAT)`, `EPS`.
+  - **Balance Sheet, Capex & Asset Quality:** `Capex` (higher-is-better) plus four **lower-is-better** risk/efficiency metrics: `Borrowings / Debt`, `Gross NPA %`, `Net NPA %`, and `Inventory Days`.
+- For lower-is-better metrics, actuals **below** management's range count as a **Beat**, actuals **above** range count as **Missed**, and downward revisions (`↓ Lowered`) are treated as favorable improvements.
+- Matching fundamental chart panes automatically display dashed Mid and dotted Low/High guidance overlays (with +45-day lag) alongside `Estimated` cues, derivation rationale, and speaker/source attribution in tooltips.
 
-### 4-Quarter Guidance Drift Chart
-- Plots the percentage gap between **Actual Reported** results and **Management's Guidance Midpoint** across the last 4 quarters:
-  - **Above `0%` (Positive Drift):** Actual beat the midpoint — indicates conservative guidance or analyst under-estimation.
-  - **Below `0%` (Negative Drift):** Actual missed the midpoint — indicates aggressive guidance or over-estimation.
-- **Metric Toggles:** Click `Sales`, `OPM %`, `Net Profit`, or `EPS` above the chart to turn individual lines on or off for cleaner inspection.
+### Direct vs. Estimated Basis & H1/H2 Mapping
+- Tag every entry or revision as **Direct** (explicitly quoted by management) or **Estimated / Derived** (inferred from operational drivers, store math, or half-yearly commentary). When **Estimated** is selected, record your calculation in **Derivation Basis** so the rationale appears directly in the Ranges table, Trail Drawer, chart tooltips, and exported HTML snapshots.
+- Use the **`All · Direct · Estimated`** segmented filter above the Ranges table to isolate management-stated targets from derived analyst estimates.
+- **Half-Yearly Targets (`H1 FY26` / `H2 FY27E`):** Enter `H1 FYxx` or `H2 FYxx` directly—EquityPeerPace automatically maps it onto its ending quarter (`Sep` for H1, `Mar` for H2), marks it **Estimated**, and records the half-year mapping in the derivation note.
 
-### Logging or Extracting Guidance
-- Click **Extract Guidance** (Top Bar) or **Search Guidance** (Company Workbench) for automated AI search extraction.
-- Click **LLM Prompt & Import** to generate a structured prompt you can paste into ChatGPT, Perplexity, Claude, or Gemini, then paste the returned JSON straight back into EquityPeerPace.
-- Click **Add Range** or **Add Driver** to manually record quarterly/annual guidance ranges (qualitative phrases like `"mid-teens"` auto-fill numeric bounds) and operational unit drivers.
+### Dynamic 4-Quarter Reliability Heatmap & Guidance Drift Chart
+- **Top Cards & Heatmap:** Every stock displays a 4-quarter badge strip (`In-Range` blue, `Beat` emerald, `Missed` crimson). The detailed heatmap always shows the 4 core P&L rows (`Sales`, `OPM %`, `Net Profit`, `EPS`) and **automatically adds rows** for any expanded metric (`EBITDA`, `Capex`, `Borrowings`, `Gross/Net NPA`, `Inventory Days`) once entries exist. Estimated cells show an `Est.` cue.
+- **4-Quarter Guidance Drift Chart:** Plots percentage gap between **Actual Reported** results and **Management's Guidance Midpoint** around a `0%` baseline. Positive drift indicates conservative beats on P&L/Capex metrics, while negative drift indicates favorable beats on Debt, NPA, and Inventory Days. Toggle individual active metrics on or off above the chart.
+
+### Logging, Attributing & Non-Destructively Merging Guidance
+- Record **Speaker Name** (e.g., `P. Venkatesalu`), **Designation** (e.g., `MD & CEO`), and exact disclosure source (`Concall`, `Presentation`, `Business Update`, `Quarterly Report`, `Annual Report`, `Exchange Filing`, `Other`) on every entry, revision, and unit driver.
+- Click **Extract Guidance** (Top Bar) or **Re-scan Concalls** (Company Workbench) for automated AI search extraction, or click **LLM Prompt & Import** to paste a tailored research prompt into ChatGPT, Perplexity, Claude, or Gemini and import the JSON back.
+- Both AI re-scans and external JSON imports **merge non-destructively** with your existing records, preserving manual entries, derivation rationales, and prior Q1→Q4 revision trails.
 
 ---
 
@@ -97,3 +103,4 @@
 | Recipient of shared `.html` asks how to add stocks or refresh data | **Share HTML** creates a frozen read-only report by design | Send a **Save JSON** file instead if the recipient needs an editable EquityPeerPace workspace |
 | Some default panes differ between retail and banking baskets | Sector-adaptive defaults automatically hide bank-only (`Gross/Net NPA`) or non-bank-only (`CWIP`, `Inventory Days`, `EV/EBITDA`) metrics when unreported | Add or switch any pane via the searchable metric selector, or click **Reset Defaults** to restore sector defaults |
 | Want to see forward guidance beyond 4 quarters | Default zoom focuses on the last 13 quarters through next 4 quarters for clarity | Drag the right zoom-bar handle outward or click **Reset** on the timeline zoom bar to extend to the full forward horizon |
+| Entered an `H1 FY26` or `H2 FY26` target and see `Sep 2025` / `Mar 2026` | Half-yearly guidance is mapped onto its ending quarter as an estimated entry for clean chart alignment | Review the auto-recorded `Basis:` note in the Ranges table or Trail Drawer; adjust the estimated ending-quarter range anytime |

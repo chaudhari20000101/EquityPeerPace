@@ -1184,7 +1184,42 @@ export function generateReadOnlySnapshotHtml(input: ReadOnlySnapshotInput): stri
     if (!DATA || !Array.isArray(DATA.peers) || DATA.peers.length === 0) return;
 
     var SVG_NS = 'http://www.w3.org/2000/svg';
-    var ORDERED_DRIFT_METRICS = ['sales', 'opm', 'net_profit', 'eps'];
+    var ORDERED_DRIFT_METRICS = ['sales', 'opm', 'ebitda', 'net_profit', 'eps', 'capex', 'borrowings', 'gross_npa', 'net_npa', 'inventory_days'];
+    var LOWER_BETTER_METRICS = { borrowings: true, gross_npa: true, net_npa: true, inventory_days: true };
+    var GUIDANCE_METRIC_LABELS = {
+      sales: 'Sales / Revenue',
+      opm: 'OPM / NIM %',
+      ebitda: 'EBITDA',
+      net_profit: 'Net Profit (PAT)',
+      eps: 'EPS',
+      capex: 'Capex',
+      borrowings: 'Borrowings / Debt',
+      gross_npa: 'Gross NPA %',
+      net_npa: 'Net NPA %',
+      inventory_days: 'Inventory Days',
+    };
+    var GUIDANCE_SOURCE_LABELS = {
+      concall: 'Concall',
+      presentation: 'Presentation',
+      business_update: 'Business Update',
+      quarterly_report: 'Quarterly Report',
+      annual_report: 'Annual Report',
+      exchange_filing: 'Exchange Filing',
+      other: 'Disclosure',
+    };
+    function fmtGuidanceMetricLabel(m) {
+      return GUIDANCE_METRIC_LABELS[m] || String(m || '').replace(/_/g, ' ').toUpperCase();
+    }
+    function fmtGuidanceSourceLabel(t) {
+      return GUIDANCE_SOURCE_LABELS[t] || t || '';
+    }
+    function fmtSpeakerText(obj) {
+      if (!obj) return 'Management';
+      if (obj.speakerName) {
+        return obj.speakerDesignation ? obj.speakerName + ' (' + obj.speakerDesignation + ')' : obj.speakerName;
+      }
+      return obj.speaker || 'Management';
+    }
 
     function el(tag, attrs, text) {
       var node = document.createElement(tag);
@@ -2256,7 +2291,8 @@ export function generateReadOnlySnapshotHtml(input: ReadOnlySnapshotInput): stri
     function fmtGuidanceUnitVal(v, metric, valueType) {
       if (v === null || v === undefined || !isFinite(v)) return '—';
       if (valueType === 'growth_pct') return fmtPct(v, 1, true);
-      if (valueType === 'margin_pct' || metric === 'opm') return fmtPct(v, 1, false);
+      if (valueType === 'days' || metric === 'inventory_days') return fmtInrNum(v, 0) + 'd';
+      if (valueType === 'margin_pct' || metric === 'opm' || metric === 'gross_npa' || metric === 'net_npa') return fmtPct(v, 1, false);
       if (valueType === 'eps_inr' || metric === 'eps') return fmtPrice(v, 1);
       return fmtCr(v, 0);
     }
@@ -2338,7 +2374,9 @@ export function generateReadOnlySnapshotHtml(input: ReadOnlySnapshotInput): stri
           });
           if (isEval && cell.resolvedRange) {
             var topLine = el('div', { style: { display: 'flex', justifyContent: 'space-between', fontWeight: '700', fontSize: '11px' } });
-            topLine.appendChild(el('span', null, cell.status === 'beat' ? 'Beat' : cell.status === 'missed' ? 'Missed' : 'In Range'));
+            var verdictLabel = cell.status === 'beat' ? 'Beat' : cell.status === 'missed' ? 'Missed' : 'In Range';
+            if (cell.guidanceBasis === 'estimated') verdictLabel += ' · Est.';
+            topLine.appendChild(el('span', null, verdictLabel));
             topLine.appendChild(el('span', { className: 'mono' }, fmtPct(cell.variancePct, 1, true)));
             box.appendChild(topLine);
             box.appendChild(el('div', { className: 'mono', style: { fontSize: '10.5px', marginTop: '3px', opacity: '0.88' } },
@@ -2373,8 +2411,12 @@ export function generateReadOnlySnapshotHtml(input: ReadOnlySnapshotInput): stri
       driftHead.appendChild(dTitleWrap);
 
       var toggleGroup = el('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px' } });
-      ORDERED_DRIFT_METRICS.forEach(function (m) {
+      var activeDriftMetrics = (pg.drift && Array.isArray(pg.drift.activeMetrics) && pg.drift.activeMetrics.length > 0)
+        ? pg.drift.activeMetrics
+        : ['sales', 'opm', 'net_profit', 'eps'];
+      activeDriftMetrics.forEach(function (m) {
         var s = pg.drift.summaries[m];
+        if (!s) return;
         var isOn = state.driftVisible.has(m);
         var btn = el('button', {
           type: 'button',
@@ -2442,9 +2484,23 @@ export function generateReadOnlySnapshotHtml(input: ReadOnlySnapshotInput): stri
           var rtb = el('tbody');
           pg.entries.forEach(function (entry) {
             var tr = el('tr');
+            var latestRev = (entry.revisions && entry.revisions.length > 0) ? entry.revisions[entry.revisions.length - 1] : null;
             tr.appendChild(el('td', { className: 'mono', style: { fontWeight: '600', color: 'var(--text)' } }, entry.periodLabel + ' (' + entry.frequency + ')'));
-            tr.appendChild(el('td', null, entry.metric.replace('_', ' ').toUpperCase()));
-            tr.appendChild(el('td', { style: { color: 'var(--text-muted)' } }, entry.currentRange.rawPhrase || '—'));
+            var tdParam = el('td');
+            tdParam.appendChild(el('div', { style: { fontWeight: '600', color: 'var(--text)' } }, fmtGuidanceMetricLabel(entry.metric)));
+            tdParam.appendChild(el('div', { style: { fontSize: '11px', color: entry.guidanceBasis === 'estimated' ? '#B45309' : 'var(--text-muted)' } },
+              entry.guidanceBasis === 'estimated' ? 'Estimated' : 'Direct'));
+            tr.appendChild(tdParam);
+            var tdPhrase = el('td', { style: { color: 'var(--text-muted)', maxWidth: '280px' } });
+            tdPhrase.appendChild(el('div', null, entry.currentRange.rawPhrase || '—'));
+            if (entry.derivationBasis) {
+              tdPhrase.appendChild(el('div', { style: { fontSize: '11px', color: '#B45309', marginTop: '2px' } }, 'Basis: ' + entry.derivationBasis));
+            }
+            if (latestRev) {
+              tdPhrase.appendChild(el('div', { style: { fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' } },
+                fmtSpeakerText(latestRev) + ' · ' + fmtGuidanceSourceLabel(latestRev.sourceType)));
+            }
+            tr.appendChild(tdPhrase);
             tr.appendChild(el('td', { className: 'mono' },
               fmtGuidanceUnitVal(entry.currentRange.low, entry.metric, entry.valueType) + ' / ' +
               fmtGuidanceUnitVal(entry.currentRange.mid, entry.metric, entry.valueType) + ' / ' +
@@ -2580,9 +2636,13 @@ export function generateReadOnlySnapshotHtml(input: ReadOnlySnapshotInput): stri
         }, pt.shortLabel));
       });
 
-      ORDERED_DRIFT_METRICS.forEach(function (m) {
+      var activeMetrics = (drift && Array.isArray(drift.activeMetrics) && drift.activeMetrics.length > 0)
+        ? drift.activeMetrics
+        : ORDERED_DRIFT_METRICS;
+      activeMetrics.forEach(function (m) {
         if (!state.driftVisible.has(m)) return;
         var summary = drift.summaries[m];
+        if (!summary) return;
         var dParts = [];
         var pen = false;
         drift.points.forEach(function (pt, idx) {
@@ -2611,16 +2671,20 @@ export function generateReadOnlySnapshotHtml(input: ReadOnlySnapshotInput): stri
               head.appendChild(el('span', null, pt.quarterLabel));
               head.appendChild(el('span', { style: { fontSize: '11px', color: 'var(--text-muted)', fontWeight: '500' } }, 'Actual vs. Midpoint'));
               box.appendChild(head);
-              ORDERED_DRIFT_METRICS.forEach(function (mm) {
+              activeMetrics.forEach(function (mm) {
                 if (!state.driftVisible.has(mm)) return;
                 var det = pt.details && pt.details[mm];
                 if (!det) return;
                 var sm = drift.summaries[mm];
+                if (!sm) return;
+                var lowerBetter = !!LOWER_BETTER_METRICS[mm];
+                var favorable = lowerBetter ? det.driftPct < 0 : det.driftPct > 0;
+                var unfavorable = lowerBetter ? det.driftPct > 0 : det.driftPct < 0;
                 var row = el('div', { className: 'tt-row' });
                 var l = el('span', { className: 'tt-left' });
                 l.appendChild(el('span', { className: 'swatch', style: { backgroundColor: sm.color } }));
-                l.appendChild(el('span', null, sm.shortLabel));
-                var r = el('span', { className: 'tt-val ' + (det.driftPct > 0 ? 'text-pos' : det.driftPct < 0 ? 'text-neg' : '') }, fmtPct(det.driftPct, 1, true));
+                l.appendChild(el('span', null, sm.shortLabel + (det.guidanceBasis === 'estimated' ? ' · Est.' : '')));
+                var r = el('span', { className: 'tt-val ' + (favorable ? 'text-pos' : unfavorable ? 'text-neg' : '') }, fmtPct(det.driftPct, 1, true));
                 row.appendChild(l); row.appendChild(r);
                 box.appendChild(row);
                 box.appendChild(el('div', { className: 'tt-sub' },
@@ -2784,7 +2848,8 @@ export function generateReadOnlySnapshotHtml(input: ReadOnlySnapshotInput): stri
       state.drawerEntry = { ticker: ticker, entry: entry };
 
       document.getElementById('drawer-title').textContent =
-        ticker + ' · ' + entry.periodLabel + ' (' + entry.metric.replace('_', ' ').toUpperCase() + ')';
+        ticker + ' · ' + entry.periodLabel + ' (' + fmtGuidanceMetricLabel(entry.metric) + ')' +
+        (entry.guidanceBasis === 'estimated' ? ' · Estimated' : ' · Direct');
       document.getElementById('drawer-sub').textContent =
         'Read-Only Revision Trail · Current Range: ' +
         fmtGuidanceUnitVal(entry.currentRange.low, entry.metric, entry.valueType) + ' – ' +
@@ -2793,6 +2858,13 @@ export function generateReadOnlySnapshotHtml(input: ReadOnlySnapshotInput): stri
 
       var body = document.getElementById('drawer-body');
       clear(body);
+
+      if (entry.derivationBasis) {
+        var basisBox = el('div', { className: 'rev-item', style: { background: '#FFFBEB', borderColor: '#FDE68A' } });
+        basisBox.appendChild(el('div', { style: { fontWeight: '700', marginBottom: '4px', color: '#92400E' } }, 'Derivation Basis (Estimated)'));
+        basisBox.appendChild(el('div', { style: { fontSize: '12px', color: '#78350F' } }, entry.derivationBasis));
+        body.appendChild(basisBox);
+      }
 
       if (entry.evaluatedActual !== null) {
         var summaryBox = el('div', { className: 'rev-item', style: { background: '#FFFFFF' } });
@@ -2810,18 +2882,22 @@ export function generateReadOnlySnapshotHtml(input: ReadOnlySnapshotInput): stri
       (entry.revisions || []).forEach(function (rev) {
         var card = el('div', { className: 'rev-item' });
         var rTop = el('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '8px', fontWeight: '700' } });
-        rTop.appendChild(el('span', { className: 'mono' }, rev.asOfQuarter + ' · ' + rev.reportedDate));
+        rTop.appendChild(el('span', { className: 'mono' }, rev.asOfQuarter + ' · ' + rev.reportedDate + (rev.guidanceBasis === 'estimated' ? ' · Est.' : '')));
         rTop.appendChild(el('span', { className: 'mono', style: { color: 'var(--accent-dark)' } }, rev.direction));
         card.appendChild(rTop);
         card.appendChild(el('div', { className: 'mono', style: { marginTop: '4px', fontWeight: '600' } },
           'Low ' + fmtGuidanceUnitVal(rev.low, entry.metric, entry.valueType) +
           ' · Mid ' + fmtGuidanceUnitVal(rev.mid, entry.metric, entry.valueType) +
           ' · High ' + fmtGuidanceUnitVal(rev.high, entry.metric, entry.valueType)));
+        if (rev.derivationBasis) {
+          card.appendChild(el('div', { style: { marginTop: '4px', fontSize: '11.5px', color: '#B45309' } }, 'Basis: ' + rev.derivationBasis));
+        }
         if (rev.quote) {
           card.appendChild(el('div', { style: { marginTop: '6px', color: 'var(--text-secondary)', fontStyle: 'italic' } }, '"' + rev.quote + '"'));
         }
         var srcRow = el('div', { style: { marginTop: '6px', fontSize: '11.5px', color: 'var(--text-muted)' } });
-        srcRow.appendChild(el('span', null, (rev.speaker || 'Management') + ' · ' + (rev.sourceTitle || rev.sourceType || '')));
+        var srcTypeLabel = fmtGuidanceSourceLabel(rev.sourceType);
+        srcRow.appendChild(el('span', null, fmtSpeakerText(rev) + ' · ' + (srcTypeLabel ? srcTypeLabel + ' · ' : '') + (rev.sourceTitle || '')));
         var cleanU = safeUrl(rev.sourceUrl);
         if (cleanU) {
           srcRow.appendChild(el('span', null, ' · '));

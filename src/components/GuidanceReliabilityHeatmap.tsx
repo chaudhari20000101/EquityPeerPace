@@ -10,21 +10,28 @@ import type {
 import {
   formatCrores,
   formatCurrencyInr,
+  formatIndianNumber,
   formatPercent,
 } from '../utils/formatters.ts';
 
 function formatMetricActual(val: number, metric: GuidanceMetric): string {
-  if (metric === 'opm') return formatPercent(val, 1);
+  if (metric === 'opm' || metric === 'gross_npa' || metric === 'net_npa') {
+    return formatPercent(val, 1);
+  }
   if (metric === 'eps') return formatCurrencyInr(val, 1);
+  if (metric === 'inventory_days') return `${formatIndianNumber(val, 0)}d`;
   return formatCrores(val, 0);
 }
 
 function formatMetricBand(low: number, high: number, metric: GuidanceMetric): string {
-  if (metric === 'opm') {
+  if (metric === 'opm' || metric === 'gross_npa' || metric === 'net_npa') {
     return `${low.toFixed(1)}–${high.toFixed(1)}%`;
   }
   if (metric === 'eps') {
     return `₹${low.toFixed(1)}–${high.toFixed(1)}`;
+  }
+  if (metric === 'inventory_days') {
+    return `${Math.round(low)}–${Math.round(high)}d`;
   }
   return `${formatCrores(low, 0)}–${formatCrores(high, 0)}`;
 }
@@ -296,8 +303,9 @@ export function GuidanceReliabilityHeatmap({
         : '—';
     const actualText =
       cell.actual !== null ? formatMetricActual(cell.actual, cell.metric) : 'Pending';
+    const basisTag = cell.guidanceBasis === 'estimated' ? ' · Estimated' : '';
     const phrase = cell.rawPhrase ? ` · Phrasing: "${cell.rawPhrase}"` : '';
-    return `${cell.quarterLabel} · ${statusLabel} · Actual ${actualText} vs. Guided ${band}${phrase}. Click to view revision trail.`;
+    return `${cell.quarterLabel} · ${statusLabel}${basisTag} · Actual ${actualText} vs. Guided ${band}${phrase}. Click to view revision trail.`;
   };
 
   return (
@@ -444,10 +452,17 @@ export function GuidanceReliabilityHeatmap({
                           {isTracked ? (
                             <div className="space-y-1">
                               <div className="flex items-center justify-between gap-1">
-                                <span
-                                  className={`inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold rounded whitespace-nowrap ${style.badgeClass}`}
-                                >
-                                  {style.label}
+                                <span className="inline-flex items-center gap-1 min-w-0">
+                                  <span
+                                    className={`inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold rounded whitespace-nowrap ${style.badgeClass}`}
+                                  >
+                                    {style.label}
+                                  </span>
+                                  {cell.guidanceBasis === 'estimated' && (
+                                    <span className="text-[9px] font-semibold text-amber-700 dark:text-amber-400">
+                                      Est.
+                                    </span>
+                                  )}
                                 </span>
                                 {cell.variancePct !== null && (
                                   <span className="text-[10px] font-mono tabular-nums font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap">

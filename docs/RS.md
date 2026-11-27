@@ -1,7 +1,7 @@
 # EquityPeerPace — Requirements Specification (RS)
 
 **Document ID:** EPP-RS-001  
-**Version:** 1.3  
+**Version:** 1.4  
 **Product:** EquityPeerPace — Indian Equity Peer Comparison & Management Guidance Workbench  
 **Status:** Production Baseline
 
@@ -52,10 +52,12 @@ EquityPeerPace solves this by unifying multi-pane synchronized charts, Screener.
 - **FR-04.3:** Radar metrics shall be normalized to a **peer-relative 0–100 scale** across the active basket, with interactive tooltips showing both the normalized score (`0–100`) and the raw percentage figure.
 
 ### FR-05: Management Guidance Workbench, Reliability Heatmap & Guidance Drift
-- **FR-05.1:** Users shall track Low / Mid / High guidance ranges (past 4 quarters and up to 3 forward fiscal years), qualitative phrase parsing (e.g., `"low double-digit"`), operational unit drivers, and Q1→Q4 revision trails.
-- **FR-05.2:** Each company shall display a **4-Quarter Guidance Reliability Heatmap** using color-coded badges (`In-Range`, `Beat`, `Missed`, `Pending`, `Untracked`) summarizing how often actuals landed inside management's range.
-- **FR-05.3:** A **4-Quarter Guidance Drift** multi-line chart shall plot percentage delta (`((Actual - Midpoint) / |Midpoint|) × 100`) across the last 4 reported quarters with a `0%` baseline and independent metric toggles (`Sales`, `OPM %`, `Net Profit`, `EPS`).
-- **FR-05.4:** Users shall be able to extract guidance via server-side AI web search or via the **LLM Prompt & Import** workflow.
+- **FR-05.1 (10 Fundamental Metrics & Direction-Aware Scoring):** Users shall track Low / Mid / High guidance ranges (past 4 quarters and up to 3 forward fiscal years) across **10 fundamental parameters**: six higher-is-better metrics (`Sales / Revenue`, `OPM / NIM %`, `EBITDA`, `Net Profit (PAT)`, `EPS`, `Capex`) and four lower-is-better metrics (`Borrowings / Debt`, `Gross NPA %`, `Net NPA %`, `Inventory Days`, supporting a `'days'` unit type). Promise-vs-Delivery verdicts (`Beat`, `In-Range`, `Missed`), drift bias (`Conservative` vs. `Aggressive`), and revision colors (`Raised` vs. `Lowered`) shall automatically invert for lower-is-better metrics.
+- **FR-05.2 (Direct vs. Estimated Basis & H1/H2 Ending-Quarter Mapping):** Every guidance entry and revision shall carry a structured `guidanceBasis` (`direct` vs. `estimated`) and an explicit `derivationBasis` rationale whenever estimated/derived from unit drivers or analyst assumptions, with an `All · Direct · Estimated` filter in the Ranges table and inline cues in chart tooltips, heatmap cells, drift tooltips, and the Trail Drawer. Half-yearly targets (`H1 FYxx` / `H2 FYxx`) shall not introduce a separate cadence; instead, they shall normalize onto their ending quarter (`Sep` / `Mar`) as estimated quarterly entries with a derivation note, plotted with the +45-day reporting lag.
+- **FR-05.3 (Structured Speaker Attribution & Official Source Types):** Every revision and unit driver shall support structured `speakerName` and `speakerDesignation` fields (with backward-compatible parsing of legacy combined `speaker` strings) and seven disclosure source types: `Concall`, `Presentation`, `Business Update`, `Quarterly Report`, `Annual Report`, `Exchange Filing`, and `Other`.
+- **FR-05.4 (Dynamic 4-Quarter Reliability Heatmap & Drift Trend):** Each company shall display a **4-Quarter Guidance Reliability Heatmap** (`In-Range`, `Beat`, `Missed`, `Untracked`) and a **4-Quarter Guidance Drift** multi-line chart (`((Actual - Midpoint) / |Midpoint|) × 100` around a `0%` baseline). Both views shall always display the 4 core P&L rows (`Sales`, `OPM %`, `Net Profit`, `EPS`) and dynamically append any of the 6 expanded metrics once entries exist for that peer.
+- **FR-05.5 (AI Extraction, LLM Prompt & Non-Destructive Merge):** Users shall be able to extract guidance via server-side AI web search or via the **LLM Prompt & Import** workflow covering all 10 metrics, Direct/Estimated basis, and structured speaker attribution. Both re-scanning and external JSON import shall merge **non-destructively** with existing manual entries, derivation notes, and Q1→Q4 revision trails.
+- **FR-05.6 (Expanded Chart Overlays):** Fundamental chart overlays (dashed Mid, dotted Low/High, clickable markers with +45-day lag) shall plot across all matching metric panes (`Sales`, `OPM`, `EBITDA/Operating Profit`, `Net Profit`, `EPS`, `Capex/CWIP`, `Borrowings`, `Gross NPA %`, `Net NPA %`, and `Inventory Days`), while `Stock Price` remains strictly unguided.
 
 ### FR-06: In-App Documentation Viewer
 - **FR-06.1:** Five authoritative Markdown specifications (`RS`, `FS`, `DS`, `UM`, `TP`) shall live in `/docs` and be readable inside EquityPeerPace via a **Docs** modal accessible from the Top Bar.
@@ -63,7 +65,7 @@ EquityPeerPace solves this by unifying multi-pane synchronized charts, Screener.
 
 ### FR-07: Self-Contained Read-Only Interactive HTML Snapshot (`Share HTML`)
 - **FR-07.1:** Users shall be able to export the exact current workspace state into a single, offline-ready, zero-dependency `.html` file (`equitypeerpace-snapshot-<TICKERS>-<YYYY-MM-DD>.html`) via a **Share HTML** control.
-- **FR-07.2:** The exported snapshot shall include the full analytical report: all active synchronized chart panes, Side-by-Side Peer Matrix & Peer Strength Radar, Management Guidance (4Q Reliability Heatmap, 4Q Guidance Drift Trend, Ranges/Drivers/Revision Trail Matrix, Read-Only Trail Drawer), and Screener Financial Statements (including guided forward P&L projections).
+- **FR-07.2:** The exported snapshot shall include the full analytical report: all active synchronized chart panes, Side-by-Side Peer Matrix & Peer Strength Radar, Management Guidance (dynamic 10-metric 4Q Reliability Heatmap & 4Q Guidance Drift Trend, Direct/Estimated basis & derivation notes, structured speaker/source attribution, Ranges/Drivers/Revision Trail Matrix, Read-Only Trail Drawer), and Screener Financial Statements (including guided forward P&L projections).
 - **FR-07.3:** Recipients opening the `.html` file offline shall retain full display-only interactivity: synchronized cross-pane hover tooltips/crosshairs, peer show/hide/solo toggles, timeframe presets (`1Y`, `3Y`, `5Y`, `Max`) and zoom sliders, **Fair Comparison (0% Indexed)**, **Multi Y-Axis (Fit Peers)**, Guidance overlay & Drift metric toggles, read-only Revision Trail drawer, and Financial Statement tabs.
 - **FR-07.4:** The exported `.html` file shall strictly exclude all network/API calls, external CDN links, basket mutations (add/remove stocks or presets), pane mutations (add/remove/reorder/change metrics), data-entry forms, and file import/export controls.
 

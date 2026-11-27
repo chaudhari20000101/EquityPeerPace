@@ -136,11 +136,28 @@ export interface GuidanceTargets {
   epsTarget: number | null;
 }
 
-export type GuidanceMetric = 'sales' | 'opm' | 'net_profit' | 'eps';
+export type GuidanceMetric =
+  | 'sales'
+  | 'opm'
+  | 'ebitda'
+  | 'net_profit'
+  | 'eps'
+  | 'capex'
+  | 'gross_npa'
+  | 'net_npa'
+  | 'inventory_days'
+  | 'borrowings';
 
 export type GuidanceFrequency = 'quarterly' | 'yearly';
 
-export type GuidanceValueType = 'growth_pct' | 'margin_pct' | 'absolute_cr' | 'eps_inr';
+export type GuidanceValueType =
+  | 'growth_pct'
+  | 'margin_pct'
+  | 'absolute_cr'
+  | 'eps_inr'
+  | 'days';
+
+export type GuidanceBasis = 'direct' | 'estimated';
 
 export type GuidanceRevisionDirection =
   | 'initial'
@@ -150,7 +167,14 @@ export type GuidanceRevisionDirection =
   | 'narrowed'
   | 'widened';
 
-export type GuidanceSourceType = 'concall' | 'ppt' | 'business_update' | 'filing' | 'analyst';
+export type GuidanceSourceType =
+  | 'concall'
+  | 'ppt'
+  | 'business_update'
+  | 'quarterly_report'
+  | 'annual_report'
+  | 'filing'
+  | 'analyst';
 
 export type GuidanceDriverSector = 'retail' | 'manufacturing' | 'it_banks' | 'general';
 
@@ -178,7 +202,11 @@ export interface GuidanceRevisionSnapshot {
   mid: number;
   high: number;
   rawPhrase?: string;
-  speaker?: string; // e.g. "P. Venkatesalu, MD & CEO"
+  speaker?: string; // Backward-compatible combined speaker string, e.g. "P. Venkatesalu, MD & CEO"
+  speakerName?: string; // Structured name, e.g. "P. Venkatesalu"
+  speakerDesignation?: string; // Structured role, e.g. "MD & CEO"
+  guidanceBasis?: GuidanceBasis; // 'direct' | 'estimated'
+  derivationBasis?: string; // Explains how an estimated range was derived and from what data
   sourceType: GuidanceSourceType;
   sourceTitle: string;
   sourceUrl?: string;
@@ -192,8 +220,10 @@ export interface GuidanceDriverReference {
   driverName: string; // e.g. "Zudio Store Additions", "Capex & Asset Turn", "Deal TCV"
   guidedRangeText: string; // e.g. "40–50 stores / FY27"
   targetMetrics: GuidanceMetric[];
-  derivationNote: string; // Explains how unit driver feeds Sales / OPM / PAT
-  speaker: string;
+  derivationNote: string; // Explains how unit driver feeds Sales / OPM / EBITDA / PAT / Capex etc.
+  speaker: string; // Backward-compatible combined speaker string
+  speakerName?: string;
+  speakerDesignation?: string;
   sourceType: GuidanceSourceType;
   sourceDate: string;
   sourceTitle: string;
@@ -208,6 +238,8 @@ export interface GuidancePeriodEntry {
   periodEndDate: string; // ISO YYYY-MM-DD
   valueType: GuidanceValueType;
   currentRange: GuidanceRange;
+  guidanceBasis?: GuidanceBasis; // Defaults to 'direct' when omitted in legacy records
+  derivationBasis?: string; // Documented methodology & source inputs for 'estimated' entries
   isHistorical: boolean;
   derivedFromDriverIds: string[];
   revisions: GuidanceRevisionSnapshot[];
@@ -258,6 +290,7 @@ export interface GuidanceHeatmapCell {
   status: HeatmapCellStatus;
   entryId: string | null;
   valueType: GuidanceValueType | null;
+  guidanceBasis?: GuidanceBasis;
   rawPhrase?: string;
   guidedRange: GuidanceRange | null;
   resolvedRange: GuidanceRange | null;
@@ -324,12 +357,14 @@ export interface ChartGuidanceMarkerMeta {
   metric: GuidanceMetric;
   periodLabel: string;
   isHistorical: boolean;
+  guidanceBasis?: GuidanceBasis;
+  derivationBasis?: string;
   rawPhrase?: string;
   valueType: GuidanceValueType;
   originalLow: number;
   originalMid: number;
   originalHigh: number;
-  low: number; // Chart-native unit value (₹ Cr, %, ₹)
+  low: number; // Chart-native unit value (₹ Cr, %, ₹, days)
   mid: number;
   high: number;
   actual: number | null;
@@ -338,6 +373,8 @@ export interface ChartGuidanceMarkerMeta {
   revisionCount: number;
   latestDirection: GuidanceRevisionDirection;
   latestAsOfQuarter: string;
+  latestSpeaker?: string;
+  latestSourceType?: GuidanceSourceType;
   latestQuote?: string;
   unit: MetricUnit;
 }
@@ -484,6 +521,7 @@ export interface GuidanceDriftMetricDetail {
   metric: GuidanceMetric;
   entryId: string;
   valueType: GuidanceValueType;
+  guidanceBasis?: GuidanceBasis;
   rawPhrase?: string;
   guidedLow: number;
   guidedMid: number;
@@ -499,8 +537,14 @@ export interface GuidanceDriftQuarterPoint {
   quarterEndDate: string;
   sales: number | null;
   opm: number | null;
+  ebitda?: number | null;
   net_profit: number | null;
   eps: number | null;
+  capex?: number | null;
+  gross_npa?: number | null;
+  net_npa?: number | null;
+  inventory_days?: number | null;
+  borrowings?: number | null;
   details: Partial<Record<GuidanceMetric, GuidanceDriftMetricDetail>>;
 }
 
@@ -517,6 +561,7 @@ export interface GuidanceDriftMetricSummary {
 export interface GuidanceDriftSeriesData {
   points: GuidanceDriftQuarterPoint[];
   summaries: Record<GuidanceMetric, GuidanceDriftMetricSummary>;
+  activeMetrics: GuidanceMetric[];
   totalEvaluatedPoints: number;
   overallAvgDriftPct: number | null;
 }

@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type {
   CompanyPeerData,
+  GuidanceBasis,
   GuidanceDriverReference,
   GuidanceMetric,
   GuidancePeriodEntry,
@@ -19,7 +20,12 @@ import type {
   GuidanceVerdict,
 } from '../types/financial.ts';
 import {
+  GUIDANCE_SOURCE_LABELS,
   evaluateEntryPromiseVsDelivery,
+  formatSpeakerAttribution,
+  getGuidanceMetricLabel,
+  getGuidanceSourceLabel,
+  isLowerBetterMetric,
   normalizeGuidanceRange,
   parseQualitativeGuidancePhrase,
   recomputeRevisionDirections,
@@ -27,6 +33,7 @@ import {
 import {
   formatCrores,
   formatCurrencyInr,
+  formatIndianNumber,
   formatPercent,
 } from '../utils/formatters.ts';
 
@@ -43,44 +50,59 @@ interface GuidanceTrailDrawerProps {
   ) => void;
 }
 
-const METRIC_LABELS: Record<GuidanceMetric, string> = {
-  sales: 'Sales / Revenue',
-  opm: 'OPM (%)',
-  net_profit: 'Net Profit (PAT)',
-  eps: 'EPS (₹)',
-};
-
-const SOURCE_LABELS: Record<GuidanceSourceType, string> = {
-  concall: 'Concall',
-  ppt: 'Investor PPT',
-  business_update: 'Business Update',
-  filing: 'Exchange Filing',
-  analyst: 'Analyst Note',
-};
+const SOURCE_TYPE_OPTIONS: GuidanceSourceType[] = [
+  'concall',
+  'ppt',
+  'business_update',
+  'quarterly_report',
+  'annual_report',
+  'filing',
+  'analyst',
+];
 
 function formatRangeValue(val: number, valueType: GuidanceValueType): string {
   if (valueType === 'growth_pct') return formatPercent(val, 1, true);
   if (valueType === 'margin_pct') return formatPercent(val, 1);
   if (valueType === 'eps_inr') return formatCurrencyInr(val, 1);
+  if (valueType === 'days') return `${formatIndianNumber(val, 0)} d`;
   return formatCrores(val, 0);
 }
 
 function formatAbsoluteByMetric(val: number, metric: GuidanceMetric): string {
-  if (metric === 'opm') return formatPercent(val, 1);
+  if (metric === 'opm' || metric === 'gross_npa' || metric === 'net_npa') {
+    return formatPercent(val, 1);
+  }
   if (metric === 'eps') return formatCurrencyInr(val, 1);
+  if (metric === 'inventory_days') return `${formatIndianNumber(val, 0)} days`;
   return formatCrores(val, 0);
 }
 
-function directionMeta(dir: GuidanceRevisionDirection): {
+function directionMeta(
+  dir: GuidanceRevisionDirection,
+  metric: GuidanceMetric,
+): {
   label: string;
   className: string;
   symbol: string;
 } {
+  const lowerBetter = isLowerBetterMetric(metric);
   switch (dir) {
     case 'raised':
-      return { label: 'Raised', className: 'text-emerald-700 dark:text-emerald-400', symbol: '↑' };
+      return {
+        label: 'Raised',
+        className: lowerBetter
+          ? 'text-red-700 dark:text-red-400'
+          : 'text-emerald-700 dark:text-emerald-400',
+        symbol: '↑',
+      };
     case 'lowered':
-      return { label: 'Lowered', className: 'text-red-700 dark:text-red-400', symbol: '↓' };
+      return {
+        label: 'Lowered',
+        className: lowerBetter
+          ? 'text-emerald-700 dark:text-emerald-400'
+          : 'text-red-700 dark:text-red-400',
+        symbol: '↓',
+      };
     case 'narrowed':
       return { label: 'Narrowed', className: 'text-blue-700 dark:text-blue-400', symbol: '↔' };
     case 'widened':
@@ -116,11 +138,14 @@ export function GuidanceTrailDrawer({
   const [showAddForm, setShowAddForm] = useState(false);
   const [asOfQuarter, setAsOfQuarter] = useState('');
   const [reportedDate, setReportedDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [revBasis, setRevBasis] = useState<GuidanceBasis>(entry.guidanceBasis ?? 'direct');
+  const [revDerivationBasis, setRevDerivationBasis] = useState(entry.derivationBasis ?? '');
   const [rawPhrase, setRawPhrase] = useState('');
   const [lowStr, setLowStr] = useState(String(entry.currentRange.low));
   const [midStr, setMidStr] = useState(String(entry.currentRange.mid));
   const [highStr, setHighStr] = useState(String(entry.currentRange.high));
-  const [speaker, setSpeaker] = useState('Management');
+  const [speakerName, setSpeakerName] = useState('');
+  const [speakerDesignation, setSpeakerDesignation] = useState('');
   const [sourceType, setSourceType] = useState<GuidanceSourceType>('concall');
   const [sourceTitle, setSourceTitle] = useState('');
   const [sourceUrl, setSourceUrl] = useState('');
@@ -138,6 +163,7 @@ export function GuidanceTrailDrawer({
   const orderedRevs = recomputeRevisionDirections(entry.revisions);
   const evalResult = evaluateEntryPromiseVsDelivery(peer, entry, allEntries);
   const vMeta = verdictMeta(evalResult.verdict);
+  const isEstimatedEntry = entry.guidanceBasis === 'estimated';
 
   const handlePhraseChange = (text: string) => {
     setRawPhrase(text);
@@ -163,11 +189,20 @@ export function GuidanceTrailDrawer({
       setFormError('Enter valid numeric Low and High bounds (or a recognized phrase).');
       return;
     }
+    if (revBasis === 'estimated' && !revDerivationBasis.trim()) {
+      setFormError('Explain how this estimated revision was derived in Derivation Basis.');
+      return;
+    }
 
     const norm = normalizeGuidanceRange(lowNum, highNum, midNum, rawPhrase.trim() || undefined);
     const cleanUrl = sourceUrl.trim();
     const safeUrl =
       cleanUrl && /^https?:\/\//i.test(cleanUrl) ? cleanUrl : undefined;
+    const formattedSpeaker = formatSpeakerAttribution(
+      undefined,
+      speakerName,
+      speakerDesignation,
+    );
 
     onAppendRevision(peer.ticker, entry.id, {
       asOfQuarter: asOfQuarter.trim(),
@@ -176,9 +211,16 @@ export function GuidanceTrailDrawer({
       mid: norm.mid,
       high: norm.high,
       ...(norm.rawPhrase ? { rawPhrase: norm.rawPhrase } : {}),
-      speaker: speaker.trim() || 'Management',
+      guidanceBasis: revBasis,
+      ...(revDerivationBasis.trim() ? { derivationBasis: revDerivationBasis.trim() } : {}),
+      speaker: formattedSpeaker,
+      ...(speakerName.trim() ? { speakerName: speakerName.trim() } : {}),
+      ...(speakerDesignation.trim()
+        ? { speakerDesignation: speakerDesignation.trim() }
+        : {}),
       sourceType,
-      sourceTitle: sourceTitle.trim() || `${asOfQuarter.trim()} ${SOURCE_LABELS[sourceType]}`,
+      sourceTitle:
+        sourceTitle.trim() || `${asOfQuarter.trim()} ${GUIDANCE_SOURCE_LABELS[sourceType]}`,
       ...(safeUrl ? { sourceUrl: safeUrl } : {}),
       quote:
         quote.trim() ||
@@ -189,6 +231,9 @@ export function GuidanceTrailDrawer({
     setFormError(null);
     setAsOfQuarter('');
     setRawPhrase('');
+    setRevDerivationBasis('');
+    setSpeakerName('');
+    setSpeakerDesignation('');
     setSourceTitle('');
     setSourceUrl('');
     setQuote('');
@@ -215,10 +260,21 @@ export function GuidanceTrailDrawer({
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-mono text-slate-600 dark:text-slate-400">
               <span className="font-bold text-slate-900 dark:text-slate-100">{peer.ticker}</span>
               <span aria-hidden="true">·</span>
-              <span>{METRIC_LABELS[entry.metric]}</span>
+              <span>{getGuidanceMetricLabel(entry.metric)}</span>
               <span aria-hidden="true">·</span>
               <span className={`font-sans font-semibold ${vMeta.className}`}>
                 {vMeta.label}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span
+                data-testid="drawer-guidance-basis"
+                className={`font-sans font-semibold ${
+                  isEstimatedEntry
+                    ? 'text-amber-700 dark:text-amber-400'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {isEstimatedEntry ? 'Estimated / Derived' : 'Direct Guidance'}
               </span>
             </div>
             <h2
@@ -305,6 +361,16 @@ export function GuidanceTrailDrawer({
                 </span>
               </div>
             )}
+
+            {entry.derivationBasis && (
+              <div
+                data-testid="drawer-derivation-basis"
+                className="pt-2.5 border-t border-slate-100 dark:border-slate-800 text-xs text-amber-900 dark:text-amber-200 bg-amber-50/70 dark:bg-amber-950/30 -mx-4 -mb-4 px-4 py-2.5 rounded-b-md"
+              >
+                <span className="font-semibold">Derivation Basis: </span>
+                <span className="leading-relaxed">{entry.derivationBasis}</span>
+              </div>
+            )}
           </div>
 
           {/* Chronological Q1 -> Q4 Revision Trail */}
@@ -324,7 +390,11 @@ export function GuidanceTrailDrawer({
                 onClick={() => setShowAddForm((v) => !v)}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 rounded transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                {showAddForm ? (
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : (
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
                 <span>{showAddForm ? 'Cancel' : 'Append Revision'}</span>
               </button>
             </div>
@@ -432,17 +502,33 @@ export function GuidanceTrailDrawer({
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label htmlFor="rev-speaker" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                      Who Said (Speaker)
-                    </label>
-                    <input
-                      id="rev-speaker"
-                      type="text"
-                      value={speaker}
-                      onChange={(e) => setSpeaker(e.target.value)}
-                      placeholder="e.g. CEO / CFO"
-                      className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    />
+                    <div className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Basis
+                    </div>
+                    <div className="inline-flex w-full p-0.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded">
+                      <button
+                        type="button"
+                        onClick={() => setRevBasis('direct')}
+                        className={`flex-1 h-7 text-[11px] font-semibold rounded cursor-pointer ${
+                          revBasis === 'direct'
+                            ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950'
+                            : 'text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        Direct
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRevBasis('estimated')}
+                        className={`flex-1 h-7 text-[11px] font-semibold rounded cursor-pointer ${
+                          revBasis === 'estimated'
+                            ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950'
+                            : 'text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        Estimated
+                      </button>
+                    </div>
                   </div>
                   <div>
                     <label htmlFor="rev-source-type" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
@@ -454,12 +540,57 @@ export function GuidanceTrailDrawer({
                       onChange={(e) => setSourceType(e.target.value as GuidanceSourceType)}
                       className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                     >
-                      <option value="concall">Earnings Concall</option>
-                      <option value="ppt">Investor PPT</option>
-                      <option value="business_update">Business Update</option>
-                      <option value="filing">Exchange Filing</option>
-                      <option value="analyst">Analyst Note</option>
+                      {SOURCE_TYPE_OPTIONS.map((st) => (
+                        <option key={st} value={st}>
+                          {GUIDANCE_SOURCE_LABELS[st]}
+                        </option>
+                      ))}
                     </select>
+                  </div>
+                </div>
+
+                {revBasis === 'estimated' && (
+                  <div>
+                    <label htmlFor="rev-derivation" className="block text-[11px] font-semibold text-amber-800 dark:text-amber-300 mb-1">
+                      Derivation Basis *
+                    </label>
+                    <input
+                      id="rev-derivation"
+                      type="text"
+                      value={revDerivationBasis}
+                      onChange={(e) => setRevDerivationBasis(e.target.value)}
+                      placeholder="Explain how this revised range was derived..."
+                      className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-amber-400 dark:border-amber-600 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label htmlFor="rev-speaker-name" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Speaker Name
+                    </label>
+                    <input
+                      id="rev-speaker-name"
+                      type="text"
+                      value={speakerName}
+                      onChange={(e) => setSpeakerName(e.target.value)}
+                      placeholder="e.g. P. Venkatesalu"
+                      className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="rev-speaker-designation" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Designation
+                    </label>
+                    <input
+                      id="rev-speaker-designation"
+                      type="text"
+                      value={speakerDesignation}
+                      onChange={(e) => setSpeakerDesignation(e.target.value)}
+                      placeholder="e.g. MD & CEO / CFO"
+                      className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
                   </div>
                 </div>
 
@@ -527,13 +658,19 @@ export function GuidanceTrailDrawer({
 
             <ol className="space-y-2.5" data-testid="drawer-revision-list">
               {orderedRevs.map((rev, idx) => {
-                const dMeta = directionMeta(rev.direction);
+                const dMeta = directionMeta(rev.direction, entry.metric);
                 const DirIcon =
                   rev.direction === 'raised'
                     ? ArrowUpRight
                     : rev.direction === 'lowered'
                       ? ArrowDownRight
                       : ArrowRight;
+                const revSpeakerText = formatSpeakerAttribution(
+                  rev.speaker,
+                  rev.speakerName,
+                  rev.speakerDesignation,
+                );
+                const revIsEstimated = rev.guidanceBasis === 'estimated';
 
                 return (
                   <li
@@ -541,7 +678,7 @@ export function GuidanceTrailDrawer({
                     className="border border-slate-200 dark:border-slate-800 rounded-md p-3.5 bg-white dark:bg-slate-900 space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
                         <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                           {rev.asOfQuarter}
                         </span>
@@ -551,6 +688,16 @@ export function GuidanceTrailDrawer({
                         <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                           {rev.reportedDate}
                         </span>
+                        {revIsEstimated && (
+                          <>
+                            <span className="text-slate-400 dark:text-slate-600" aria-hidden="true">
+                              ·
+                            </span>
+                            <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                              Estimated
+                            </span>
+                          </>
+                        )}
                       </div>
 
                       <span
@@ -584,10 +731,19 @@ export function GuidanceTrailDrawer({
                       </p>
                     )}
 
+                    {rev.derivationBasis && (
+                      <p className="text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
+                        <span className="font-semibold">Basis: </span>
+                        {rev.derivationBasis}
+                      </p>
+                    )}
+
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800">
-                      <span className="font-medium text-slate-700 dark:text-slate-300">{rev.speaker}</span>
+                      <span className="font-medium text-slate-700 dark:text-slate-300">
+                        {revSpeakerText}
+                      </span>
                       <span aria-hidden="true">·</span>
-                      <span>{SOURCE_LABELS[rev.sourceType]}</span>
+                      <span>{getGuidanceSourceLabel(rev.sourceType)}</span>
                       <span aria-hidden="true">·</span>
                       <span className="truncate max-w-[200px]">{rev.sourceTitle}</span>
                       {rev.sourceUrl && (
@@ -636,9 +792,15 @@ export function GuidanceTrailDrawer({
                       {drv.derivationNote}
                     </p>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                      <span className="font-medium text-slate-700 dark:text-slate-300">{drv.speaker}</span>
+                      <span className="font-medium text-slate-700 dark:text-slate-300">
+                        {formatSpeakerAttribution(
+                          drv.speaker,
+                          drv.speakerName,
+                          drv.speakerDesignation,
+                        )}
+                      </span>
                       <span aria-hidden="true">·</span>
-                      <span>{SOURCE_LABELS[drv.sourceType]}</span>
+                      <span>{getGuidanceSourceLabel(drv.sourceType)}</span>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono">{drv.sourceDate}</span>
                       {drv.sourceUrl && (

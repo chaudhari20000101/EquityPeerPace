@@ -1,7 +1,7 @@
 # EquityPeerPace — Test Plan (TP)
 
 **Document ID:** EPP-TP-001  
-**Version:** 1.3  
+**Version:** 1.4  
 **Product:** EquityPeerPace  
 **Verification Strategy:** Deterministic Unit Tests (`node:test`) + Static Build/Lint + Headless Browser E2E Verification
 
@@ -24,7 +24,7 @@ Every EquityPeerPace release must satisfy four mandatory gates prior to sign-off
 | **Valuation, Zoom & Radar** | `src/utils/valuation.test.ts` | Reporting lag offsets, period-end parsing, rolling TTM P/E, quarterly valuation multiples (yearly valuation items excluded), **`getMetricDerivationNote`** (TTM & Valuation only), **`getInitialZoomWindowForTimeframe`** (last 13Q → next 4Q default), aligned chart panes, zoom window clamping, **Peer Radar 0–100 min-max normalization**, single-stock neutral `50` fallback, equal-value tie guard, missing metric null safety |
 | **Metric Guides & Keyboard Nav** | `src/utils/metricGuides.test.ts` | 100% `MetricKey` coverage in `METRIC_GUIDES` (`what`, `peerCheck`, `direction`), `filterMetricCategories` label/shortLabel/category filtering & empty-group pruning, `getNextMetricOptionKey` navigation (`ArrowDown`, `ArrowUp`, wrap-around, `PageDown`, `PageUp`, `Home`, `End`) |
 | **Vector PDF Export & Default Panes** | `src/utils/pdfChartExport.test.ts` | `DEFAULT_CHART_METRIC_KEYS` exact 24-pane order, `buildDefaultChartPanes` sector adaptation (Retail 22 panes, Bank with Gross/Net NPA, Mixed 24 panes), `reconcileChartPanesForAvailable` (no duplicate `stock_price`), `sanitizePdfText`, `getPdfExportFilename`, `buildChartsPdfDocument` multi-page `%PDF-` vector generation with applied filters & guidance overlays |
-| **Guidance, Heatmap & Drift** | `src/utils/guidance.test.ts` | Qualitative phrase parsing, revision direction classification, Promise-vs-Delivery verdicts, 4-quarter Reliability Heatmap aggregation, **Guidance Drift `%` midpoint delta math**, zero-midpoint guard, average drift & bias classification (`Conservative` / `Aggressive` / `Aligned`), legacy `peerpace:guidance:v2` / `peerlens:guidance:v2` → `equitypeerpace:guidance:v2` migration |
+| **Guidance, Heatmap & Drift** | `src/utils/guidance.test.ts` | Qualitative phrase parsing, revision direction classification, **10-metric Screener lookups & chart pane mappings** (`sales`, `opm`, `ebitda`, `net_profit`, `eps`, `capex`, `borrowings`, `gross_npa`, `net_npa`, `inventory_days`), **direction-aware Promise-vs-Delivery verdicts & drift bias** (inverted for lower-is-better metrics), **dynamic heatmap & drift `activeMetrics` rows**, **H1/H2 ending-quarter normalization**, **Direct vs. Estimated basis + `derivationBasis`**, **structured `speakerName`/`speakerDesignation` parsing & `quarterly_report`/`annual_report` sources**, **`mergeManagementGuidance` non-destructive merge & revision deduplication**, zero-midpoint guard, legacy `peerpace:guidance:v2` / `peerlens:guidance:v2` → `equitypeerpace:guidance:v2` migration |
 | **Workspace Persistence** | `src/utils/localWorkspaceDb.test.ts` | `createWorkspaceExportJson` round-trip serialization, `parseWorkspaceImportJson` valid multi-peer + guidance import (including legacy `app: "PeerPace"` compatibility), rejection of invalid JSON / malformed peer payloads / empty snapshots, relative timestamp formatting |
 | **Read-Only HTML Snapshot** | `src/utils/htmlSnapshotExport.test.ts` | `buildReadOnlySnapshotPayload` fidelity across panes, derivation notes, Radar, Guidance Drift & projected P&L; `getSnapshotExportFilename`; `sanitizeHttpUrl` (`http:`/`https:`-only); `serializeJsonForScriptTag` (`</script>` / `<!--` escaping); zero-CDN, zero-API, zero-mutation HTML invariants |
 | **Price & Screener Parsers** | `server/yahooFinance.test.ts`, `server/screenerParser.test.ts` | Yahoo Finance / backup weekly grid alignment, historical price parsing, 1st-level Screener HTML table extraction |
@@ -120,6 +120,21 @@ Every EquityPeerPace release must satisfy four mandatory gates prior to sign-off
   1. Click the **Dark / Light** toggle in Top Bar Zone 3 and inspect Charts, Peer Matrix, Radar, Guidance Heatmap/Drift, Metric Selector popups, and Docs Modal.
   2. Reload the page.
 - **Expected:** All components switch cleanly with high-contrast readable typography and persist the selected theme across reloads.
+
+### TC-13: 10-Metric Guidance Entry, Direct vs. Estimated Basis & Structured Trail Revision
+- **Steps:**
+  1. Scroll to `#guidance`, click **+ Add Range**, verify the grouped 10-metric selector (`P&L Metrics` and `Balance Sheet, Capex & Asset Quality`).
+  2. Select `Capex`, toggle **Estimated / Derived**, enter a `Derivation Basis`, `Low`/`High` bounds, `Speaker Name`, `Designation`, and `Annual Report` source type, then submit.
+  3. Toggle the **`All · Direct · Estimated`** segmented filter in the Ranges table to verify filtering.
+  4. Click **Trail** to open `GuidanceTrailDrawer`, verify the header `Estimated / Derived` cue and amber `Derivation Basis` callout box, click **Append Revision**, verify existing `Derivation Basis` pre-fills, record a raised Q2 revision with `Quarterly Report`, and submit.
+- **Expected:** Table row displays `Estimated`, inline `Basis:`, and `Speaker · Designation · Annual Report`; basis filter accurately filters rows; Trail Drawer updates to 2 chronological revisions (`Initial` → `Raised`) with updated current range synced back to the table.
+
+### TC-14: External LLM Non-Destructive Merge & H1/H2 Ending-Quarter Normalization
+- **Steps:**
+  1. With an existing manual guidance entry present, click **LLM Prompt & Import**.
+  2. Confirm the generated prompt includes all 10 metrics, `guidanceBasis`, `speakerName`, `speakerDesignation`, `quarterly_report`/`annual_report`, and the H1/H2 ending-quarter rule.
+  3. Paste a JSON payload containing an `H1 FY26` `ebitda` target and a `borrowings` target for the focused peer, verify the preview states non-destructive merge, and click **Import**.
+- **Expected:** Prior manual entries remain intact alongside newly imported rows; `H1 FY26` normalizes to `Sep 2025` (`quarterly`, `Estimated` with auto-populated derivation note); `EBITDA` dynamically appears as a 5th row in the Reliability Heatmap and 5th toggle in the Guidance Drift chart.
 
 ---
 

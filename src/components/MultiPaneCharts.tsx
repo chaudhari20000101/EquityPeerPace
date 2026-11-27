@@ -26,6 +26,7 @@ import type {
   ChartGuidanceMarkerMeta,
   ChartPaneConfig,
   CompanyPeerData,
+  GuidanceMetric,
   GuidanceRevisionDirection,
   GuidanceVerdict,
   ManagementGuidance,
@@ -51,9 +52,11 @@ import {
 import {
   applyMultiPeerGuidanceOverlayToPaneRows,
   getGuidanceMappingForChartMetric,
+  getGuidanceSourceLabel,
   getMaxForwardGuidanceDateMsForPeers,
   getPeerGuidanceDataKeys,
   isGuidanceDataKey,
+  isLowerBetterMetric,
 } from '../utils/guidance.ts';
 import {
   formatCrores,
@@ -155,15 +158,29 @@ function formatVerdictLabel(verdict: GuidanceVerdict): { text: string; className
   }
 }
 
-function formatDirectionSummary(dir: GuidanceRevisionDirection): {
+function formatDirectionSummary(
+  dir: GuidanceRevisionDirection,
+  metric?: GuidanceMetric,
+): {
   text: string;
   className: string;
 } {
+  const lowerBetter = metric ? isLowerBetterMetric(metric) : false;
   switch (dir) {
     case 'raised':
-      return { text: '↑ Raised', className: 'text-emerald-700 dark:text-emerald-400' };
+      return {
+        text: '↑ Raised',
+        className: lowerBetter
+          ? 'text-red-700 dark:text-red-400'
+          : 'text-emerald-700 dark:text-emerald-400',
+      };
     case 'lowered':
-      return { text: '↓ Lowered', className: 'text-red-700 dark:text-red-400' };
+      return {
+        text: '↓ Lowered',
+        className: lowerBetter
+          ? 'text-emerald-700 dark:text-emerald-400'
+          : 'text-red-700 dark:text-red-400',
+      };
     case 'narrowed':
       return { text: '↔ Narrowed', className: 'text-blue-700 dark:text-blue-400' };
     case 'widened':
@@ -325,22 +342,31 @@ function ChartTooltipContent({
           <div className="divide-y divide-slate-100 dark:divide-slate-800 space-y-2">
             {visibleMarkers.map((marker, idx) => {
               const verdictInfo = formatVerdictLabel(marker.verdict);
-              const dirInfo = formatDirectionSummary(marker.latestDirection);
+              const dirInfo = formatDirectionSummary(marker.latestDirection, marker.metric);
               const swatchColor = peerColorByTicker[marker.ticker] ?? '#60A5FA';
+              const isEstimated = marker.guidanceBasis === 'estimated';
+              const sourceLabel = marker.latestSourceType
+                ? getGuidanceSourceLabel(marker.latestSourceType)
+                : null;
               return (
                 <div
                   key={`${marker.ticker}-${marker.entryId}`}
                   className={idx > 0 ? 'pt-2 space-y-0.5' : 'space-y-0.5'}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-slate-900 dark:text-slate-100">
+                    <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-slate-900 dark:text-slate-100 min-w-0">
                       <span
                         className="w-2 h-2 rounded-xs shrink-0"
                         style={{ backgroundColor: swatchColor }}
                         aria-hidden="true"
                       />
-                      <span>
+                      <span className="truncate">
                         {marker.ticker} · {marker.periodLabel}
+                        {isEstimated && (
+                          <span className="ml-1 font-sans text-[10px] font-semibold text-amber-700 dark:text-amber-400">
+                            · Estimated
+                          </span>
+                        )}
                       </span>
                     </span>
                     <span className={`font-semibold text-[11px] whitespace-nowrap ${verdictInfo.className}`}>
@@ -351,6 +377,12 @@ function ChartTooltipContent({
                   {visibleMarkers.length === 1 && marker.rawPhrase && (
                     <div className="text-[11px] text-slate-600 dark:text-slate-400 italic truncate">
                       “{marker.rawPhrase}”
+                    </div>
+                  )}
+
+                  {marker.derivationBasis && (
+                    <div className="text-[10.5px] text-amber-800 dark:text-amber-300 leading-snug line-clamp-2">
+                      Basis: {marker.derivationBasis}
                     </div>
                   )}
 
@@ -398,6 +430,12 @@ function ChartTooltipContent({
                       {marker.revisionCount > 1 ? ` · ${marker.revisionCount} calls` : ''}
                     </span>
                   </div>
+
+                  {(marker.latestSpeaker || sourceLabel) && (
+                    <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                      {[marker.latestSpeaker, sourceLabel].filter(Boolean).join(' · ')}
+                    </div>
+                  )}
                 </div>
               );
             })}

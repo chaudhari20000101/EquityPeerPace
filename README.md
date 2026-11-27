@@ -27,10 +27,11 @@
   - **Smart Default Zoom & Analytical Modes:** Defaults the X-axis zoom window to the **last 13 quarters through next 4 quarters** (with full multi-year range available via drag, Reset, or `5Y`), alongside `1Y` / `3Y` / `5Y` windows, **Fair Comparison (0% Indexed)**, **Multi Y-Axis (Fit Peers)**, **+45-day Reporting Lag**, Solo focus, and clickable guidance range overlays.
 - **Side-by-Side Peer Matrix & Peer Strength Radar:**
   - Compares active peers in a side-by-side table + **Peer Strength Radar** across **Revenue Growth (YoY %)**, **OPM (%)**, **Net Profit Margin (%)**, and **EPS Growth (YoY %)** using peer-relative `0–100` normalization (with raw `%` tooltips).
-- **Management Guidance Accountability:**
-  - **4-Quarter Guidance Reliability Heatmap** (`In-Range`, `Beat`, `Missed`, `Untracked`).
-  - **4-Quarter Guidance Drift Trend Chart** plotting `((Actual - Midpoint) / |Midpoint|) × 100` with a `0%` baseline and independent metric toggles (`Sales`, `OPM %`, `Net Profit`, `EPS`).
-  - Qualitative phrase auto-parsing, sector unit drivers, Q1→Q4 revision trails, AI concall extraction, and external **LLM Prompt & Import**.
+- **Management Guidance Accountability (10 Fundamental Metrics):**
+  - Tracks **10 fundamental metrics** across P&L, balance sheet, capex, and asset quality: **Higher-is-Better** (`Sales`, `OPM / NIM %`, `EBITDA`, `Net Profit`, `EPS`, `Capex`) and **Lower-is-Better** (`Borrowings`, `Gross NPA %`, `Net NPA %`, `Inventory Days`) with direction-aware `Beat` / `In-Range` / `Missed` verdicts, revision colors, and chart overlays across matching panes (+45d lag).
+  - **Direct vs. Estimated Basis & H1/H2 Mapping:** Tag every target and revision as `Direct` (explicitly stated) or `Estimated` (derived from operational drivers or half-yearly targets) with a mandatory `Derivation Basis` note, filterable via `All · Direct · Estimated`. Half-yearly targets (`H1 FYxx` / `H2 FYxx`) map cleanly onto their ending quarter (`Sep` / `Mar`) as estimated quarterly entries.
+  - **Dynamic 4-Quarter Reliability Heatmap & Guidance Drift Trend:** Always displays the 4 core P&L metrics and dynamically appends any active expanded metrics (`EBITDA`, `Capex`, `Borrowings`, `Gross/Net NPA`, `Inventory Days`), plotting `((Actual - Midpoint) / |Midpoint|) × 100` with direction-aware bias classification.
+  - **Structured Attribution & Non-Destructive Merge:** Records `Speaker Name`, `Designation`, and full disclosure types (`Concall`, `Presentation`, `Business Update`, `Quarterly Report`, `Annual Report`, `Exchange Filing`, `Other`), qualitative phrase auto-parsing, Q1→Q4 revision trails, AI concall extraction, and external **LLM Prompt & Import** that merges non-destructively with existing records.
 - **Light / Dark Theme & Built-In Engineering Documentation:**
   - Switch between institutional Light and Dark modes from the Top Bar, and read `RS`, `FS`, `DS`, `UM`, and `TP` inside `/docs` or directly inside EquityPeerPace via **Docs**.
 

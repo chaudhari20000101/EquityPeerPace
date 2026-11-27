@@ -5,6 +5,7 @@ import type {
   CompanyPeerData,
   GuidanceCredibilitySummary,
   GuidanceDriverReference,
+  GuidanceMetric,
   GuidancePeriodEntry,
   GuidanceRevisionSnapshot,
   ImportPriceCsvResponse,
@@ -30,7 +31,9 @@ import {
   computeGuidanceCredibility,
   computeProjectedColumnsFromGuidance,
   createGuidanceExportJson,
+  getScreenerTableForGuidanceMetric,
   loadStoredGuidanceMap,
+  mergeManagementGuidance,
   normalizeGuidanceRange,
   normalizeManagementGuidance,
   recomputeRevisionDirections,
@@ -188,14 +191,14 @@ function getLatestFyLabel(peer: CompanyPeerData): string | null {
 
 function isHistoricalPeriodForPeer(
   peer: CompanyPeerData,
+  metric: GuidanceMetric,
   periodEndDate: string,
   frequency: 'quarterly' | 'yearly',
 ): boolean {
   const targetMs = Date.parse(`${periodEndDate}T00:00:00Z`);
   if (!Number.isFinite(targetMs)) return false;
 
-  const table =
-    frequency === 'quarterly' ? peer.screener.quarters : peer.screener.profitLoss;
+  const table = getScreenerTableForGuidanceMetric(peer, metric, frequency);
   let maxReportedMs = 0;
   for (const col of table.columns) {
     const ms = parsePeriodEndMs(col);
@@ -1054,7 +1057,10 @@ export default function App() {
         }
 
         const normalized = normalizeManagementGuidance(data);
-        setGuidanceByTicker((prev) => ({ ...prev, [peer.ticker]: normalized }));
+        setGuidanceByTicker((prev) => ({
+          ...prev,
+          [peer.ticker]: mergeManagementGuidance(prev[peer.ticker], normalized),
+        }));
         return { ok: true };
       } catch (err) {
         const msg =
@@ -1117,7 +1123,12 @@ export default function App() {
     input: NewGuidanceEntryInput,
   ) => {
     const periodEndDate = resolveGuidancePeriodDate(input.periodLabel, input.frequency);
-    const isHistorical = isHistoricalPeriodForPeer(peer, periodEndDate, input.frequency);
+    const isHistorical = isHistoricalPeriodForPeer(
+      peer,
+      input.metric,
+      periodEndDate,
+      input.frequency,
+    );
     const range = normalizeGuidanceRange(input.low, input.high, input.mid, input.rawPhrase);
 
     const initialSnapshot: GuidanceRevisionSnapshot = {
@@ -1129,7 +1140,11 @@ export default function App() {
       high: range.high,
       ...(range.rawPhrase ? { rawPhrase: range.rawPhrase } : {}),
       direction: 'initial',
+      guidanceBasis: input.guidanceBasis,
+      ...(input.derivationBasis ? { derivationBasis: input.derivationBasis } : {}),
       speaker: input.speaker,
+      ...(input.speakerName ? { speakerName: input.speakerName } : {}),
+      ...(input.speakerDesignation ? { speakerDesignation: input.speakerDesignation } : {}),
       sourceType: input.sourceType,
       sourceTitle: input.sourceTitle,
       ...(input.sourceUrl ? { sourceUrl: input.sourceUrl } : {}),
@@ -1145,6 +1160,8 @@ export default function App() {
       valueType: input.valueType,
       currentRange: range,
       isHistorical,
+      guidanceBasis: input.guidanceBasis,
+      ...(input.derivationBasis ? { derivationBasis: input.derivationBasis } : {}),
       derivedFromDriverIds: input.derivedFromDriverIds,
       revisions: [initialSnapshot],
     };
@@ -1202,8 +1219,12 @@ export default function App() {
         };
         const ordered = recomputeRevisionDirections([...entry.revisions, newSnap]);
         const latest = ordered[ordered.length - 1];
+        const nextBasis = latest.guidanceBasis ?? entry.guidanceBasis ?? 'direct';
+        const nextDerivation = latest.derivationBasis || entry.derivationBasis;
         return {
           ...entry,
+          guidanceBasis: nextBasis,
+          ...(nextDerivation ? { derivationBasis: nextDerivation } : {}),
           currentRange: normalizeGuidanceRange(
             latest.low,
             latest.high,
@@ -1477,10 +1498,13 @@ export default function App() {
   };
 
   const applyParsedGuidanceImport = (result: ParsedExternalGuidanceResult) => {
-    setGuidanceByTicker((prev) => ({
-      ...prev,
-      ...result.guidanceByTicker,
-    }));
+    setGuidanceByTicker((prev) => {
+      const next = { ...prev };
+      for (const [ticker, incoming] of Object.entries(result.guidanceByTicker)) {
+        next[ticker] = mergeManagementGuidance(prev[ticker], incoming);
+      }
+      return next;
+    });
     // Clear any stale API errors for tickers that were just imported
     setGuidanceErrors((prev) => {
       const next = { ...prev };

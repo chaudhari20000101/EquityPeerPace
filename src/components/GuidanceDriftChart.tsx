@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CartesianGrid,
   Line,
@@ -15,7 +15,13 @@ import type {
   GuidanceDriftSeriesData,
   GuidanceMetric,
 } from '../types/financial.ts';
-import { formatCrores, formatCurrencyInr, formatPercent } from '../utils/formatters.ts';
+import {
+  formatCrores,
+  formatCurrencyInr,
+  formatIndianNumber,
+  formatPercent,
+} from '../utils/formatters.ts';
+import { isLowerBetterMetric } from '../utils/guidance.ts';
 import { useTheme } from '../context/ThemeContext.tsx';
 
 interface GuidanceDriftChartProps {
@@ -24,11 +30,14 @@ interface GuidanceDriftChartProps {
   onLogQuarterCell: (metric: GuidanceMetric, quarterLabel: string) => void;
 }
 
-const ORDERED_METRICS: GuidanceMetric[] = ['sales', 'opm', 'net_profit', 'eps'];
+const DEFAULT_METRICS: GuidanceMetric[] = ['sales', 'opm', 'net_profit', 'eps'];
 
 function formatMetricUnitValue(val: number, metric: GuidanceMetric): string {
-  if (metric === 'opm') return formatPercent(val, 1);
+  if (metric === 'opm' || metric === 'gross_npa' || metric === 'net_npa') {
+    return formatPercent(val, 1);
+  }
   if (metric === 'eps') return formatCurrencyInr(val, 1);
+  if (metric === 'inventory_days') return `${formatIndianNumber(val, 0)} d`;
   return formatCrores(val, 0);
 }
 
@@ -44,18 +53,25 @@ interface DriftTooltipProps {
     value?: number;
     payload?: GuidanceDriftQuarterPoint;
   }>;
+  orderedMetrics: GuidanceMetric[];
   visibleMetrics: Set<GuidanceMetric>;
   drift: GuidanceDriftSeriesData;
 }
 
-function DriftTooltip({ active, payload, visibleMetrics, drift }: DriftTooltipProps) {
+function DriftTooltip({
+  active,
+  payload,
+  orderedMetrics,
+  visibleMetrics,
+  drift,
+}: DriftTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
   const point = payload[0]?.payload;
   if (!point) return null;
 
-  const activeDetails = ORDERED_METRICS.filter(
-    (m) => visibleMetrics.has(m) && point.details[m] != null,
-  ).map((m) => point.details[m]!);
+  const activeDetails = orderedMetrics
+    .filter((m) => visibleMetrics.has(m) && point.details[m] != null)
+    .map((m) => point.details[m]!);
 
   if (activeDetails.length === 0) return null;
 
@@ -68,8 +84,10 @@ function DriftTooltip({ active, payload, visibleMetrics, drift }: DriftTooltipPr
       <div className="space-y-2">
         {activeDetails.map((detail) => {
           const summary = drift.summaries[detail.metric];
-          const isPositive = (detail.driftPct ?? 0) > 0;
-          const isNegative = (detail.driftPct ?? 0) < 0;
+          const lowerBetter = isLowerBetterMetric(detail.metric);
+          const rawDrift = detail.driftPct ?? 0;
+          const isFavorable = lowerBetter ? rawDrift < 0 : rawDrift > 0;
+          const isUnfavorable = lowerBetter ? rawDrift > 0 : rawDrift < 0;
           return (
             <div key={detail.metric} className="space-y-0.5">
               <div className="flex items-center justify-between gap-3">
@@ -80,12 +98,17 @@ function DriftTooltip({ active, payload, visibleMetrics, drift }: DriftTooltipPr
                     aria-hidden="true"
                   />
                   <span>{summary.shortLabel}</span>
+                  {detail.guidanceBasis === 'estimated' && (
+                    <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400">
+                      Est.
+                    </span>
+                  )}
                 </span>
                 <span
                   className={`font-mono font-semibold tabular-nums ${
-                    isPositive
+                    isFavorable
                       ? 'text-emerald-700 dark:text-emerald-400'
-                      : isNegative
+                      : isUnfavorable
                         ? 'text-red-700 dark:text-red-400'
                         : 'text-slate-700 dark:text-slate-300'
                   }`}
@@ -111,9 +134,29 @@ export function GuidanceDriftChart({
   onLogQuarterCell,
 }: GuidanceDriftChartProps) {
   const { isDark } = useTheme();
+  const orderedMetrics =
+    drift.activeMetrics && drift.activeMetrics.length > 0
+      ? drift.activeMetrics
+      : DEFAULT_METRICS;
+
   const [visibleMetrics, setVisibleMetrics] = useState<Set<GuidanceMetric>>(
-    () => new Set<GuidanceMetric>(ORDERED_METRICS),
+    () => new Set<GuidanceMetric>(orderedMetrics),
   );
+
+  // Auto-enable any newly activated expanded metrics when switching peers or logging new metrics
+  const activeKey = orderedMetrics.join(',');
+  useEffect(() => {
+    setVisibleMetrics((prev) => {
+      const next = new Set(prev);
+      for (const m of orderedMetrics) {
+        if (!DEFAULT_METRICS.includes(m)) {
+          next.add(m);
+        }
+      }
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeKey]);
 
   const toggleMetric = (metric: GuidanceMetric) => {
     setVisibleMetrics((prev) => {
@@ -135,7 +178,7 @@ export function GuidanceDriftChart({
   // Compute clean symmetric or padded Y-domain so 0% baseline is always clearly framed
   const activeValues: number[] = [];
   for (const pt of drift.points) {
-    for (const metric of ORDERED_METRICS) {
+    for (const metric of orderedMetrics) {
       if (!visibleMetrics.has(metric)) continue;
       const v = pt[metric];
       if (typeof v === 'number' && Number.isFinite(v)) activeValues.push(v);
@@ -187,7 +230,7 @@ export function GuidanceDriftChart({
           aria-label="Toggle Guidance Drift metric lines"
           data-testid="guidance-drift-toggles"
         >
-          {ORDERED_METRICS.map((metric) => {
+          {orderedMetrics.map((metric) => {
             const summary = drift.summaries[metric];
             const isActive = visibleMetrics.has(metric);
             const hasMetricPoints = summary.evaluatedQuarters > 0;
@@ -276,10 +319,14 @@ export function GuidanceDriftChart({
                 />
                 <Tooltip
                   content={
-                    <DriftTooltip visibleMetrics={visibleMetrics} drift={drift} />
+                    <DriftTooltip
+                      orderedMetrics={orderedMetrics}
+                      visibleMetrics={visibleMetrics}
+                      drift={drift}
+                    />
                   }
                 />
-                {ORDERED_METRICS.map((metric) => {
+                {orderedMetrics.map((metric) => {
                   if (!visibleMetrics.has(metric)) return null;
                   const summary = drift.summaries[metric];
                   return (
@@ -313,7 +360,7 @@ export function GuidanceDriftChart({
 
           {/* Quiet Inline Metric Bias Strip */}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
-            {ORDERED_METRICS.map((metric) => {
+            {orderedMetrics.map((metric) => {
               const s = drift.summaries[metric];
               const active = visibleMetrics.has(metric);
               return (

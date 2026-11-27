@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type {
   CompanyPeerData,
+  GuidanceBasis,
   GuidanceCredibilitySummary,
   GuidanceDriverReference,
   GuidanceDriverSector,
@@ -26,10 +27,19 @@ import type {
   ManagementGuidance,
 } from '../types/financial.ts';
 import {
+  ALL_GUIDANCE_METRICS,
+  GUIDANCE_METRIC_META,
+  GUIDANCE_SOURCE_LABELS,
   computeGuidanceDriftSeries,
   computeGuidanceReliabilityHeatmap,
   evaluateEntryPromiseVsDelivery,
+  formatSpeakerAttribution,
+  getGuidanceMetricLabel,
+  getGuidanceMetricShortLabel,
+  getGuidanceSourceLabel,
+  isLowerBetterMetric,
   normalizeGuidanceRange,
+  normalizeHalfYearPeriodLabel,
   parseQualitativeGuidancePhrase,
   recomputeRevisionDirections,
   resolveGuidancePeriodDate,
@@ -37,6 +47,7 @@ import {
 import {
   formatCrores,
   formatCurrencyInr,
+  formatIndianNumber,
   formatPercent,
   getPeerColor,
 } from '../utils/formatters.ts';
@@ -53,6 +64,8 @@ export interface NewGuidanceEntryInput {
   frequency: GuidanceFrequency;
   periodLabel: string;
   valueType: GuidanceValueType;
+  guidanceBasis: GuidanceBasis;
+  derivationBasis?: string;
   low: number;
   mid: number;
   high: number;
@@ -60,6 +73,8 @@ export interface NewGuidanceEntryInput {
   asOfQuarter: string;
   reportedDate: string;
   speaker: string;
+  speakerName?: string;
+  speakerDesignation?: string;
   sourceType: GuidanceSourceType;
   sourceTitle: string;
   sourceUrl?: string;
@@ -74,6 +89,8 @@ export interface NewGuidanceDriverInput {
   targetMetrics: GuidanceMetric[];
   derivationNote: string;
   speaker: string;
+  speakerName?: string;
+  speakerDesignation?: string;
   sourceType: GuidanceSourceType;
   sourceDate: string;
   sourceTitle: string;
@@ -102,13 +119,7 @@ interface GuidanceSectionProps {
 }
 
 type WorkbenchTab = 'ranges' | 'drivers' | 'revisions';
-
-const METRIC_LABELS: Record<GuidanceMetric, string> = {
-  sales: 'Sales / Revenue',
-  opm: 'OPM (%)',
-  net_profit: 'Net Profit (PAT)',
-  eps: 'EPS (₹)',
-};
+type BasisFilter = 'all' | 'direct' | 'estimated';
 
 const SECTOR_LABELS: Record<GuidanceDriverSector, string> = {
   retail: 'Retail',
@@ -117,13 +128,23 @@ const SECTOR_LABELS: Record<GuidanceDriverSector, string> = {
   general: 'General',
 };
 
-const SOURCE_LABELS: Record<GuidanceSourceType, string> = {
-  concall: 'Concall',
-  ppt: 'Investor PPT',
-  business_update: 'Business Update',
-  filing: 'Exchange Filing',
-  analyst: 'Analyst Note',
+const VALUE_TYPE_LABELS: Record<GuidanceValueType, string> = {
+  growth_pct: 'YoY Growth (%)',
+  margin_pct: 'Rate / Margin (%)',
+  absolute_cr: 'Absolute (₹ Cr)',
+  eps_inr: 'EPS (₹)',
+  days: 'Days',
 };
+
+const SOURCE_TYPE_OPTIONS: GuidanceSourceType[] = [
+  'concall',
+  'ppt',
+  'business_update',
+  'quarterly_report',
+  'annual_report',
+  'filing',
+  'analyst',
+];
 
 const SECTOR_DRIVER_TEMPLATES: Record<
   GuidanceDriverSector,
@@ -203,24 +224,42 @@ function formatRangeVal(val: number, valueType: GuidanceValueType): string {
   if (valueType === 'growth_pct') return formatPercent(val, 1, true);
   if (valueType === 'margin_pct') return formatPercent(val, 1);
   if (valueType === 'eps_inr') return formatCurrencyInr(val, 1);
+  if (valueType === 'days') return `${formatIndianNumber(val, 0)} d`;
   return formatCrores(val, 0);
 }
 
 function formatActualVal(val: number, metric: GuidanceMetric): string {
-  if (metric === 'opm') return formatPercent(val, 1);
+  if (metric === 'opm' || metric === 'gross_npa' || metric === 'net_npa') {
+    return formatPercent(val, 1);
+  }
   if (metric === 'eps') return formatCurrencyInr(val, 1);
+  if (metric === 'inventory_days') return `${formatIndianNumber(val, 0)} days`;
   return formatCrores(val, 0);
 }
 
-function directionDisplay(dir: GuidanceRevisionDirection): {
+function directionDisplay(
+  dir: GuidanceRevisionDirection,
+  metric: GuidanceMetric = 'sales',
+): {
   text: string;
   className: string;
 } {
+  const lowerBetter = isLowerBetterMetric(metric);
   switch (dir) {
     case 'raised':
-      return { text: '↑ Raised', className: 'text-emerald-700 dark:text-emerald-400' };
+      return {
+        text: '↑ Raised',
+        className: lowerBetter
+          ? 'text-red-700 dark:text-red-400'
+          : 'text-emerald-700 dark:text-emerald-400',
+      };
     case 'lowered':
-      return { text: '↓ Lowered', className: 'text-red-700 dark:text-red-400' };
+      return {
+        text: '↓ Lowered',
+        className: lowerBetter
+          ? 'text-emerald-700 dark:text-emerald-400'
+          : 'text-red-700 dark:text-red-400',
+      };
     case 'narrowed':
       return { text: '↔ Narrowed', className: 'text-blue-700 dark:text-blue-400' };
     case 'widened':
@@ -270,6 +309,7 @@ export function GuidanceSection({
     peers.find((p) => p.ticker === focalTicker) ?? peers[0] ?? null;
 
   const [activeTab, setActiveTab] = useState<WorkbenchTab>('ranges');
+  const [basisFilter, setBasisFilter] = useState<BasisFilter>('all');
   const [showAddRangeForm, setShowAddRangeForm] = useState(false);
   const [showAddDriverForm, setShowAddDriverForm] = useState(false);
   const [importNotice, setImportNotice] = useState<{
@@ -284,13 +324,16 @@ export function GuidanceSection({
   const [frequency, setFrequency] = useState<GuidanceFrequency>('yearly');
   const [periodLabel, setPeriodLabel] = useState('FY27E');
   const [valueType, setValueType] = useState<GuidanceValueType>('growth_pct');
+  const [guidanceBasis, setGuidanceBasis] = useState<GuidanceBasis>('direct');
+  const [derivationBasis, setDerivationBasis] = useState('');
   const [rawPhrase, setRawPhrase] = useState('');
   const [lowStr, setLowStr] = useState('');
   const [midStr, setMidStr] = useState('');
   const [highStr, setHighStr] = useState('');
   const [asOfQuarter, setAsOfQuarter] = useState('Q1 FY27');
   const [reportedDate, setReportedDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [speaker, setSpeaker] = useState('Management');
+  const [speakerName, setSpeakerName] = useState('');
+  const [speakerDesignation, setSpeakerDesignation] = useState('');
   const [sourceType, setSourceType] = useState<GuidanceSourceType>('concall');
   const [sourceTitle, setSourceTitle] = useState('');
   const [sourceUrl, setSourceUrl] = useState('');
@@ -304,7 +347,8 @@ export function GuidanceSection({
   const [driverRangeText, setDriverRangeText] = useState('');
   const [driverMetrics, setDriverMetrics] = useState<GuidanceMetric[]>(['sales']);
   const [driverNote, setDriverNote] = useState('');
-  const [driverSpeaker, setDriverSpeaker] = useState('Management');
+  const [driverSpeakerName, setDriverSpeakerName] = useState('');
+  const [driverSpeakerDesignation, setDriverSpeakerDesignation] = useState('');
   const [driverSourceType, setDriverSourceType] = useState<GuidanceSourceType>('concall');
   const [driverSourceDate, setDriverSourceDate] = useState(() =>
     new Date().toISOString().slice(0, 10),
@@ -390,9 +434,16 @@ export function GuidanceSection({
 
   const handleMetricChange = (nextMetric: GuidanceMetric) => {
     setMetric(nextMetric);
-    if (nextMetric === 'opm') setValueType('margin_pct');
-    else if (nextMetric === 'eps') setValueType('eps_inr');
-    else setValueType('growth_pct');
+    const meta = GUIDANCE_METRIC_META[nextMetric];
+    setValueType(meta.defaultValueType);
+    if (meta.defaultFrequency !== frequency) {
+      setFrequency(meta.defaultFrequency);
+      if (meta.defaultFrequency === 'quarterly' && periodSuggestions.quarters.length > 0) {
+        setPeriodLabel(periodSuggestions.quarters[periodSuggestions.quarters.length - 1]);
+      } else if (meta.defaultFrequency === 'yearly' && periodSuggestions.years.length > 0) {
+        setPeriodLabel(periodSuggestions.years[0]);
+      }
+    }
   };
 
   const handleFrequencyChange = (nextFreq: GuidanceFrequency) => {
@@ -408,9 +459,7 @@ export function GuidanceSection({
     setMetric(targetMetric);
     setFrequency('quarterly');
     setPeriodLabel(targetQuarterLabel);
-    if (targetMetric === 'opm') setValueType('margin_pct');
-    else if (targetMetric === 'eps') setValueType('eps_inr');
-    else setValueType('growth_pct');
+    setValueType(GUIDANCE_METRIC_META[targetMetric].defaultValueType);
     setShowAddDriverForm(false);
     setShowAddRangeForm(true);
     setRangeFormError(null);
@@ -441,37 +490,71 @@ export function GuidanceSection({
       return;
     }
 
+    const halfYear = normalizeHalfYearPeriodLabel(periodLabel.trim());
+    const effectivePeriodLabel = halfYear ? halfYear.normalizedLabel : periodLabel.trim();
+    const effectiveFrequency: GuidanceFrequency = halfYear ? 'quarterly' : frequency;
+    const effectiveBasis: GuidanceBasis = halfYear ? 'estimated' : guidanceBasis;
+    const effectiveDerivation =
+      derivationBasis.trim() ||
+      (halfYear
+        ? `Estimated for ending quarter (${halfYear.normalizedLabel}) from ${halfYear.halfLabel} guidance.`
+        : undefined);
+
+    if (effectiveBasis === 'estimated' && !effectiveDerivation) {
+      setRangeFormError(
+        'For Estimated / Derived guidance, briefly note how the range was derived in Derivation Basis.',
+      );
+      return;
+    }
+
     const norm = normalizeGuidanceRange(lowNum, highNum, midNum, rawPhrase.trim() || undefined);
     const cleanUrl = sourceUrl.trim();
     const safeUrl = cleanUrl && /^https?:\/\//i.test(cleanUrl) ? cleanUrl : undefined;
+    const formattedSpeaker = formatSpeakerAttribution(
+      undefined,
+      speakerName,
+      speakerDesignation,
+    );
 
     onAddGuidanceEntry(activePeer, {
       metric,
-      frequency,
-      periodLabel: periodLabel.trim(),
+      frequency: effectiveFrequency,
+      periodLabel: effectivePeriodLabel,
       valueType,
+      guidanceBasis: effectiveBasis,
+      ...(effectiveDerivation ? { derivationBasis: effectiveDerivation } : {}),
       low: norm.low,
       mid: norm.mid,
       high: norm.high,
       ...(norm.rawPhrase ? { rawPhrase: norm.rawPhrase } : {}),
       asOfQuarter: asOfQuarter.trim() || 'Q1',
       reportedDate: reportedDate || new Date().toISOString().slice(0, 10),
-      speaker: speaker.trim() || 'Management',
+      speaker: formattedSpeaker,
+      ...(speakerName.trim() ? { speakerName: speakerName.trim() } : {}),
+      ...(speakerDesignation.trim()
+        ? { speakerDesignation: speakerDesignation.trim() }
+        : {}),
       sourceType,
-      sourceTitle: sourceTitle.trim() || `${asOfQuarter.trim() || 'Call'} ${SOURCE_LABELS[sourceType]}`,
+      sourceTitle:
+        sourceTitle.trim() ||
+        `${asOfQuarter.trim() || 'Call'} ${GUIDANCE_SOURCE_LABELS[sourceType]}`,
       ...(safeUrl ? { sourceUrl: safeUrl } : {}),
       quote:
         quote.trim() ||
         norm.rawPhrase ||
-        `${periodLabel.trim()} guided ${norm.low}–${norm.high}`,
+        `${effectivePeriodLabel} guided ${norm.low}–${norm.high}`,
       derivedFromDriverIds: selectedDriverIds,
     });
 
     setRangeFormError(null);
     setRawPhrase('');
+    setDerivationBasis('');
+    setGuidanceBasis('direct');
     setLowStr('');
     setMidStr('');
     setHighStr('');
+    setSpeakerName('');
+    setSpeakerDesignation('');
     setSourceTitle('');
     setSourceUrl('');
     setQuote('');
@@ -489,6 +572,11 @@ export function GuidanceSection({
 
     const cleanUrl = driverSourceUrl.trim();
     const safeUrl = cleanUrl && /^https?:\/\//i.test(cleanUrl) ? cleanUrl : undefined;
+    const formattedDriverSpeaker = formatSpeakerAttribution(
+      undefined,
+      driverSpeakerName,
+      driverSpeakerDesignation,
+    );
 
     onAddGuidanceDriver(activePeer, {
       sectorType: driverSector,
@@ -498,10 +586,14 @@ export function GuidanceSection({
       derivationNote:
         driverNote.trim() ||
         'Operational unit driver directly feeding top-line or margin guidance.',
-      speaker: driverSpeaker.trim() || 'Management',
+      speaker: formattedDriverSpeaker,
+      ...(driverSpeakerName.trim() ? { speakerName: driverSpeakerName.trim() } : {}),
+      ...(driverSpeakerDesignation.trim()
+        ? { speakerDesignation: driverSpeakerDesignation.trim() }
+        : {}),
       sourceType: driverSourceType,
       sourceDate: driverSourceDate || new Date().toISOString().slice(0, 10),
-      sourceTitle: driverSourceTitle.trim() || `${SOURCE_LABELS[driverSourceType]}`,
+      sourceTitle: driverSourceTitle.trim() || `${GUIDANCE_SOURCE_LABELS[driverSourceType]}`,
       ...(safeUrl ? { sourceUrl: safeUrl } : {}),
     });
 
@@ -509,6 +601,8 @@ export function GuidanceSection({
     setDriverName('');
     setDriverRangeText('');
     setDriverNote('');
+    setDriverSpeakerName('');
+    setDriverSpeakerDesignation('');
     setDriverSourceTitle('');
     setDriverSourceUrl('');
     setShowAddDriverForm(false);
@@ -841,14 +935,27 @@ export function GuidanceSection({
                 </label>
                 <select
                   id="guid-metric"
+                  data-testid="guid-metric-select"
                   value={metric}
                   onChange={(e) => handleMetricChange(e.target.value as GuidanceMetric)}
                   className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 >
-                  <option value="sales">Sales / Revenue</option>
-                  <option value="opm">OPM (%)</option>
-                  <option value="net_profit">Net Profit (PAT)</option>
-                  <option value="eps">EPS (₹)</option>
+                  <optgroup label="Core P&L">
+                    <option value="sales">Sales / Revenue</option>
+                    <option value="opm">OPM / NIM (%)</option>
+                    <option value="ebitda">EBITDA / Operating Profit</option>
+                    <option value="net_profit">Net Profit (PAT)</option>
+                    <option value="eps">EPS (₹)</option>
+                  </optgroup>
+                  <optgroup label="Capital & Balance Sheet">
+                    <option value="capex">Capex / CWIP (₹ Cr)</option>
+                    <option value="borrowings">Borrowings / Debt (₹ Cr · Lower is better)</option>
+                  </optgroup>
+                  <optgroup label="Asset Quality & Efficiency">
+                    <option value="gross_npa">Gross NPA (% · Lower is better)</option>
+                    <option value="net_npa">Net NPA (% · Lower is better)</option>
+                    <option value="inventory_days">Inventory Days (Lower is better)</option>
+                  </optgroup>
                 </select>
               </div>
 
@@ -876,7 +983,7 @@ export function GuidanceSection({
                   type="text"
                   value={periodLabel}
                   onChange={(e) => setPeriodLabel(e.target.value)}
-                  placeholder={frequency === 'quarterly' ? 'e.g. Sep 2025 or Q2 FY26' : 'e.g. FY27E'}
+                  placeholder={frequency === 'quarterly' ? 'e.g. Sep 2025, Q2 FY26, or H1 FY26' : 'e.g. FY27E'}
                   className="w-full h-8 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
                 <div className="flex flex-wrap gap-1.5 mt-1">
@@ -894,6 +1001,15 @@ export function GuidanceSection({
                     </button>
                   ))}
                 </div>
+                {normalizeHalfYearPeriodLabel(periodLabel) && (
+                  <div className="text-[10px] text-amber-800 dark:text-amber-300 mt-0.5">
+                    Maps to ending quarter{' '}
+                    <strong className="font-mono">
+                      {normalizeHalfYearPeriodLabel(periodLabel)!.normalizedLabel}
+                    </strong>{' '}
+                    as Estimated
+                  </div>
+                )}
               </div>
 
               <div>
@@ -906,11 +1022,79 @@ export function GuidanceSection({
                   onChange={(e) => setValueType(e.target.value as GuidanceValueType)}
                   className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 >
-                  <option value="growth_pct">YoY Growth (%)</option>
-                  <option value="margin_pct">OPM Margin (%)</option>
-                  <option value="absolute_cr">Absolute (₹ Cr)</option>
-                  <option value="eps_inr">EPS (₹)</option>
+                  {GUIDANCE_METRIC_META[metric].allowedValueTypes.map((vt) => (
+                    <option key={vt} value={vt}>
+                      {VALUE_TYPE_LABELS[vt]}
+                    </option>
+                  ))}
                 </select>
+              </div>
+            </div>
+
+            {/* Guidance Basis (Direct vs. Estimated / Derived) + Derivation Basis */}
+            <div className="grid grid-cols-1 lg:grid-cols-6 gap-3 items-start">
+              <div className="lg:col-span-2">
+                <div className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Guidance Basis
+                </div>
+                <div
+                  className="inline-flex w-full p-0.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
+                  role="group"
+                  aria-label="Guidance basis"
+                >
+                  <button
+                    type="button"
+                    data-testid="guid-basis-direct-btn"
+                    aria-pressed={guidanceBasis === 'direct'}
+                    onClick={() => setGuidanceBasis('direct')}
+                    className={`flex-1 h-7 text-xs font-semibold rounded transition-colors cursor-pointer ${
+                      guidanceBasis === 'direct'
+                        ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    Direct
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="guid-basis-estimated-btn"
+                    aria-pressed={guidanceBasis === 'estimated'}
+                    onClick={() => setGuidanceBasis('estimated')}
+                    className={`flex-1 h-7 text-xs font-semibold rounded transition-colors cursor-pointer ${
+                      guidanceBasis === 'estimated'
+                        ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    Estimated / Derived
+                  </button>
+                </div>
+              </div>
+
+              <div className="lg:col-span-4">
+                <label
+                  htmlFor="guid-derivation"
+                  className={`block text-[11px] font-medium mb-1 ${
+                    guidanceBasis === 'estimated'
+                      ? 'text-amber-800 dark:text-amber-300 font-semibold'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  Derivation Basis {guidanceBasis === 'estimated' ? '*' : '(Optional)'}
+                </label>
+                <input
+                  id="guid-derivation"
+                  data-testid="guid-derivation-input"
+                  type="text"
+                  value={derivationBasis}
+                  onChange={(e) => setDerivationBasis(e.target.value)}
+                  placeholder="How this range was derived (e.g. 220 stores × ₹14k/sqft + 15.5% OPM -> implied PAT/EBITDA)"
+                  className={`w-full h-8 px-2.5 text-xs bg-white dark:bg-slate-800 border text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600 ${
+                    guidanceBasis === 'estimated'
+                      ? 'border-amber-400 dark:border-amber-600'
+                      : 'border-slate-300 dark:border-slate-700'
+                  }`}
+                />
               </div>
             </div>
 
@@ -975,7 +1159,7 @@ export function GuidanceSection({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
               <div>
                 <label htmlFor="guid-asof" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   As-Of Quarter
@@ -1004,15 +1188,29 @@ export function GuidanceSection({
               </div>
 
               <div>
-                <label htmlFor="guid-speaker" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Who Said (Speaker)
+                <label htmlFor="guid-speaker-name" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Speaker Name
                 </label>
                 <input
-                  id="guid-speaker"
+                  id="guid-speaker-name"
                   type="text"
-                  value={speaker}
-                  onChange={(e) => setSpeaker(e.target.value)}
-                  placeholder="e.g. MD / CFO"
+                  value={speakerName}
+                  onChange={(e) => setSpeakerName(e.target.value)}
+                  placeholder="e.g. P. Venkatesalu"
+                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="guid-speaker-designation" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Designation
+                </label>
+                <input
+                  id="guid-speaker-designation"
+                  type="text"
+                  value={speakerDesignation}
+                  onChange={(e) => setSpeakerDesignation(e.target.value)}
+                  placeholder="e.g. MD & CEO / CFO"
                   className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
@@ -1027,11 +1225,11 @@ export function GuidanceSection({
                   onChange={(e) => setSourceType(e.target.value as GuidanceSourceType)}
                   className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 >
-                  <option value="concall">Earnings Concall</option>
-                  <option value="ppt">Investor PPT</option>
-                  <option value="business_update">Business Update</option>
-                  <option value="filing">Exchange Filing</option>
-                  <option value="analyst">Analyst Note</option>
+                  {SOURCE_TYPE_OPTIONS.map((st) => (
+                    <option key={st} value={st}>
+                      {GUIDANCE_SOURCE_LABELS[st]}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -1060,20 +1258,20 @@ export function GuidanceSection({
                   type="text"
                   value={sourceTitle}
                   onChange={(e) => setSourceTitle(e.target.value)}
-                  placeholder="e.g. Q1 FY26 Earnings Call Transcript"
+                  placeholder="e.g. Q1 FY26 Earnings Call Transcript / Annual Report"
                   className="w-full h-8 px-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
               <div>
                 <label htmlFor="guid-quote" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Verbatim Commentary / Derivation Note
+                  Verbatim Management Statement
                 </label>
                 <input
                   id="guid-quote"
                   type="text"
                   value={quote}
                   onChange={(e) => setQuote(e.target.value)}
-                  placeholder="Exact management quote or how unit drivers imply this range..."
+                  placeholder="Exact statement from concall, presentation, report, or exchange filing..."
                   className="w-full h-8 px-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
@@ -1233,8 +1431,8 @@ export function GuidanceSection({
                 <div className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1.5">
                   Directly Feeds Parameters
                 </div>
-                <div className="flex flex-wrap items-center gap-3 pt-0.5">
-                  {(['sales', 'opm', 'net_profit', 'eps'] as GuidanceMetric[]).map((m) => {
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-0.5">
+                  {ALL_GUIDANCE_METRICS.map((m) => {
                     const checked = driverMetrics.includes(m);
                     return (
                       <label key={m} className="inline-flex items-center gap-1 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
@@ -1248,7 +1446,7 @@ export function GuidanceSection({
                           }
                           className="rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
                         />
-                        <span>{m === 'net_profit' ? 'PAT' : m.toUpperCase()}</span>
+                        <span>{getGuidanceMetricShortLabel(m)}</span>
                       </label>
                     );
                   })}
@@ -1258,7 +1456,7 @@ export function GuidanceSection({
 
             <div>
               <label htmlFor="drv-note" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Derivation Logic (how this unit driver maps to Sales / OPM / PAT)
+                Derivation Logic (how this unit driver maps to Revenue / EBITDA / PAT / Balance Sheet)
               </label>
               <input
                 id="drv-note"
@@ -1270,17 +1468,31 @@ export function GuidanceSection({
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
               <div>
-                <label htmlFor="drv-speaker" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Who Said (Speaker)
+                <label htmlFor="drv-speaker-name" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Speaker Name
                 </label>
                 <input
-                  id="drv-speaker"
+                  id="drv-speaker-name"
                   type="text"
-                  value={driverSpeaker}
-                  onChange={(e) => setDriverSpeaker(e.target.value)}
-                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  value={driverSpeakerName}
+                  onChange={(e) => setDriverSpeakerName(e.target.value)}
+                  placeholder="e.g. P. Venkatesalu"
+                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+              </div>
+              <div>
+                <label htmlFor="drv-speaker-designation" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Designation
+                </label>
+                <input
+                  id="drv-speaker-designation"
+                  type="text"
+                  value={driverSpeakerDesignation}
+                  onChange={(e) => setDriverSpeakerDesignation(e.target.value)}
+                  placeholder="e.g. MD & CEO"
+                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
               <div>
@@ -1293,11 +1505,11 @@ export function GuidanceSection({
                   onChange={(e) => setDriverSourceType(e.target.value as GuidanceSourceType)}
                   className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                 >
-                  <option value="concall">Earnings Concall</option>
-                  <option value="ppt">Investor PPT</option>
-                  <option value="business_update">Business Update</option>
-                  <option value="filing">Exchange Filing</option>
-                  <option value="analyst">Analyst Note</option>
+                  {SOURCE_TYPE_OPTIONS.map((st) => (
+                    <option key={st} value={st}>
+                      {GUIDANCE_SOURCE_LABELS[st]}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
@@ -1394,142 +1606,233 @@ export function GuidanceSection({
         </div>
 
         {/* TAB 1: Ranges & Promise vs. Delivery */}
-        {activeTab === 'ranges' && (
-          <div className="overflow-x-auto screener-scroll">
-            {entries.length === 0 ? (
-              <div className="px-5 py-8 text-center space-y-2">
-                <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xl mx-auto leading-relaxed">
-                  No structured guidance ranges recorded for <strong className="font-mono text-slate-900 dark:text-slate-100">{activePeer.ticker}</strong> yet.
-                  Click <strong className="text-slate-900 dark:text-slate-100">Search Guidance</strong> to scan recent earnings calls, investor presentations, and business updates,
-                  or click <strong className="text-slate-900 dark:text-slate-100">+ Add Range</strong> to record past 4Q &amp; forward up-to-3Y targets with qualitative phrase parsing.
-                </p>
-              </div>
-            ) : (
-              <table className="w-full text-xs border-collapse" data-testid="guidance-ranges-table">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
-                    <th scope="col" className="py-2.5 pl-5 pr-3 text-left font-semibold whitespace-nowrap">
-                      Period
-                    </th>
-                    <th scope="col" className="py-2.5 px-3 text-left font-semibold whitespace-nowrap">
-                      Parameter
-                    </th>
-                    <th scope="col" className="py-2.5 px-3 text-left font-semibold">
-                      Management Phrasing
-                    </th>
-                    <th scope="col" className="py-2.5 px-3 text-right font-semibold whitespace-nowrap">
-                      Low / Mid / High
-                    </th>
-                    <th scope="col" className="py-2.5 px-3 text-right font-semibold whitespace-nowrap">
-                      Actual
-                    </th>
-                    <th scope="col" className="py-2.5 px-3 text-left font-semibold whitespace-nowrap">
-                      Verdict
-                    </th>
-                    <th scope="col" className="py-2.5 px-3 text-left font-semibold whitespace-nowrap">
-                      Latest Revision
-                    </th>
-                    <th scope="col" className="py-2.5 pl-3 pr-5 text-right font-semibold whitespace-nowrap">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {entries.map((entry) => {
-                    const evalRes = evaluateEntryPromiseVsDelivery(activePeer, entry, entries);
-                    const vInfo = verdictDisplay(evalRes.verdict);
-                    const orderedRevs = recomputeRevisionDirections(entry.revisions);
-                    const latestRev = orderedRevs[orderedRevs.length - 1] ?? null;
-                    const dInfo = directionDisplay(latestRev?.direction ?? 'initial');
+        {activeTab === 'ranges' && (() => {
+          const directCount = entries.filter(
+            (e) => (e.guidanceBasis ?? 'direct') === 'direct',
+          ).length;
+          const estimatedCount = entries.filter(
+            (e) => e.guidanceBasis === 'estimated',
+          ).length;
+          const filteredEntries =
+            basisFilter === 'all'
+              ? entries
+              : entries.filter((e) => (e.guidanceBasis ?? 'direct') === basisFilter);
 
-                    return (
-                      <tr key={entry.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
-                        <td className="py-2.5 pl-5 pr-3 whitespace-nowrap">
-                          <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                            {entry.periodLabel}
-                          </div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
-                            {entry.isHistorical ? 'Historical' : 'Forward'} · {entry.frequency}
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-3 text-slate-800 dark:text-slate-200 font-medium whitespace-nowrap">
-                          {METRIC_LABELS[entry.metric]}
-                        </td>
-                        <td className="py-2.5 px-3 text-slate-600 dark:text-slate-400 max-w-[230px]">
-                          {entry.currentRange.rawPhrase ? (
-                            <span className="italic">“{entry.currentRange.rawPhrase}”</span>
-                          ) : (
-                            <span className="text-slate-400 dark:text-slate-600">—</span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                          <span className="text-amber-800 dark:text-amber-400">
-                            {formatRangeVal(entry.currentRange.low, entry.valueType)}
-                          </span>
-                          <span className="text-slate-400 dark:text-slate-600"> / </span>
-                          <span className="font-bold text-slate-900 dark:text-slate-100">
-                            {formatRangeVal(entry.currentRange.mid, entry.valueType)}
-                          </span>
-                          <span className="text-slate-400 dark:text-slate-600"> / </span>
-                          <span className="text-emerald-800 dark:text-emerald-400">
-                            {formatRangeVal(entry.currentRange.high, entry.valueType)}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                          {evalRes.actual !== null
-                            ? formatActualVal(evalRes.actual, entry.metric)
-                            : '—'}
-                        </td>
-                        <td className="py-2.5 px-3 whitespace-nowrap">
-                          <span className={`font-semibold ${vInfo.className}`}>
-                            {vInfo.text}
-                          </span>
-                          {evalRes.variancePct !== null && (
-                            <span className="ml-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                              ({formatPercent(evalRes.variancePct, 1, true)})
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3 whitespace-nowrap">
-                          <span className={`font-semibold ${dInfo.className}`}>
-                            {dInfo.text}
-                          </span>
-                          {latestRev && (
-                            <span className="ml-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                              · {latestRev.asOfQuarter}
-                              {orderedRevs.length > 1 ? ` (${orderedRevs.length})` : ''}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2.5 pl-3 pr-5 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-2">
-                            <button
-                              type="button"
-                              data-testid={`open-trail-${entry.periodLabel}`}
-                              onClick={() => onOpenGuidanceTrail(activePeer.ticker, entry.id)}
-                              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/60 rounded transition-colors cursor-pointer"
-                            >
-                              <History className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>Trail</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onDeleteGuidanceEntry(activePeer.ticker, entry.id)}
-                              aria-label={`Delete ${entry.periodLabel} ${entry.metric} guidance`}
-                              className="p-1 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 rounded transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
-          </div>
-        )}
+          return (
+            <div className="overflow-x-auto screener-scroll">
+              {entries.length === 0 ? (
+                <div className="px-5 py-8 text-center space-y-2">
+                  <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xl mx-auto leading-relaxed">
+                    No structured guidance ranges recorded for <strong className="font-mono text-slate-900 dark:text-slate-100">{activePeer.ticker}</strong> yet.
+                    Click <strong className="text-slate-900 dark:text-slate-100">Search Guidance</strong> to scan recent earnings calls, quarterly/annual reports, investor presentations, and business updates,
+                    or click <strong className="text-slate-900 dark:text-slate-100">+ Add Range</strong> to record past 4Q &amp; forward up-to-3Y targets across 10 fundamental metrics.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {/* Lightweight Basis Filter Bar */}
+                  <div className="px-5 py-2.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/40 dark:bg-slate-800/30">
+                    <div
+                      className="inline-flex items-center p-0.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md"
+                      role="group"
+                      aria-label="Filter ranges by guidance basis"
+                    >
+                      {(
+                        [
+                          { key: 'all', label: `All (${entries.length})` },
+                          { key: 'direct', label: `Direct (${directCount})` },
+                          { key: 'estimated', label: `Estimated (${estimatedCount})` },
+                        ] as { key: BasisFilter; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          data-testid={`basis-filter-${opt.key}`}
+                          aria-pressed={basisFilter === opt.key}
+                          onClick={() => setBasisFilter(opt.key)}
+                          className={`px-2.5 py-1 text-[11px] font-semibold rounded transition-colors cursor-pointer whitespace-nowrap ${
+                            basisFilter === opt.key
+                              ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Showing {filteredEntries.length} of {entries.length} recorded targets
+                    </span>
+                  </div>
+
+                  {filteredEntries.length === 0 ? (
+                    <div className="px-5 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                      No {basisFilter} guidance ranges recorded for {activePeer.ticker}.
+                    </div>
+                  ) : (
+                    <table className="w-full text-xs border-collapse" data-testid="guidance-ranges-table">
+                      <thead>
+                        <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
+                          <th scope="col" className="py-2.5 pl-5 pr-3 text-left font-semibold whitespace-nowrap">
+                            Period &amp; Basis
+                          </th>
+                          <th scope="col" className="py-2.5 px-3 text-left font-semibold whitespace-nowrap">
+                            Parameter
+                          </th>
+                          <th scope="col" className="py-2.5 px-3 text-left font-semibold">
+                            Phrasing &amp; Derivation
+                          </th>
+                          <th scope="col" className="py-2.5 px-3 text-right font-semibold whitespace-nowrap">
+                            Low / Mid / High
+                          </th>
+                          <th scope="col" className="py-2.5 px-3 text-right font-semibold whitespace-nowrap">
+                            Actual
+                          </th>
+                          <th scope="col" className="py-2.5 px-3 text-left font-semibold whitespace-nowrap">
+                            Verdict
+                          </th>
+                          <th scope="col" className="py-2.5 px-3 text-left font-semibold whitespace-nowrap">
+                            Revision &amp; Attribution
+                          </th>
+                          <th scope="col" className="py-2.5 pl-3 pr-5 text-right font-semibold whitespace-nowrap">
+                            Actions
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {filteredEntries.map((entry) => {
+                          const evalRes = evaluateEntryPromiseVsDelivery(activePeer, entry, entries);
+                          const vInfo = verdictDisplay(evalRes.verdict);
+                          const orderedRevs = recomputeRevisionDirections(entry.revisions);
+                          const latestRev = orderedRevs[orderedRevs.length - 1] ?? null;
+                          const dInfo = directionDisplay(
+                            latestRev?.direction ?? 'initial',
+                            entry.metric,
+                          );
+                          const isEstimated = entry.guidanceBasis === 'estimated';
+                          const speakerDisplay = latestRev
+                            ? formatSpeakerAttribution(
+                                latestRev.speaker,
+                                latestRev.speakerName,
+                                latestRev.speakerDesignation,
+                              )
+                            : null;
+
+                          return (
+                            <tr key={entry.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
+                              <td className="py-2.5 pl-5 pr-3 whitespace-nowrap">
+                                <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                                  {entry.periodLabel}
+                                </div>
+                                <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                                  {entry.isHistorical ? 'Historical' : 'Forward'} · {entry.frequency} ·{' '}
+                                  <span
+                                    className={
+                                      isEstimated
+                                        ? 'font-sans font-semibold text-amber-700 dark:text-amber-400'
+                                        : 'font-sans text-slate-500 dark:text-slate-400'
+                                    }
+                                  >
+                                    {isEstimated ? 'Estimated' : 'Direct'}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3 text-slate-800 dark:text-slate-200 font-medium whitespace-nowrap">
+                                {getGuidanceMetricLabel(entry.metric)}
+                              </td>
+                              <td className="py-2.5 px-3 text-slate-600 dark:text-slate-400 max-w-[260px]">
+                                {entry.currentRange.rawPhrase ? (
+                                  <div className="italic">“{entry.currentRange.rawPhrase}”</div>
+                                ) : (
+                                  <div className="text-slate-400 dark:text-slate-600">—</div>
+                                )}
+                                {entry.derivationBasis && (
+                                  <div
+                                    className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5 leading-snug line-clamp-2"
+                                    title={entry.derivationBasis}
+                                  >
+                                    Basis: {entry.derivationBasis}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                                <span className="text-amber-800 dark:text-amber-400">
+                                  {formatRangeVal(entry.currentRange.low, entry.valueType)}
+                                </span>
+                                <span className="text-slate-400 dark:text-slate-600"> / </span>
+                                <span className="font-bold text-slate-900 dark:text-slate-100">
+                                  {formatRangeVal(entry.currentRange.mid, entry.valueType)}
+                                </span>
+                                <span className="text-slate-400 dark:text-slate-600"> / </span>
+                                <span className="text-emerald-800 dark:text-emerald-400">
+                                  {formatRangeVal(entry.currentRange.high, entry.valueType)}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                                {evalRes.actual !== null
+                                  ? formatActualVal(evalRes.actual, entry.metric)
+                                  : '—'}
+                              </td>
+                              <td className="py-2.5 px-3 whitespace-nowrap">
+                                <span className={`font-semibold ${vInfo.className}`}>
+                                  {vInfo.text}
+                                </span>
+                                {evalRes.variancePct !== null && (
+                                  <span className="ml-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                                    ({formatPercent(evalRes.variancePct, 1, true)})
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 whitespace-nowrap">
+                                <div>
+                                  <span className={`font-semibold ${dInfo.className}`}>
+                                    {dInfo.text}
+                                  </span>
+                                  {latestRev && (
+                                    <span className="ml-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                                      · {latestRev.asOfQuarter}
+                                      {orderedRevs.length > 1 ? ` (${orderedRevs.length})` : ''}
+                                    </span>
+                                  )}
+                                </div>
+                                {latestRev && (
+                                  <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate max-w-[210px]">
+                                    {speakerDisplay} · {getGuidanceSourceLabel(latestRev.sourceType)}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2.5 pl-3 pr-5 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    data-testid={`open-trail-${entry.periodLabel}`}
+                                    onClick={() => onOpenGuidanceTrail(activePeer.ticker, entry.id)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/60 rounded transition-colors cursor-pointer"
+                                  >
+                                    <History className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>Trail</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onDeleteGuidanceEntry(activePeer.ticker, entry.id)}
+                                    aria-label={`Delete ${entry.periodLabel} ${entry.metric} guidance`}
+                                    className="p-1 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 rounded transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                </>
+              )}
+            </div>
+          );
+        })()}
 
         {/* TAB 2: Unit Drivers & Attribution */}
         {activeTab === 'drivers' && (
@@ -1578,17 +1881,21 @@ export function GuidanceSection({
                         </div>
                       </td>
                       <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                        {drv.targetMetrics
-                          .map((m) => (m === 'net_profit' ? 'PAT' : m.toUpperCase()))
-                          .join(' · ')}
+                        {drv.targetMetrics.map((m) => getGuidanceMetricShortLabel(m)).join(' · ')}
                       </td>
                       <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300 max-w-[300px] leading-relaxed">
                         {drv.derivationNote}
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
-                        <div className="font-medium text-slate-900 dark:text-slate-100">{drv.speaker}</div>
+                        <div className="font-medium text-slate-900 dark:text-slate-100">
+                          {formatSpeakerAttribution(
+                            drv.speaker,
+                            drv.speakerName,
+                            drv.speakerDesignation,
+                          )}
+                        </div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5">
-                          <span>{SOURCE_LABELS[drv.sourceType]}</span>
+                          <span>{getGuidanceSourceLabel(drv.sourceType)}</span>
                           <span>·</span>
                           <span className="font-mono">{drv.sourceDate}</span>
                           {drv.sourceUrl && (
@@ -1659,7 +1966,10 @@ export function GuidanceSection({
                     const orderedRevs = recomputeRevisionDirections(entry.revisions);
                     const byQuarter = new Map(orderedRevs.map((r) => [r.asOfQuarter, r]));
                     const latestRev = orderedRevs[orderedRevs.length - 1] ?? null;
-                    const latestDir = directionDisplay(latestRev?.direction ?? 'initial');
+                    const latestDir = directionDisplay(
+                      latestRev?.direction ?? 'initial',
+                      entry.metric,
+                    );
 
                     return (
                       <tr key={entry.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
@@ -1673,7 +1983,13 @@ export function GuidanceSection({
                               {entry.periodLabel}
                             </div>
                             <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                              {METRIC_LABELS[entry.metric]}
+                              {getGuidanceMetricLabel(entry.metric)}
+                              {entry.guidanceBasis === 'estimated' && (
+                                <span className="text-amber-700 dark:text-amber-400 font-medium">
+                                  {' '}
+                                  · Estimated
+                                </span>
+                              )}
                             </div>
                           </button>
                         </td>
@@ -1689,7 +2005,7 @@ export function GuidanceSection({
                               </td>
                             );
                           }
-                          const dInfo = directionDisplay(snap.direction);
+                          const dInfo = directionDisplay(snap.direction, entry.metric);
                           return (
                             <td
                               key={qCol}

@@ -1,6 +1,7 @@
 import type {
   ChartGuidanceMarkerMeta,
   CompanyPeerData,
+  GuidanceBasis,
   GuidanceCredibilitySummary,
   GuidanceDriftMetricDetail,
   GuidanceDriftMetricSummary,
@@ -17,6 +18,8 @@ import type {
   GuidanceReliabilityHeatmapData,
   GuidanceRevisionDirection,
   GuidanceRevisionSnapshot,
+  GuidanceSourceType,
+  GuidanceValueType,
   GuidanceVerdict,
   HeatmapQuarterStatus,
   ManagementGuidance,
@@ -45,6 +48,266 @@ export const GUIDANCE_SCHEMA_VERSION = 2;
 
 const ROUND2 = (v: number): number => Math.round(v * 100) / 100;
 const ROUND1 = (v: number): number => Math.round(v * 10) / 10;
+
+export interface GuidanceMetricMetadata {
+  metric: GuidanceMetric;
+  label: string;
+  shortLabel: string;
+  group: 'Core P&L' | 'Capital & Balance Sheet' | 'Asset Quality & Efficiency';
+  defaultValueType: GuidanceValueType;
+  allowedValueTypes: GuidanceValueType[];
+  defaultFrequency: GuidanceFrequency;
+  lowerIsBetter: boolean;
+  unit: MetricUnit;
+  color: string;
+}
+
+export const CORE_GUIDANCE_METRICS: readonly GuidanceMetric[] = [
+  'sales',
+  'opm',
+  'net_profit',
+  'eps',
+] as const;
+
+export const ALL_GUIDANCE_METRICS: readonly GuidanceMetric[] = [
+  'sales',
+  'opm',
+  'ebitda',
+  'net_profit',
+  'eps',
+  'capex',
+  'borrowings',
+  'gross_npa',
+  'net_npa',
+  'inventory_days',
+] as const;
+
+export const GUIDANCE_METRIC_META: Record<GuidanceMetric, GuidanceMetricMetadata> = {
+  sales: {
+    metric: 'sales',
+    label: 'Sales / Revenue',
+    shortLabel: 'Sales',
+    group: 'Core P&L',
+    defaultValueType: 'growth_pct',
+    allowedValueTypes: ['growth_pct', 'absolute_cr'],
+    defaultFrequency: 'yearly',
+    lowerIsBetter: false,
+    unit: 'Cr',
+    color: '#2563EB',
+  },
+  opm: {
+    metric: 'opm',
+    label: 'OPM / NIM (%)',
+    shortLabel: 'OPM %',
+    group: 'Core P&L',
+    defaultValueType: 'margin_pct',
+    allowedValueTypes: ['margin_pct'],
+    defaultFrequency: 'yearly',
+    lowerIsBetter: false,
+    unit: '%',
+    color: '#059669',
+  },
+  ebitda: {
+    metric: 'ebitda',
+    label: 'EBITDA / Operating Profit',
+    shortLabel: 'EBITDA',
+    group: 'Core P&L',
+    defaultValueType: 'absolute_cr',
+    allowedValueTypes: ['absolute_cr', 'growth_pct'],
+    defaultFrequency: 'yearly',
+    lowerIsBetter: false,
+    unit: 'Cr',
+    color: '#0891B2',
+  },
+  net_profit: {
+    metric: 'net_profit',
+    label: 'Net Profit (PAT)',
+    shortLabel: 'Net Profit',
+    group: 'Core P&L',
+    defaultValueType: 'growth_pct',
+    allowedValueTypes: ['growth_pct', 'absolute_cr'],
+    defaultFrequency: 'yearly',
+    lowerIsBetter: false,
+    unit: 'Cr',
+    color: '#D97706',
+  },
+  eps: {
+    metric: 'eps',
+    label: 'EPS (₹)',
+    shortLabel: 'EPS',
+    group: 'Core P&L',
+    defaultValueType: 'eps_inr',
+    allowedValueTypes: ['eps_inr', 'growth_pct'],
+    defaultFrequency: 'yearly',
+    lowerIsBetter: false,
+    unit: 'INR',
+    color: '#7C3AED',
+  },
+  capex: {
+    metric: 'capex',
+    label: 'Capex / CWIP',
+    shortLabel: 'Capex',
+    group: 'Capital & Balance Sheet',
+    defaultValueType: 'absolute_cr',
+    allowedValueTypes: ['absolute_cr', 'growth_pct'],
+    defaultFrequency: 'yearly',
+    lowerIsBetter: false,
+    unit: 'Cr',
+    color: '#EA580C',
+  },
+  borrowings: {
+    metric: 'borrowings',
+    label: 'Borrowings / Debt',
+    shortLabel: 'Borrowings',
+    group: 'Capital & Balance Sheet',
+    defaultValueType: 'absolute_cr',
+    allowedValueTypes: ['absolute_cr', 'growth_pct'],
+    defaultFrequency: 'yearly',
+    lowerIsBetter: true,
+    unit: 'Cr',
+    color: '#DC2626',
+  },
+  gross_npa: {
+    metric: 'gross_npa',
+    label: 'Gross NPA (%)',
+    shortLabel: 'GNPA %',
+    group: 'Asset Quality & Efficiency',
+    defaultValueType: 'margin_pct',
+    allowedValueTypes: ['margin_pct'],
+    defaultFrequency: 'quarterly',
+    lowerIsBetter: true,
+    unit: '%',
+    color: '#E11D48',
+  },
+  net_npa: {
+    metric: 'net_npa',
+    label: 'Net NPA (%)',
+    shortLabel: 'NNPA %',
+    group: 'Asset Quality & Efficiency',
+    defaultValueType: 'margin_pct',
+    allowedValueTypes: ['margin_pct'],
+    defaultFrequency: 'quarterly',
+    lowerIsBetter: true,
+    unit: '%',
+    color: '#9333EA',
+  },
+  inventory_days: {
+    metric: 'inventory_days',
+    label: 'Inventory Days',
+    shortLabel: 'Inv. Days',
+    group: 'Asset Quality & Efficiency',
+    defaultValueType: 'days',
+    allowedValueTypes: ['days'],
+    defaultFrequency: 'yearly',
+    lowerIsBetter: true,
+    unit: 'days',
+    color: '#0D9488',
+  },
+};
+
+export const GUIDANCE_SOURCE_LABELS: Record<GuidanceSourceType, string> = {
+  concall: 'Concall',
+  ppt: 'Investor PPT',
+  business_update: 'Business Update',
+  quarterly_report: 'Quarterly Report',
+  annual_report: 'Annual Report',
+  filing: 'Exchange Filing',
+  analyst: 'Analyst Note',
+};
+
+export function isLowerBetterMetric(metric: GuidanceMetric): boolean {
+  return Boolean(GUIDANCE_METRIC_META[metric]?.lowerIsBetter);
+}
+
+export function getGuidanceMetricLabel(metric: GuidanceMetric): string {
+  return GUIDANCE_METRIC_META[metric]?.label ?? metric;
+}
+
+export function getGuidanceMetricShortLabel(metric: GuidanceMetric): string {
+  return GUIDANCE_METRIC_META[metric]?.shortLabel ?? metric;
+}
+
+export function getGuidanceSourceLabel(sourceType: GuidanceSourceType): string {
+  return GUIDANCE_SOURCE_LABELS[sourceType] ?? sourceType;
+}
+
+/**
+ * Parses either structured speakerName/speakerDesignation or a legacy combined `speaker`
+ * string (e.g. "P. Venkatesalu, MD & CEO" or "MD & CEO") into clean parts + formatted display.
+ */
+export function parseSpeakerAttribution(
+  rawSpeaker?: string,
+  explicitName?: string,
+  explicitDesignation?: string,
+): { speakerName: string; speakerDesignation: string; display: string } {
+  let name = (explicitName ?? '').trim();
+  let designation = (explicitDesignation ?? '').trim();
+  const raw = (rawSpeaker ?? '').trim();
+
+  if (!name && !designation && raw) {
+    // Split parenthetical "Name (Designation)" or comma / dot / dash separators: "Name, Designation"
+    const parenMatch = raw.match(/^(.+?)\s*\(([^()]+)\)\s*$/);
+    const sepMatch = !parenMatch ? raw.match(/^([^,·—–-]+?)\s*(?:,|·|—|–|\s-\s)\s*(.+)$/) : null;
+    if (parenMatch) {
+      name = parenMatch[1].trim();
+      designation = parenMatch[2].trim();
+    } else if (sepMatch) {
+      name = sepMatch[1].trim();
+      designation = sepMatch[2].trim();
+    } else if (
+      /^(?:md|ceo|cfo|coo|cto|cio|ed|chairman|promoter|management|director|president|vp|head|investor relations)/i.test(
+        raw,
+      )
+    ) {
+      designation = raw;
+    } else {
+      name = raw;
+    }
+  }
+
+  const display =
+    name && designation
+      ? `${name} · ${designation}`
+      : name || designation || raw || 'Management';
+
+  return { speakerName: name, speakerDesignation: designation, display };
+}
+
+export function formatSpeakerAttribution(
+  rawSpeaker?: string,
+  explicitName?: string,
+  explicitDesignation?: string,
+): string {
+  return parseSpeakerAttribution(rawSpeaker, explicitName, explicitDesignation).display;
+}
+
+/**
+ * Detects Indian fiscal half-year labels ("H1 FY26", "H2 FY27E") and maps them onto their
+ * ending quarter ("Sep 2025" / 2025-09-30 for H1; "Mar 2027" / 2027-03-31 for H2).
+ */
+export function normalizeHalfYearPeriodLabel(
+  periodLabel: string,
+): {
+  isHalfYear: boolean;
+  normalizedLabel: string;
+  periodEndDate: string;
+  halfLabel: string;
+} | null {
+  const clean = periodLabel.trim();
+  const match = clean.match(/^H([12])\s*FY\s*'?(\d{2,4})E?$/i);
+  if (!match) return null;
+  const half = Number.parseInt(match[1], 10);
+  const rawYear = Number.parseInt(match[2], 10);
+  const fyYear = rawYear < 100 ? 2000 + rawYear : rawYear;
+  const periodEndDate = half === 1 ? `${fyYear - 1}-09-30` : `${fyYear}-03-31`;
+  const normalizedLabel = half === 1 ? `Sep ${fyYear - 1}` : `Mar ${fyYear}`;
+  return {
+    isHalfYear: true,
+    normalizedLabel,
+    periodEndDate,
+    halfLabel: `H${half} FY${String(fyYear).slice(-2)}`,
+  };
+}
 
 const QUALITATIVE_PHRASE_PATTERNS: { pattern: RegExp; low: number; high: number }[] = [
   { pattern: /\blow[\s-]+single[\s-]+digit/i, low: 2, high: 4 },
@@ -216,6 +479,12 @@ export function resolveGuidancePeriodDate(
     return `${fyYear}-03-31`;
   }
 
+  // Half-year of Indian FY: "H1 FY26" -> Sep 2025 (2025-09-30), "H2 FY26" -> Mar 2026 (2026-03-31)
+  const halfYear = normalizeHalfYearPeriodLabel(clean);
+  if (halfYear) {
+    return halfYear.periodEndDate;
+  }
+
   // Annual Indian FY: "FY27E", "FY27", "FY 2027E"
   const fyMatch = clean.match(/^FY\s*'?(\d{2,4})E?$/i);
   if (fyMatch) {
@@ -270,7 +539,7 @@ function getLatestReportedPeriodMs(
 }
 
 /**
- * Returns the Screener row keywords for each guided 1st-level P&L metric.
+ * Returns the Screener row keywords for each supported fundamental guidance metric.
  */
 function getKeywordsForGuidanceMetric(metric: GuidanceMetric): string[] {
   switch (metric) {
@@ -278,10 +547,45 @@ function getKeywordsForGuidanceMetric(metric: GuidanceMetric): string[] {
       return ['sales', 'revenue'];
     case 'opm':
       return ['opm %', 'financing margin %'];
+    case 'ebitda':
+      return ['operating profit', 'financing profit'];
     case 'net_profit':
       return ['net profit'];
     case 'eps':
       return ['eps in rs', 'eps'];
+    case 'capex':
+      return ['cwip'];
+    case 'gross_npa':
+      return ['gross npa %'];
+    case 'net_npa':
+      return ['net npa %'];
+    case 'inventory_days':
+      return ['inventory days'];
+    case 'borrowings':
+      return ['borrowings'];
+  }
+}
+
+/**
+ * Selects the appropriate Screener table for a guidance metric & frequency.
+ */
+export function getScreenerTableForGuidanceMetric(
+  peer: CompanyPeerData,
+  metric: GuidanceMetric,
+  frequency: GuidanceFrequency,
+) {
+  switch (metric) {
+    case 'gross_npa':
+    case 'net_npa':
+      // Screener publishes Gross/Net NPA % in the quarterly results table (including Mar FY-end quarters)
+      return peer.screener.quarters;
+    case 'capex':
+    case 'borrowings':
+      return peer.screener.balanceSheet;
+    case 'inventory_days':
+      return peer.screener.ratios;
+    default:
+      return frequency === 'quarterly' ? peer.screener.quarters : peer.screener.profitLoss;
   }
 }
 
@@ -297,8 +601,7 @@ export function lookupActualValueForPeriod(
   const targetMs = Date.parse(`${periodEndDate}T00:00:00Z`);
   if (!Number.isFinite(targetMs)) return null;
 
-  const table =
-    frequency === 'quarterly' ? peer.screener.quarters : peer.screener.profitLoss;
+  const table = getScreenerTableForGuidanceMetric(peer, metric, frequency);
   const row = findRowByKeywords(table, getKeywordsForGuidanceMetric(metric));
   if (!row) return null;
 
@@ -336,7 +639,8 @@ export function resolveEntryToAbsoluteRange(
   if (
     entry.valueType === 'absolute_cr' ||
     entry.valueType === 'margin_pct' ||
-    entry.valueType === 'eps_inr'
+    entry.valueType === 'eps_inr' ||
+    entry.valueType === 'days'
   ) {
     return normalizeGuidanceRange(low, high, mid, rawPhrase);
   }
@@ -399,11 +703,26 @@ export function resolveEntryToAbsoluteRange(
   let anchor: number | null = null;
   if (entry.frequency === 'yearly') {
     if (entry.metric === 'sales') anchor = baseline.sales;
+    else if (entry.metric === 'ebitda') anchor = baseline.operatingProfit;
     else if (entry.metric === 'net_profit') anchor = baseline.netProfit;
     else if (entry.metric === 'eps') anchor = baseline.eps;
+    else {
+      const table = getScreenerTableForGuidanceMetric(peer, entry.metric, 'yearly');
+      const row = findRowByKeywords(table, getKeywordsForGuidanceMetric(entry.metric));
+      if (row) {
+        for (let i = row.values.length - 1; i >= 0; i--) {
+          const v = row.values[i];
+          if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+            anchor = v;
+            break;
+          }
+        }
+      }
+    }
   } else {
-    // Quarterly fallback: latest reported quarter
-    const qRow = findRowByKeywords(peer.screener.quarters, getKeywordsForGuidanceMetric(entry.metric));
+    // Quarterly fallback: latest reported period from appropriate table
+    const table = getScreenerTableForGuidanceMetric(peer, entry.metric, 'quarterly');
+    const qRow = findRowByKeywords(table, getKeywordsForGuidanceMetric(entry.metric));
     if (qRow) {
       for (let i = qRow.values.length - 1; i >= 0; i--) {
         const v = qRow.values[i];
@@ -458,14 +777,23 @@ export function evaluateEntryPromiseVsDelivery(
     return { actual, resolvedRange, verdict: 'pending', variancePct: null };
   }
 
-  const tol =
-    entry.metric === 'opm'
-      ? 0.05
+  const isPctMetric =
+    entry.metric === 'opm' || entry.metric === 'gross_npa' || entry.metric === 'net_npa';
+  const tol = isPctMetric
+    ? 0.05
+    : entry.metric === 'inventory_days'
+      ? 0.5
       : Math.max(0.05, Math.abs(resolvedRange.mid) * 0.002);
 
+  const lowerBetter = isLowerBetterMetric(entry.metric);
   let verdict: GuidanceVerdict = 'in_range';
-  if (actual > resolvedRange.high + tol) verdict = 'beat';
-  else if (actual < resolvedRange.low - tol) verdict = 'missed';
+  if (lowerBetter) {
+    if (actual < resolvedRange.low - tol) verdict = 'beat';
+    else if (actual > resolvedRange.high + tol) verdict = 'missed';
+  } else {
+    if (actual > resolvedRange.high + tol) verdict = 'beat';
+    else if (actual < resolvedRange.low - tol) verdict = 'missed';
+  }
 
   const variancePct =
     resolvedRange.mid !== 0
@@ -587,13 +915,6 @@ export function computeGuidanceCredibility(
   };
 }
 
-const HEATMAP_METRICS: { metric: GuidanceMetric; label: string }[] = [
-  { metric: 'sales', label: 'Sales / Revenue' },
-  { metric: 'opm', label: 'OPM (%)' },
-  { metric: 'net_profit', label: 'Net Profit (PAT)' },
-  { metric: 'eps', label: 'EPS (₹)' },
-];
-
 function formatShortQuarterLabel(quarterLabel: string): string {
   const m = quarterLabel.trim().match(/^([A-Za-z]{3})\s+(\d{4})/);
   if (m) return `${m[1]} '${m[2].slice(-2)}`;
@@ -602,8 +923,10 @@ function formatShortQuarterLabel(quarterLabel: string): string {
 
 /**
  * Builds the 4-Quarter Guidance Reliability Heatmap for a company by aligning its last 4
- * reported Screener.in quarters against all recorded quarterly guidance entries across
- * Sales, OPM %, Net Profit, and EPS.
+ * reported Screener.in quarters against recorded quarterly guidance entries. Always shows
+ * the 4 core P&L metrics (Sales, OPM %, Net Profit, EPS) and dynamically appends any of
+ * the 6 expanded metrics (EBITDA, Capex, Borrowings, Gross NPA, Net NPA, Inventory Days)
+ * when entries exist for the company.
  */
 export function computeGuidanceReliabilityHeatmap(
   peer: CompanyPeerData,
@@ -626,6 +949,15 @@ export function computeGuidanceReliabilityHeatmap(
   const quarterlyEntries = allEntries.filter((e) => e.frequency === 'quarterly');
   const maxMatchDiffMs = 20 * 24 * 60 * 60 * 1000;
 
+  // Always show the 4 core P&L metrics; dynamically append expanded metrics that have quarterly entries
+  const activeHeatmapMetrics: GuidanceMetric[] = [...CORE_GUIDANCE_METRICS];
+  for (const metric of ALL_GUIDANCE_METRICS) {
+    if (activeHeatmapMetrics.includes(metric)) continue;
+    if (quarterlyEntries.some((e) => e.metric === metric)) {
+      activeHeatmapMetrics.push(metric);
+    }
+  }
+
   let totalEvaluated = 0;
   let totalInRange = 0;
   let totalBeat = 0;
@@ -642,7 +974,8 @@ export function computeGuidanceReliabilityHeatmap(
     pendingCount: 0,
   }));
 
-  const rows: GuidanceHeatmapMetricRow[] = HEATMAP_METRICS.map(({ metric, label }) => {
+  const rows: GuidanceHeatmapMetricRow[] = activeHeatmapMetrics.map((metric) => {
+    const label = GUIDANCE_METRIC_META[metric].label;
     let rowEvaluated = 0;
     let rowInRange = 0;
     let rowBeat = 0;
@@ -713,6 +1046,7 @@ export function computeGuidanceReliabilityHeatmap(
         status: evalRes.verdict,
         entryId: matchedEntry.id,
         valueType: matchedEntry.valueType,
+        guidanceBasis: matchedEntry.guidanceBasis ?? 'direct',
         ...(matchedEntry.currentRange.rawPhrase
           ? { rawPhrase: matchedEntry.currentRange.rawPhrase }
           : {}),
@@ -787,28 +1121,18 @@ export function computeGuidanceReliabilityHeatmap(
   };
 }
 
-const DRIFT_METRIC_CONFIG: Record<
-  GuidanceMetric,
-  { label: string; shortLabel: string; color: string }
-> = {
-  sales: { label: 'Sales / Revenue', shortLabel: 'Sales', color: '#2563EB' },
-  opm: { label: 'OPM (%)', shortLabel: 'OPM %', color: '#059669' },
-  net_profit: { label: 'Net Profit (PAT)', shortLabel: 'Net Profit', color: '#D97706' },
-  eps: { label: 'EPS (₹)', shortLabel: 'EPS', color: '#7C3AED' },
-};
-
 /**
  * Computes the 4-quarter Guidance Drift series for a company:
  *   Drift (%) = ((Actual - GuidanceMidpoint) / |GuidanceMidpoint|) * 100
- * Positive values indicate actual performance beat management's midpoint (conservative guidance /
- * under-estimation); negative values indicate actuals trailed midpoint (over-estimation).
+ * For standard higher-is-better metrics, positive drift = Conservative (beat midpoint).
+ * For lower-is-better metrics (GNPA, NNPA, Inventory Days, Borrowings), negative drift = Conservative.
  */
 export function computeGuidanceDriftSeries(
   peer: CompanyPeerData,
   guidance: ManagementGuidance | null,
 ): GuidanceDriftSeriesData {
   const heatmap = computeGuidanceReliabilityHeatmap(peer, guidance);
-  const metrics: GuidanceMetric[] = ['sales', 'opm', 'net_profit', 'eps'];
+  const activeMetrics: GuidanceMetric[] = heatmap.rows.map((r) => r.metric);
 
   const points: GuidanceDriftQuarterPoint[] = heatmap.quarters.map((q, qIdx) => {
     const point: GuidanceDriftQuarterPoint = {
@@ -817,8 +1141,14 @@ export function computeGuidanceDriftSeries(
       quarterEndDate: q.quarterEndDate,
       sales: null,
       opm: null,
+      ebitda: null,
       net_profit: null,
       eps: null,
+      capex: null,
+      gross_npa: null,
+      net_npa: null,
+      inventory_days: null,
+      borrowings: null,
       details: {},
     };
 
@@ -836,6 +1166,7 @@ export function computeGuidanceDriftSeries(
         metric: row.metric,
         entryId: cell.entryId,
         valueType: cell.valueType ?? 'absolute_cr',
+        ...(cell.guidanceBasis ? { guidanceBasis: cell.guidanceBasis } : {}),
         ...(cell.rawPhrase ? { rawPhrase: cell.rawPhrase } : {}),
         guidedLow: cell.resolvedRange.low,
         guidedMid: mid,
@@ -853,8 +1184,8 @@ export function computeGuidanceDriftSeries(
   const allDrifts: number[] = [];
   const summaries = {} as Record<GuidanceMetric, GuidanceDriftMetricSummary>;
 
-  for (const metric of metrics) {
-    const cfg = DRIFT_METRIC_CONFIG[metric];
+  for (const metric of ALL_GUIDANCE_METRICS) {
+    const cfg = GUIDANCE_METRIC_META[metric];
     const metricDrifts = points
       .map((pt) => pt[metric])
       .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
@@ -868,9 +1199,15 @@ export function computeGuidanceDriftSeries(
 
     let bias: GuidanceDriftMetricSummary['bias'] = 'Unrated';
     if (avgDriftPct !== null) {
-      if (avgDriftPct > 1.0) bias = 'Conservative';
-      else if (avgDriftPct < -1.0) bias = 'Aggressive';
-      else bias = 'Aligned';
+      if (cfg.lowerIsBetter) {
+        if (avgDriftPct < -1.0) bias = 'Conservative';
+        else if (avgDriftPct > 1.0) bias = 'Aggressive';
+        else bias = 'Aligned';
+      } else {
+        if (avgDriftPct > 1.0) bias = 'Conservative';
+        else if (avgDriftPct < -1.0) bias = 'Aggressive';
+        else bias = 'Aligned';
+      }
     }
 
     summaries[metric] = {
@@ -892,6 +1229,7 @@ export function computeGuidanceDriftSeries(
   return {
     points,
     summaries,
+    activeMetrics,
     totalEvaluatedPoints: allDrifts.length,
     overallAvgDriftPct,
   };
@@ -1036,6 +1374,7 @@ export function computeProjectedColumnsFromGuidance(
   for (const [horizonLabel, group] of horizonMap.entries()) {
     const salesEntry = group.entries.find((e) => e.metric === 'sales') ?? null;
     const opmEntry = group.entries.find((e) => e.metric === 'opm') ?? null;
+    const ebitdaEntry = group.entries.find((e) => e.metric === 'ebitda') ?? null;
     const patEntry = group.entries.find((e) => e.metric === 'net_profit') ?? null;
     const epsEntry = group.entries.find((e) => e.metric === 'eps') ?? null;
 
@@ -1077,8 +1416,8 @@ export function computeProjectedColumnsFromGuidance(
       sales = { ...prevSalesRange };
     }
 
-    // 2) OPM % Range
-    const opmPct: ProjectedRangeValue = opmEntry
+    // 2) OPM % & Operating Profit (EBITDA) Range
+    let opmPct: ProjectedRangeValue = opmEntry
       ? {
           low: ROUND1(opmEntry.currentRange.low),
           mid: ROUND1(opmEntry.currentRange.mid),
@@ -1088,10 +1427,53 @@ export function computeProjectedColumnsFromGuidance(
         ? { low: baseline.opmPct, mid: baseline.opmPct, high: baseline.opmPct }
         : emptyRange();
 
-    // 3) Operating Profit & Expenses
+    // 3) Operating Profit & Expenses (prefer explicit EBITDA guidance when present)
     let operatingProfit: ProjectedRangeValue = emptyRange();
     let expenses: ProjectedRangeValue = emptyRange();
-    if (sales.mid !== null && opmPct.mid !== null) {
+    if (ebitdaEntry) {
+      if (ebitdaEntry.valueType === 'growth_pct' && prevOpRange.mid !== null) {
+        operatingProfit = {
+          low: Math.round((prevOpRange.low ?? prevOpRange.mid) * (1 + ebitdaEntry.currentRange.low / 100)),
+          mid: Math.round(prevOpRange.mid * (1 + ebitdaEntry.currentRange.mid / 100)),
+          high: Math.round((prevOpRange.high ?? prevOpRange.mid) * (1 + ebitdaEntry.currentRange.high / 100)),
+        };
+      } else {
+        const resolved = resolveEntryToAbsoluteRange(peer, ebitdaEntry, allEntries);
+        if (resolved) {
+          operatingProfit = {
+            low: Math.round(resolved.low),
+            mid: Math.round(resolved.mid),
+            high: Math.round(resolved.high),
+          };
+        }
+      }
+      if (!opmEntry && sales.mid && sales.mid > 0 && operatingProfit.mid !== null) {
+        opmPct = {
+          low:
+            sales.low && operatingProfit.low !== null
+              ? ROUND1((operatingProfit.low / sales.low) * 100)
+              : null,
+          mid: ROUND1((operatingProfit.mid / sales.mid) * 100),
+          high:
+            sales.high && operatingProfit.high !== null
+              ? ROUND1((operatingProfit.high / sales.high) * 100)
+              : null,
+        };
+      }
+      if (sales.mid !== null && operatingProfit.mid !== null) {
+        expenses = {
+          low:
+            sales.low !== null && operatingProfit.low !== null
+              ? Math.round(sales.low - operatingProfit.low)
+              : null,
+          mid: Math.round(sales.mid - operatingProfit.mid),
+          high:
+            sales.high !== null && operatingProfit.high !== null
+              ? Math.round(sales.high - operatingProfit.high)
+              : null,
+        };
+      }
+    } else if (sales.mid !== null && opmPct.mid !== null) {
       operatingProfit = {
         low:
           sales.low !== null && opmPct.low !== null
@@ -1198,7 +1580,7 @@ export function computeProjectedColumnsFromGuidance(
     }
 
     // Latest revision direction across this horizon's entries (preferring non-initial raised/lowered updates)
-    const entryDirections = [salesEntry, patEntry, opmEntry, epsEntry]
+    const entryDirections = [salesEntry, ebitdaEntry, patEntry, opmEntry, epsEntry]
       .filter((e): e is GuidancePeriodEntry => Boolean(e))
       .map((e) => recomputeRevisionDirections(e.revisions).slice(-1)[0]?.direction ?? null)
       .filter((d): d is GuidanceRevisionDirection => Boolean(d));
@@ -1234,7 +1616,7 @@ export function computeProjectedColumnsFromGuidance(
 
 /**
  * Maps a chart pane MetricKey strictly to its supported fundamental GuidanceMetric + frequency.
- * Explicitly returns null for stock_price, valuation, balance sheet, cash flow, ratios, and shareholding.
+ * Explicitly returns null for stock_price, valuation multiples, cash flow, and shareholding.
  */
 export function getGuidanceMappingForChartMetric(
   metric: MetricKey,
@@ -1249,6 +1631,11 @@ export function getGuidanceMappingForChartMetric(
       return { guidanceMetric: 'opm', frequency: 'quarterly', unit: '%' };
     case 'y_opm':
       return { guidanceMetric: 'opm', frequency: 'yearly', unit: '%' };
+    case 'q_op':
+      return { guidanceMetric: 'ebitda', frequency: 'quarterly', unit: 'Cr' };
+    case 'y_op':
+    case 'ttm_op':
+      return { guidanceMetric: 'ebitda', frequency: 'yearly', unit: 'Cr' };
     case 'q_net_profit':
       return { guidanceMetric: 'net_profit', frequency: 'quarterly', unit: 'Cr' };
     case 'y_net_profit':
@@ -1259,6 +1646,16 @@ export function getGuidanceMappingForChartMetric(
     case 'y_eps':
     case 'ttm_eps':
       return { guidanceMetric: 'eps', frequency: 'yearly', unit: 'INR' };
+    case 'bs_cwip':
+      return { guidanceMetric: 'capex', frequency: 'yearly', unit: 'Cr' };
+    case 'q_gross_npa':
+      return { guidanceMetric: 'gross_npa', frequency: 'quarterly', unit: '%' };
+    case 'q_net_npa':
+      return { guidanceMetric: 'net_npa', frequency: 'quarterly', unit: '%' };
+    case 'ratio_inventory_days':
+      return { guidanceMetric: 'inventory_days', frequency: 'yearly', unit: 'days' };
+    case 'bs_borrowings':
+      return { guidanceMetric: 'borrowings', frequency: 'yearly', unit: 'Cr' };
     default:
       return null;
   }
@@ -1322,9 +1719,16 @@ export function applyGuidanceOverlayToPaneRows(params: {
 
   const matchingEntries = (guidance.entries ?? []).filter((e) => {
     if (e.metric !== mapping.guidanceMetric) return false;
-    // Match exact frequency, or allow yearly OPM guidance to also display cleanly on quarterly OPM panes
+    // Match exact frequency, or allow yearly ratio/margin guidance (OPM, GNPA, NNPA) on quarterly panes
     if (e.frequency === mapping.frequency) return true;
-    if (mapping.guidanceMetric === 'opm' && e.frequency === 'yearly') return true;
+    if (
+      (mapping.guidanceMetric === 'opm' ||
+        mapping.guidanceMetric === 'gross_npa' ||
+        mapping.guidanceMetric === 'net_npa') &&
+      e.frequency === 'yearly'
+    ) {
+      return true;
+    }
     return false;
   });
 
@@ -1387,6 +1791,8 @@ export function applyGuidanceOverlayToPaneRows(params: {
       metric: entry.metric,
       periodLabel: entry.periodLabel,
       isHistorical: entry.isHistorical,
+      guidanceBasis: entry.guidanceBasis ?? 'direct',
+      ...(entry.derivationBasis ? { derivationBasis: entry.derivationBasis } : {}),
       rawPhrase: entry.currentRange.rawPhrase,
       valueType: entry.valueType,
       originalLow: entry.currentRange.low,
@@ -1402,6 +1808,14 @@ export function applyGuidanceOverlayToPaneRows(params: {
       latestDirection: latestRev?.direction ?? 'initial',
       latestAsOfQuarter: latestRev?.asOfQuarter ?? entry.periodLabel,
       latestQuote: latestRev?.quote,
+      latestSpeaker: latestRev
+        ? formatSpeakerAttribution(
+            latestRev.speaker,
+            latestRev.speakerName,
+            latestRev.speakerDesignation,
+          )
+        : undefined,
+      latestSourceType: latestRev?.sourceType,
       unit: mapping.unit,
     };
 
@@ -1580,7 +1994,14 @@ export function applyMultiPeerGuidanceOverlayToPaneRows(params: {
     const matchingEntries = guidance.entries.filter((e) => {
       if (e.metric !== mapping.guidanceMetric) return false;
       if (e.frequency === mapping.frequency) return true;
-      if (mapping.guidanceMetric === 'opm' && e.frequency === 'yearly') return true;
+      if (
+        (mapping.guidanceMetric === 'opm' ||
+          mapping.guidanceMetric === 'gross_npa' ||
+          mapping.guidanceMetric === 'net_npa') &&
+        e.frequency === 'yearly'
+      ) {
+        return true;
+      }
       return false;
     });
 
@@ -1636,6 +2057,8 @@ export function applyMultiPeerGuidanceOverlayToPaneRows(params: {
         metric: entry.metric,
         periodLabel: entry.periodLabel,
         isHistorical: entry.isHistorical,
+        guidanceBasis: entry.guidanceBasis ?? 'direct',
+        ...(entry.derivationBasis ? { derivationBasis: entry.derivationBasis } : {}),
         rawPhrase: entry.currentRange.rawPhrase,
         valueType: entry.valueType,
         originalLow: entry.currentRange.low,
@@ -1651,6 +2074,14 @@ export function applyMultiPeerGuidanceOverlayToPaneRows(params: {
         latestDirection: latestRev?.direction ?? 'initial',
         latestAsOfQuarter: latestRev?.asOfQuarter ?? entry.periodLabel,
         latestQuote: latestRev?.quote,
+        latestSpeaker: latestRev
+          ? formatSpeakerAttribution(
+              latestRev.speaker,
+              latestRev.speakerName,
+              latestRev.speakerDesignation,
+            )
+          : undefined,
+        latestSourceType: latestRev?.sourceType,
         unit: mapping.unit,
       };
 
@@ -1749,21 +2180,68 @@ export function syncGuidanceSummaryFromEntries(
   guidance: ManagementGuidance,
 ): ManagementGuidance {
   const entries = (guidance.entries ?? []).map((entry) => {
-    const orderedRevs = recomputeRevisionDirections(entry.revisions ?? []);
+    const normalizedRevs = (entry.revisions ?? []).map((rev) => {
+      const parsedSpk = parseSpeakerAttribution(
+        rev.speaker,
+        rev.speakerName,
+        rev.speakerDesignation,
+      );
+      return {
+        ...rev,
+        speaker: parsedSpk.display,
+        ...(parsedSpk.speakerName ? { speakerName: parsedSpk.speakerName } : {}),
+        ...(parsedSpk.speakerDesignation
+          ? { speakerDesignation: parsedSpk.speakerDesignation }
+          : {}),
+        ...(rev.guidanceBasis ? { guidanceBasis: rev.guidanceBasis } : {}),
+        ...(rev.derivationBasis?.trim()
+          ? { derivationBasis: rev.derivationBasis.trim() }
+          : {}),
+      };
+    });
+    const orderedRevs = recomputeRevisionDirections(normalizedRevs);
     const latest = orderedRevs[orderedRevs.length - 1];
     const currentRange = latest
-      ? normalizeGuidanceRange(latest.low, latest.high, latest.mid, latest.rawPhrase ?? entry.currentRange.rawPhrase)
+      ? normalizeGuidanceRange(
+          latest.low,
+          latest.high,
+          latest.mid,
+          latest.rawPhrase ?? entry.currentRange.rawPhrase,
+        )
       : normalizeGuidanceRange(
           entry.currentRange.low,
           entry.currentRange.high,
           entry.currentRange.mid,
           entry.currentRange.rawPhrase,
         );
+    const resolvedBasis: GuidanceBasis =
+      entry.guidanceBasis ?? latest?.guidanceBasis ?? 'direct';
+    const resolvedDerivation =
+      entry.derivationBasis?.trim() || latest?.derivationBasis?.trim() || undefined;
     return {
       ...entry,
-      periodEndDate: entry.periodEndDate || resolveGuidancePeriodDate(entry.periodLabel, entry.frequency),
+      periodEndDate:
+        entry.periodEndDate || resolveGuidancePeriodDate(entry.periodLabel, entry.frequency),
+      guidanceBasis: resolvedBasis,
+      ...(resolvedDerivation ? { derivationBasis: resolvedDerivation } : {}),
       currentRange,
       revisions: orderedRevs,
+    };
+  });
+
+  const normalizedDrivers = (guidance.drivers ?? []).map((drv) => {
+    const parsedSpk = parseSpeakerAttribution(
+      drv.speaker,
+      drv.speakerName,
+      drv.speakerDesignation,
+    );
+    return {
+      ...drv,
+      speaker: parsedSpk.display,
+      ...(parsedSpk.speakerName ? { speakerName: parsedSpk.speakerName } : {}),
+      ...(parsedSpk.speakerDesignation
+        ? { speakerDesignation: parsedSpk.speakerDesignation }
+        : {}),
     };
   });
 
@@ -1786,7 +2264,7 @@ export function syncGuidanceSummaryFromEntries(
     ...guidance,
     horizonLabel,
     entries,
-    drivers: guidance.drivers ?? [],
+    drivers: normalizedDrivers,
     targets: {
       salesGrowthPct: nearestSales ? nearestSales.currentRange.mid : guidance.targets.salesGrowthPct,
       opmPct: nearestOpm ? nearestOpm.currentRange.mid : guidance.targets.opmPct,
@@ -1821,6 +2299,135 @@ export function normalizeManagementGuidance(raw: ManagementGuidance): Management
   };
 
   return syncGuidanceSummaryFromEntries(base);
+}
+
+/**
+ * Non-destructively merges incoming guidance (from AI re-scan or external LLM import)
+ * into an existing ManagementGuidance record so prior manual entries, revision trails,
+ * and derivation notes are preserved rather than wiped out.
+ */
+export function mergeManagementGuidance(
+  existing: ManagementGuidance | undefined,
+  incoming: ManagementGuidance,
+): ManagementGuidance {
+  if (!existing) {
+    return normalizeManagementGuidance(incoming);
+  }
+
+  const base = normalizeManagementGuidance(existing);
+  const next = normalizeManagementGuidance(incoming);
+
+  // 1) Merge entries by (metric, frequency, periodEndDate)
+  const entryKey = (e: GuidancePeriodEntry) =>
+    `${e.metric}::${e.frequency}::${e.periodEndDate}`;
+  const revKey = (r: GuidanceRevisionSnapshot) =>
+    `${r.reportedDate}::${r.asOfQuarter.toLowerCase().trim()}::${r.sourceType}`;
+
+  const mergedEntryMap = new Map<string, GuidancePeriodEntry>();
+  for (const e of base.entries) {
+    mergedEntryMap.set(entryKey(e), {
+      ...e,
+      revisions: [...e.revisions],
+      derivedFromDriverIds: [...e.derivedFromDriverIds],
+    });
+  }
+
+  for (const inc of next.entries) {
+    const key = entryKey(inc);
+    const prev = mergedEntryMap.get(key);
+    if (!prev) {
+      mergedEntryMap.set(key, inc);
+      continue;
+    }
+
+    // Merge revisions chronologically without duplicating same reportedDate+asOfQuarter+sourceType
+    const revMap = new Map<string, GuidanceRevisionSnapshot>();
+    for (const r of prev.revisions) {
+      revMap.set(revKey(r), r);
+    }
+    for (const r of inc.revisions) {
+      const rk = revKey(r);
+      const existingRev = revMap.get(rk);
+      if (!existingRev) {
+        revMap.set(rk, r);
+      } else {
+        // Enrich existing snapshot with newly parsed structured fields if previously missing
+        revMap.set(rk, {
+          ...existingRev,
+          ...r,
+          id: existingRev.id,
+          derivationBasis: r.derivationBasis || existingRev.derivationBasis,
+          speakerName: r.speakerName || existingRev.speakerName,
+          speakerDesignation: r.speakerDesignation || existingRev.speakerDesignation,
+        });
+      }
+    }
+
+    const mergedRevs = recomputeRevisionDirections(Array.from(revMap.values()));
+    const latest = mergedRevs[mergedRevs.length - 1];
+    const mergedDriverIds = Array.from(
+      new Set([...prev.derivedFromDriverIds, ...inc.derivedFromDriverIds]),
+    );
+
+    mergedEntryMap.set(key, {
+      ...prev,
+      periodLabel: inc.periodLabel || prev.periodLabel,
+      valueType: inc.valueType || prev.valueType,
+      isHistorical: prev.isHistorical || inc.isHistorical,
+      guidanceBasis:
+        inc.guidanceBasis === 'direct' || prev.guidanceBasis === 'direct'
+          ? inc.guidanceBasis ?? prev.guidanceBasis ?? 'direct'
+          : 'estimated',
+      derivationBasis: inc.derivationBasis || prev.derivationBasis,
+      currentRange: latest
+        ? normalizeGuidanceRange(
+            latest.low,
+            latest.high,
+            latest.mid,
+            latest.rawPhrase ?? inc.currentRange.rawPhrase ?? prev.currentRange.rawPhrase,
+          )
+        : inc.currentRange,
+      derivedFromDriverIds: mergedDriverIds,
+      revisions: mergedRevs,
+    });
+  }
+
+  // 2) Merge drivers by normalized (driverName, sourceDate)
+  const drvKey = (d: GuidanceDriverReference) =>
+    `${d.driverName.toLowerCase().trim()}::${d.sourceDate}`;
+  const driverMap = new Map<string, GuidanceDriverReference>();
+  for (const d of base.drivers) {
+    driverMap.set(drvKey(d), d);
+  }
+  for (const d of next.drivers) {
+    const dk = drvKey(d);
+    if (!driverMap.has(dk)) {
+      driverMap.set(dk, d);
+    }
+  }
+
+  // 3) Merge statements (deduped)
+  const statements = Array.from(new Set([...next.statements, ...base.statements])).slice(0, 10);
+
+  // 4) Merge sources (deduped by URL)
+  const seenUrls = new Set<string>();
+  const sources = [...next.sources, ...base.sources].filter((s) => {
+    if (!s.url || seenUrls.has(s.url)) return false;
+    seenUrls.add(s.url);
+    return true;
+  }).slice(0, 14);
+
+  return normalizeManagementGuidance({
+    ...base,
+    companyName: next.companyName || base.companyName,
+    sourceSummary: next.sourceSummary || base.sourceSummary,
+    extractedAt: next.extractedAt || new Date().toISOString(),
+    isUserCustomized: Boolean(base.isUserCustomized || next.isUserCustomized),
+    entries: Array.from(mergedEntryMap.values()),
+    drivers: Array.from(driverMap.values()),
+    statements,
+    sources,
+  });
 }
 
 export interface GuidanceExportBundle {

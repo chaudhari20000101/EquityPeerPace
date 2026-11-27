@@ -15,11 +15,18 @@ import {
   computeProjectedColumnsFromGuidance,
   createGuidanceExportJson,
   evaluateEntryPromiseVsDelivery,
+  formatSpeakerAttribution,
+  getGuidanceMappingForChartMetric,
   getMaxForwardGuidanceDateMs,
   getMaxForwardGuidanceDateMsForPeers,
   getPeerGuidanceDataKeys,
+  isLowerBetterMetric,
+  lookupActualValueForPeriod,
+  mergeManagementGuidance,
+  normalizeHalfYearPeriodLabel,
   parseImportedGuidancePayload,
   parseQualitativeGuidancePhrase,
+  parseSpeakerAttribution,
   recomputeRevisionDirections,
   resolveGuidancePeriodDate,
 } from './guidance.ts';
@@ -914,6 +921,357 @@ test('computeGuidanceDriftSeries plots 4-quarter % actual-vs-midpoint drift with
   assert.equal(emptyDrift.totalEvaluatedPoints, 0);
   assert.equal(emptyDrift.overallAvgDriftPct, null);
 });
+
+test('expanded 10 metrics: actual lookups, chart pane mappings, and direction-aware verdicts & drift bias', () => {
+  const peer = makeMockPeer('BANKCO');
+  // Populate Operating Profit, Gross NPA, Net NPA, Borrowings, CWIP, and Inventory Days
+  peer.screener.quarters.rows.push(
+    {
+      label: 'Operating Profit',
+      values: [580, 615, 668, 713, 768, 836],
+      rawValues: ['580', '615', '668', '713', '768', '836'],
+      isStrong: false,
+      isPercent: false,
+    },
+    {
+      label: 'Gross NPA %',
+      values: [2.4, 2.3, 2.1, 2.0, 1.9, 1.7],
+      rawValues: ['2.4%', '2.3%', '2.1%', '2.0%', '1.9%', '1.7%'],
+      isStrong: false,
+      isPercent: true,
+    },
+    {
+      label: 'Net NPA %',
+      values: [0.8, 0.75, 0.7, 0.65, 0.6, 0.5],
+      rawValues: ['0.8%', '0.75%', '0.7%', '0.65%', '0.6%', '0.5%'],
+      isStrong: false,
+      isPercent: true,
+    },
+  );
+  peer.screener.balanceSheet = {
+    columns: ['Mar 2024', 'Mar 2025'],
+    rows: [
+      { label: 'Borrowings', values: [3000, 2400], rawValues: ['3,000', '2,400'], isStrong: false, isPercent: false },
+      { label: 'CWIP', values: [420, 650], rawValues: ['420', '650'], isStrong: false, isPercent: false },
+    ],
+  };
+  peer.screener.ratios = {
+    columns: ['Mar 2024', 'Mar 2025'],
+    rows: [
+      { label: 'Inventory Days', values: [72, 58], rawValues: ['72', '58'], isStrong: false, isPercent: false },
+    ],
+  };
+
+  // Lower-is-better classification
+  assert.equal(isLowerBetterMetric('borrowings'), true);
+  assert.equal(isLowerBetterMetric('gross_npa'), true);
+  assert.equal(isLowerBetterMetric('net_npa'), true);
+  assert.equal(isLowerBetterMetric('inventory_days'), true);
+  assert.equal(isLowerBetterMetric('ebitda'), false);
+  assert.equal(isLowerBetterMetric('capex'), false);
+
+  // Actual lookups across Screener tables
+  assert.equal(lookupActualValueForPeriod(peer, 'ebitda', 'quarterly', '2025-09-30'), 836);
+  assert.equal(lookupActualValueForPeriod(peer, 'gross_npa', 'quarterly', '2025-09-30'), 1.7);
+  assert.equal(lookupActualValueForPeriod(peer, 'net_npa', 'quarterly', '2025-09-30'), 0.5);
+  assert.equal(lookupActualValueForPeriod(peer, 'borrowings', 'yearly', '2025-03-31'), 2400);
+  assert.equal(lookupActualValueForPeriod(peer, 'capex', 'yearly', '2025-03-31'), 650);
+  assert.equal(lookupActualValueForPeriod(peer, 'inventory_days', 'yearly', '2025-03-31'), 58);
+
+  // Chart pane mappings
+  assert.deepEqual(getGuidanceMappingForChartMetric('q_op'), { guidanceMetric: 'ebitda', frequency: 'quarterly', unit: 'Cr' });
+  assert.deepEqual(getGuidanceMappingForChartMetric('bs_cwip'), { guidanceMetric: 'capex', frequency: 'yearly', unit: 'Cr' });
+  assert.deepEqual(getGuidanceMappingForChartMetric('bs_borrowings'), { guidanceMetric: 'borrowings', frequency: 'yearly', unit: 'Cr' });
+  assert.deepEqual(getGuidanceMappingForChartMetric('q_gross_npa'), { guidanceMetric: 'gross_npa', frequency: 'quarterly', unit: '%' });
+  assert.deepEqual(getGuidanceMappingForChartMetric('q_net_npa'), { guidanceMetric: 'net_npa', frequency: 'quarterly', unit: '%' });
+  assert.deepEqual(getGuidanceMappingForChartMetric('ratio_inventory_days'), { guidanceMetric: 'inventory_days', frequency: 'yearly', unit: 'days' });
+
+  // Lower-is-better Promise vs. Delivery: actual Gross NPA 1.7% vs guided 1.9-2.1% => BEAT (favorable!)
+  const gnpaBeat: GuidancePeriodEntry = {
+    id: 'gnpa-sep25',
+    metric: 'gross_npa',
+    frequency: 'quarterly',
+    periodLabel: 'Sep 2025',
+    periodEndDate: '2025-09-30',
+    valueType: 'margin_pct',
+    currentRange: { low: 1.9, mid: 2.0, high: 2.1 },
+    isHistorical: true,
+    guidanceBasis: 'direct',
+    derivedFromDriverIds: [],
+    revisions: [],
+  };
+  const evalGnpa = evaluateEntryPromiseVsDelivery(peer, gnpaBeat, [gnpaBeat]);
+  assert.equal(evalGnpa.verdict, 'beat');
+
+  // Lower-is-better MISS: actual Inventory Days 58 vs guided 45-50 days => MISSED (higher than ceiling)
+  const invMiss: GuidancePeriodEntry = {
+    id: 'inv-fy25',
+    metric: 'inventory_days',
+    frequency: 'yearly',
+    periodLabel: 'FY25',
+    periodEndDate: '2025-03-31',
+    valueType: 'days',
+    currentRange: { low: 45, mid: 47.5, high: 50 },
+    isHistorical: true,
+    guidanceBasis: 'estimated',
+    derivationBasis: 'Derived from working capital turnover commentary',
+    derivedFromDriverIds: [],
+    revisions: [],
+  };
+  const evalInv = evaluateEntryPromiseVsDelivery(peer, invMiss, [invMiss]);
+  assert.equal(evalInv.verdict, 'missed');
+
+  // Dynamic heatmap & drift rows: 4 core always shown + active expanded metrics appended
+  const guidance: ManagementGuidance = {
+    ticker: 'BANKCO',
+    companyName: 'BANKCO Ltd',
+    horizonLabel: 'FY26E',
+    targets: { salesGrowthPct: null, opmPct: null, netProfitGrowthPct: null, epsTarget: null },
+    entries: [gnpaBeat],
+    drivers: [],
+    statements: [],
+    sources: [],
+    sourceSummary: 'Concalls',
+    extractedAt: '2025-11-30T00:00:00.000Z',
+  };
+  const heatmap = computeGuidanceReliabilityHeatmap(peer, guidance);
+  assert.deepEqual(
+    heatmap.rows.map((r) => r.metric),
+    ['sales', 'opm', 'net_profit', 'eps', 'gross_npa'],
+  );
+  const drift = computeGuidanceDriftSeries(peer, guidance);
+  assert.deepEqual(drift.activeMetrics, ['sales', 'opm', 'net_profit', 'eps', 'gross_npa']);
+  // Actual 1.7 vs mid 2.0 -> -15% raw drift -> for lower-is-better Gross NPA this is Conservative (beat)
+  assert.equal(drift.summaries.gross_npa.bias, 'Conservative');
+});
+
+test('H1/H2 period resolution, external LLM normalization, structured speakers, and Direct/Estimated basis', () => {
+  assert.equal(resolveGuidancePeriodDate('H1 FY26', 'quarterly'), '2025-09-30');
+  assert.equal(resolveGuidancePeriodDate('H2 FY26', 'quarterly'), '2026-03-31');
+
+  const h1Norm = normalizeHalfYearPeriodLabel('H1 FY26');
+  assert.ok(h1Norm);
+  assert.equal(h1Norm.normalizedLabel, 'Sep 2025');
+  assert.equal(h1Norm.periodEndDate, '2025-09-30');
+
+  const h2Norm = normalizeHalfYearPeriodLabel('H2 FY27E');
+  assert.ok(h2Norm);
+  assert.equal(h2Norm.normalizedLabel, 'Mar 2027');
+  assert.equal(h2Norm.periodEndDate, '2027-03-31');
+
+  // Speaker parsing & formatting
+  assert.deepEqual(parseSpeakerAttribution('P. Venkatesalu (CEO & MD)'), {
+    speakerName: 'P. Venkatesalu',
+    speakerDesignation: 'CEO & MD',
+    display: 'P. Venkatesalu · CEO & MD',
+  });
+  assert.equal(
+    formatSpeakerAttribution(undefined, 'P. Venkatesalu', 'CEO & MD'),
+    'P. Venkatesalu · CEO & MD',
+  );
+
+  // External LLM payload with H1 FY26, expanded metrics, Direct/Estimated basis, and annual_report source
+  const peer = makeMockPeer('TRENT');
+  const rawPayload = JSON.stringify({
+    ticker: 'TRENT',
+    entries: [
+      {
+        metric: 'ebitda',
+        frequency: 'half_yearly',
+        periodLabel: 'H1 FY26',
+        valueType: 'absolute_cr',
+        low: 1500,
+        high: 1650,
+        guidanceBasis: 'direct',
+        speakerName: 'P. Venkatesalu',
+        speakerDesignation: 'CEO & MD',
+        sourceType: 'annual_report',
+        sourceTitle: 'FY25 Annual Report MD&A',
+        quote: 'H1 FY26 EBITDA expected around 1,500-1,650 Cr',
+      },
+      {
+        metric: 'capex',
+        frequency: 'yearly',
+        periodLabel: 'FY27E',
+        valueType: 'absolute_cr',
+        low: 900,
+        high: 1100,
+        guidanceBasis: 'estimated',
+        derivationBasis: '200 Zudio stores x Rs 4.5-5.5 Cr capex per store',
+        speakerName: 'Neeraj Basur',
+        speakerDesignation: 'CFO',
+        sourceType: 'quarterly_report',
+        sourceTitle: 'Q2 FY26 Results Release',
+      },
+    ],
+  });
+
+  const parsed = parseExternalLlmGuidanceText(rawPayload, { peers: [peer] });
+  const trent = parsed.guidanceByTicker['TRENT'];
+  assert.ok(trent);
+  assert.equal(trent.entries.length, 2);
+
+  const h1Entry = trent.entries.find((e) => e.metric === 'ebitda');
+  assert.ok(h1Entry);
+  assert.equal(h1Entry.frequency, 'quarterly');
+  assert.equal(h1Entry.periodLabel, 'Sep 2025');
+  assert.equal(h1Entry.periodEndDate, '2025-09-30');
+  assert.equal(h1Entry.guidanceBasis, 'estimated'); // Auto-marked estimated because mapped from H1 FY26
+  assert.ok(h1Entry.derivationBasis?.includes('H1 FY26'));
+  assert.equal(h1Entry.revisions[0].speakerName, 'P. Venkatesalu');
+  assert.equal(h1Entry.revisions[0].speakerDesignation, 'CEO & MD');
+  assert.equal(h1Entry.revisions[0].sourceType, 'annual_report');
+
+  const capexEntry = trent.entries.find((e) => e.metric === 'capex');
+  assert.ok(capexEntry);
+  assert.equal(capexEntry.guidanceBasis, 'estimated');
+  assert.equal(capexEntry.derivationBasis, '200 Zudio stores x Rs 4.5-5.5 Cr capex per store');
+  assert.equal(capexEntry.revisions[0].sourceType, 'quarterly_report');
+});
+
+test('mergeManagementGuidance preserves manual entries and deduplicates/merges revision trails non-destructively', () => {
+  const existing: ManagementGuidance = {
+    ticker: 'TRENT',
+    companyName: 'Trent Ltd',
+    horizonLabel: 'FY27E',
+    targets: { salesGrowthPct: 22, opmPct: null, netProfitGrowthPct: null, epsTarget: null },
+    entries: [
+      {
+        id: 'manual-capex',
+        metric: 'capex',
+        frequency: 'yearly',
+        periodLabel: 'FY27E',
+        periodEndDate: '2027-03-31',
+        valueType: 'absolute_cr',
+        currentRange: { low: 800, mid: 900, high: 1000 },
+        isHistorical: false,
+        guidanceBasis: 'estimated',
+        derivationBasis: 'Manual store capex model',
+        derivedFromDriverIds: [],
+        revisions: [
+          {
+            id: 'r-manual-1',
+            asOfQuarter: 'Q1 FY26',
+            reportedDate: '2025-08-05',
+            low: 800,
+            mid: 900,
+            high: 1000,
+            direction: 'initial',
+            guidanceBasis: 'estimated',
+            derivationBasis: 'Manual store capex model',
+            speaker: 'CFO',
+            sourceType: 'concall',
+            sourceTitle: 'Q1 Call',
+            quote: 'Capex ~800-1000 Cr',
+          },
+        ],
+      },
+      {
+        id: 'sales-fy27',
+        metric: 'sales',
+        frequency: 'yearly',
+        periodLabel: 'FY27E',
+        periodEndDate: '2027-03-31',
+        valueType: 'growth_pct',
+        currentRange: { low: 18, mid: 20, high: 22 },
+        isHistorical: false,
+        guidanceBasis: 'direct',
+        derivedFromDriverIds: [],
+        revisions: [
+          {
+            id: 'r-sales-q1',
+            asOfQuarter: 'Q1 FY26',
+            reportedDate: '2025-08-05',
+            low: 18,
+            mid: 20,
+            high: 22,
+            direction: 'initial',
+            speaker: 'MD',
+            sourceType: 'concall',
+            sourceTitle: 'Q1 Call',
+            quote: '18-22% growth',
+          },
+        ],
+      },
+    ],
+    drivers: [],
+    statements: ['Initial statement'],
+    sources: [{ title: 'Q1 Call', url: 'https://example.com/q1' }],
+    sourceSummary: 'Q1 Call',
+    extractedAt: '2025-08-06T00:00:00.000Z',
+    isUserCustomized: true,
+  };
+
+  const incoming: ManagementGuidance = {
+    ticker: 'TRENT',
+    companyName: 'Trent Ltd',
+    horizonLabel: 'FY27E',
+    targets: { salesGrowthPct: 24, opmPct: null, netProfitGrowthPct: null, epsTarget: null },
+    entries: [
+      {
+        id: 'new-sales-fy27',
+        metric: 'sales',
+        frequency: 'yearly',
+        periodLabel: 'FY27E',
+        periodEndDate: '2027-03-31',
+        valueType: 'growth_pct',
+        currentRange: { low: 22, mid: 24, high: 26 },
+        isHistorical: false,
+        guidanceBasis: 'direct',
+        derivedFromDriverIds: [],
+        revisions: [
+          {
+            id: 'r-sales-q2',
+            asOfQuarter: 'Q2 FY26',
+            reportedDate: '2025-11-05',
+            low: 22,
+            mid: 24,
+            high: 26,
+            direction: 'initial',
+            speaker: 'MD',
+            sourceType: 'concall',
+            sourceTitle: 'Q2 Call',
+            quote: 'Raised to 22-26%',
+          },
+        ],
+      },
+      {
+        id: 'new-borrowings',
+        metric: 'borrowings',
+        frequency: 'yearly',
+        periodLabel: 'FY27E',
+        periodEndDate: '2027-03-31',
+        valueType: 'absolute_cr',
+        currentRange: { low: 400, mid: 450, high: 500 },
+        isHistorical: false,
+        guidanceBasis: 'direct',
+        derivedFromDriverIds: [],
+        revisions: [],
+      },
+    ],
+    drivers: [],
+    statements: ['Updated statement'],
+    sources: [{ title: 'Q2 Call', url: 'https://example.com/q2' }],
+    sourceSummary: 'Q2 Call',
+    extractedAt: '2025-11-06T00:00:00.000Z',
+  };
+
+  const merged = mergeManagementGuidance(existing, incoming);
+  assert.equal(merged.entries.length, 3);
+  // Preserves manual capex entry
+  assert.ok(merged.entries.some((e) => e.metric === 'capex' && e.derivationBasis === 'Manual store capex model'));
+  // Adds new borrowings entry
+  assert.ok(merged.entries.some((e) => e.metric === 'borrowings'));
+  // Merges Q1 + Q2 revisions for sales FY27E and recomputes Q2 direction as 'raised'
+  const mergedSales = merged.entries.find((e) => e.metric === 'sales' && e.periodEndDate === '2027-03-31');
+  assert.ok(mergedSales);
+  assert.equal(mergedSales.revisions.length, 2);
+  assert.equal(mergedSales.revisions[0].direction, 'initial');
+  assert.equal(mergedSales.revisions[1].direction, 'raised');
+  assert.equal(mergedSales.currentRange.mid, 24);
+  assert.equal(merged.sources.length, 2);
+});
+
 
 
 

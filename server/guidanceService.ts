@@ -1,5 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import type {
+  GuidanceBasis,
   GuidanceDriverReference,
   GuidanceDriverSector,
   GuidanceFrequency,
@@ -13,8 +14,10 @@ import type {
 } from '../src/types/financial.ts';
 import {
   normalizeGuidanceRange,
+  normalizeHalfYearPeriodLabel,
   normalizeManagementGuidance,
   parseQualitativeGuidancePhrase,
+  parseSpeakerAttribution,
   recomputeRevisionDirections,
   resolveGuidancePeriodDate,
 } from '../src/utils/guidance.ts';
@@ -47,7 +50,11 @@ interface RawGeminiRevision {
   mid?: number | string | null;
   high?: number | string | null;
   rawPhrase?: string;
+  guidanceBasis?: string;
+  derivationBasis?: string;
   speaker?: string;
+  speakerName?: string;
+  speakerDesignation?: string;
   sourceType?: string;
   sourceTitle?: string;
   sourceUrl?: string;
@@ -63,6 +70,8 @@ interface RawGeminiEntry {
   mid?: number | string | null;
   high?: number | string | null;
   rawPhrase?: string;
+  guidanceBasis?: string;
+  derivationBasis?: string;
   isHistorical?: boolean;
   revisions?: RawGeminiRevision[];
 }
@@ -74,6 +83,8 @@ interface RawGeminiDriver {
   targetMetrics?: string[];
   derivationNote?: string;
   speaker?: string;
+  speakerName?: string;
+  speakerDesignation?: string;
   sourceType?: string;
   sourceDate?: string;
   sourceTitle?: string;
@@ -128,19 +139,43 @@ function extractJsonBlock(text: string): RawGeminiGuidanceJson | null {
 }
 
 function coerceMetric(raw: unknown): GuidanceMetric | null {
-  const s = String(raw || '').toLowerCase().trim();
-  if (s === 'sales' || s === 'revenue') return 'sales';
-  if (s === 'opm' || s === 'ebitda_margin' || s === 'margin') return 'opm';
-  if (s === 'net_profit' || s === 'pat' || s === 'net profit') return 'net_profit';
-  if (s === 'eps') return 'eps';
+  const s = String(raw || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[\s-]+/g, '_');
+  if (s === 'sales' || s === 'revenue' || s === 'topline' || s === 'top_line') return 'sales';
+  if (
+    s === 'opm' ||
+    s === 'opm_pct' ||
+    s === 'nim' ||
+    s === 'ebitda_margin' ||
+    s === 'operating_margin' ||
+    s === 'margin'
+  ) {
+    return 'opm';
+  }
+  if (s === 'ebitda' || s === 'operating_profit' || s === 'op' || s === 'ebit') return 'ebitda';
+  if (s === 'net_profit' || s === 'pat' || s === 'profit_after_tax' || s === 'net_income') {
+    return 'net_profit';
+  }
+  if (s === 'eps' || s === 'diluted_eps' || s === 'eps_inr') return 'eps';
+  if (s === 'capex' || s === 'cwip' || s === 'capital_expenditure') return 'capex';
+  if (s === 'gross_npa' || s === 'gnpa' || s === 'gross_npa_pct') return 'gross_npa';
+  if (s === 'net_npa' || s === 'nnpa' || s === 'net_npa_pct') return 'net_npa';
+  if (s === 'inventory_days' || s === 'inventory' || s === 'inv_days') return 'inventory_days';
+  if (s === 'borrowings' || s === 'borrowing' || s === 'debt' || s === 'total_debt') {
+    return 'borrowings';
+  }
   return null;
 }
 
 function coerceFrequency(raw: unknown, periodLabel: string): GuidanceFrequency {
   const s = String(raw || '').toLowerCase().trim();
-  if (s === 'quarterly' || s === 'quarter') return 'quarterly';
+  if (s === 'quarterly' || s === 'quarter' || s === 'half_yearly' || s === 'half-yearly') {
+    return 'quarterly';
+  }
   if (s === 'yearly' || s === 'annual') return 'yearly';
-  if (/^Q[1-4]|^(Jan|Feb|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{4}/i.test(periodLabel)) {
+  if (/^(Q[1-4]|H[12])|^(Jan|Feb|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{4}/i.test(periodLabel)) {
     return 'quarterly';
   }
   return 'yearly';
@@ -148,22 +183,52 @@ function coerceFrequency(raw: unknown, periodLabel: string): GuidanceFrequency {
 
 function coerceValueType(raw: unknown, metric: GuidanceMetric): GuidanceValueType {
   const s = String(raw || '').toLowerCase().trim();
-  if (s === 'growth_pct' || s === 'absolute_cr' || s === 'margin_pct' || s === 'eps_inr') {
+  if (
+    s === 'growth_pct' ||
+    s === 'absolute_cr' ||
+    s === 'margin_pct' ||
+    s === 'eps_inr' ||
+    s === 'days'
+  ) {
     return s;
   }
-  if (metric === 'opm') return 'margin_pct';
+  if (s.includes('day')) return 'days';
+  if (metric === 'opm' || metric === 'gross_npa' || metric === 'net_npa') return 'margin_pct';
+  if (metric === 'inventory_days') return 'days';
   if (metric === 'eps') return 'eps_inr';
+  if (metric === 'ebitda' || metric === 'capex' || metric === 'borrowings') return 'absolute_cr';
   return 'growth_pct';
+}
+
+function coerceGuidanceBasis(raw: unknown, derivationBasis?: string): GuidanceBasis {
+  const s = String(raw || '').toLowerCase().trim();
+  if (s === 'estimated' || s === 'derived' || s === 'implied' || s === 'inferred') {
+    return 'estimated';
+  }
+  if (s === 'direct' || s === 'explicit') return 'direct';
+  if (derivationBasis && derivationBasis.trim().length > 0) return 'estimated';
+  return 'direct';
 }
 
 function coerceSourceType(raw: unknown): GuidanceSourceType {
   const s = String(raw || '').toLowerCase().trim();
-  if (s === 'concall' || s === 'ppt' || s === 'business_update' || s === 'filing' || s === 'analyst') {
+  if (
+    s === 'concall' ||
+    s === 'ppt' ||
+    s === 'business_update' ||
+    s === 'quarterly_report' ||
+    s === 'annual_report' ||
+    s === 'filing' ||
+    s === 'analyst'
+  ) {
     return s;
   }
+  if (s.includes('annual') || s.includes('yearly report')) return 'annual_report';
+  if (s.includes('quarterly')) return 'quarterly_report';
   if (s.includes('present') || s.includes('ppt') || s.includes('deck')) return 'ppt';
   if (s.includes('update')) return 'business_update';
   if (s.includes('fil') || s.includes('exchange') || s.includes('bse') || s.includes('nse')) return 'filing';
+  if (s.includes('analyst') || s.includes('broker')) return 'analyst';
   return 'concall';
 }
 
@@ -240,33 +305,36 @@ export async function extractManagementGuidance(
           .join(' | ')
       : 'Not provided';
 
-  const prompt = `Search recent earnings call transcripts, concall summaries, quarterly business updates, and investor presentations for Indian NSE-listed company "${safeName}" (Ticker: ${ticker}).
+  const prompt = `Search recent earnings call transcripts, concall summaries, quarterly/annual reports, quarterly business updates, investor presentations, and NSE/BSE exchange filings for Indian NSE-listed company "${safeName}" (Ticker: ${ticker}).
 
 Current Screener.in financial baseline: ${baselineSummary || 'Not provided'}.
 Recent reported quarters (up to last 4 quarters): ${quartersContext}.
 
 Task:
-Extract VERIFIABLE management guidance ranges (Low / Mid / High) strictly mapped to 1st-level Screener metrics ("sales", "opm", "net_profit", "eps"), along with:
-1. "entries": Array of up to 8 guidance entries covering:
+Extract VERIFIABLE management guidance ranges (Low / Mid / High) across supported fundamental Screener metrics ("sales", "opm", "ebitda", "net_profit", "eps", "capex", "borrowings", "gross_npa", "net_npa", "inventory_days"), along with:
+1. "entries": Array of up to 14 guidance entries covering:
    - Past (up to last 4 quarters matching the recent reported quarters above, set "isHistorical": true) where management previously gave an outlook or range, so we can compare Promise vs. Delivery.
-   - Future (up to next 3 fiscal years, e.g. FY26E, FY27E, FY28E, set "isHistorical": false).
+   - Future (up to next 3 fiscal years, e.g. FY26E, FY27E, FY28E, plus any upcoming quarters, set "isHistorical": false).
+   - HALF-YEAR RULE: If management gives H1 or H2 guidance (e.g. "H1 FY26" or "H2 FY27"), do NOT create a half-yearly cadence — estimate the ending quarter ("Sep 2025" for H1 FY26, "Mar 2027" for H2 FY27), set "frequency": "quarterly", set "guidanceBasis": "estimated", and explain the derivation in "derivationBasis".
    Each entry MUST have:
-   - metric: "sales" | "opm" | "net_profit" | "eps"
+   - metric: "sales" | "opm" | "ebitda" | "net_profit" | "eps" | "capex" | "borrowings" | "gross_npa" | "net_npa" | "inventory_days"
    - frequency: "quarterly" | "yearly"
    - periodLabel: e.g. "Sep 2025", "Dec 2025", "FY26E", "FY27E", "FY28E"
-   - valueType: "growth_pct" (YoY % growth), "margin_pct" (OPM %), "absolute_cr" (₹ Cr), or "eps_inr" (₹)
+   - valueType: "growth_pct" (YoY % growth), "margin_pct" (OPM / NIM / NPA %), "absolute_cr" (₹ Cr), "eps_inr" (₹), or "days" (Inventory Days)
+   - guidanceBasis: "direct" (explicitly guided by management) or "estimated" (derived from unit drivers, margin commentary, or half-year guidance)
+   - derivationBasis: required when guidanceBasis is "estimated" — concise explanation of the inputs and arithmetic used to derive the range
    - low, mid, high: numeric bounds (if management used qualitative phrasing like "low double-digit" or "high single-digit", map cleanly to numeric Low/Mid/High AND preserve exact wording in "rawPhrase")
    - rawPhrase: exact qualitative/numeric phrase used by management (e.g. "20-25% revenue growth", "low double-digit SSSG", "14-15% EBITDA margin")
    - isHistorical: boolean
-   - revisions: chronological array (1 to 4 snapshots) tracking how management updated THIS SAME target period across concalls (e.g. Q1 FY26 -> Q2 FY26 -> Q3 FY26 -> Q4 FY26). Each revision snapshot has:
-     { asOfQuarter, reportedDate (YYYY-MM-DD), low, mid, high, rawPhrase, speaker (e.g. "CEO / Management"), sourceType ("concall" | "ppt" | "business_update" | "filing"), sourceTitle, quote }.
+   - revisions: chronological array (1 to 4 snapshots) tracking how management updated THIS SAME target period across disclosures (e.g. Q1 FY26 -> Q2 FY26 -> Q3 FY26 -> Q4 FY26). Each revision snapshot has:
+     { asOfQuarter, reportedDate (YYYY-MM-DD), low, mid, high, rawPhrase, guidanceBasis, derivationBasis, speakerName (person's full name if stated), speakerDesignation (e.g. "MD & CEO", "CFO"), sourceType ("concall" | "ppt" | "business_update" | "quarterly_report" | "annual_report" | "filing" | "analyst"), sourceTitle, quote }.
 
-2. "drivers": Array of 1 to 6 sector-specific operational unit drivers that management explicitly guided and that feed Sales/OPM/PAT:
+2. "drivers": Array of 1 to 6 sector-specific operational unit drivers that management explicitly guided and that feed Sales/OPM/EBITDA/PAT/Capex:
    - Retail: store additions, SSSG %, revenue/sq.ft, retail area expansion
    - Manufacturing / Chemicals / EMS: capex ₹ Cr, asset turn, capacity ramp-up, order book
-   - IT / Banks: deal TCV, credit growth %, NIM %, credit cost
+   - IT / Banks: deal TCV, credit growth %, NIM %, credit cost, GNPA/NNPA
    Each driver MUST have:
-   { sectorType ("retail" | "manufacturing" | "it_banks" | "general"), driverName, guidedRangeText, targetMetrics (array of "sales" | "opm" | "net_profit" | "eps"), derivationNote (how it impacts Revenue/OPM/PAT), speaker, sourceType, sourceDate (YYYY-MM-DD), sourceTitle }.
+   { sectorType ("retail" | "manufacturing" | "it_banks" | "general"), driverName, guidedRangeText, targetMetrics (array of supported metrics), derivationNote (how it impacts Revenue/OPM/PAT/Capex), speakerName, speakerDesignation, sourceType, sourceDate (YYYY-MM-DD), sourceTitle }.
 
 3. Top-level summary fields for the nearest forward fiscal year:
    - horizonLabel (e.g. "FY27E" or "FY26E-FY28E")
@@ -274,11 +342,11 @@ Extract VERIFIABLE management guidance ranges (Low / Mid / High) strictly mapped
    - opmPct (midpoint number or null)
    - netProfitGrowthPct (midpoint number or null)
    - epsTarget (midpoint number or null)
-   - statements: Array of 2 to 4 concise factual quotes/summaries from recent concalls or business updates.
-   - sourceSummary: Short one-line description of the latest concall/filing/presentation referenced.
+   - statements: Array of 2 to 4 concise factual quotes/summaries from recent concalls, reports, or business updates.
+   - sourceSummary: Short one-line description of the latest concall/report/filing/presentation referenced.
 
 Strict rules:
-- Extract ONLY verifiable guidance from real concalls, presentations, filings, or business updates found via search. Never invent fake numbers or stock price targets; if an item is unguided, omit it or use null.
+- Extract ONLY verifiable guidance from real concalls, presentations, quarterly/annual reports, filings, or business updates found via search. Never invent fake numbers or stock price targets; if an item is derived from management's unit drivers, explicitly mark "guidanceBasis": "estimated" and explain in "derivationBasis".
 - Return ONLY a valid JSON object wrapped in \`\`\`json ... \`\`\`.`;
 
   let response;
@@ -359,6 +427,12 @@ Strict rules:
           ? rawDrv.sourceUrl
           : defaultSourceUrl;
 
+      const drvSpeaker = parseSpeakerAttribution(
+        rawDrv.speaker,
+        rawDrv.speakerName,
+        rawDrv.speakerDesignation,
+      );
+
       drivers.push({
         id: `drv-${ticker}-${Date.now()}-${idx}`,
         sectorType: coerceSectorType(rawDrv.sectorType),
@@ -366,7 +440,11 @@ Strict rules:
         guidedRangeText: guidedRangeText.slice(0, 120),
         targetMetrics: targetMetrics.length > 0 ? targetMetrics : ['sales'],
         derivationNote: String(rawDrv.derivationNote || 'Impacts top-line/margin trajectory').trim().slice(0, 240),
-        speaker: String(rawDrv.speaker || 'Management').trim().slice(0, 80),
+        speaker: drvSpeaker.display.slice(0, 100),
+        ...(drvSpeaker.speakerName ? { speakerName: drvSpeaker.speakerName.slice(0, 80) } : {}),
+        ...(drvSpeaker.speakerDesignation
+          ? { speakerDesignation: drvSpeaker.speakerDesignation.slice(0, 80) }
+          : {}),
         sourceType: coerceSourceType(rawDrv.sourceType),
         sourceDate: coerceIsoDate(rawDrv.sourceDate, todayIso),
         sourceTitle: String(rawDrv.sourceTitle || parsed?.sourceSummary || 'Concall / Business Update').trim().slice(0, 120),
@@ -378,18 +456,36 @@ Strict rules:
   // Sanitize extracted period entries & Q1->Q4 revision trails
   const entries: GuidancePeriodEntry[] = [];
   if (Array.isArray(parsed?.entries)) {
-    parsed.entries.slice(0, 12).forEach((rawEntry, idx) => {
+    parsed.entries.slice(0, 16).forEach((rawEntry, idx) => {
       const metric = coerceMetric(rawEntry?.metric);
-      const periodLabel = String(rawEntry?.periodLabel || '').trim();
-      if (!metric || !periodLabel) return;
+      const rawPeriodLabel = String(rawEntry?.periodLabel || '').trim();
+      if (!metric || !rawPeriodLabel) return;
 
-      const frequency = coerceFrequency(rawEntry.frequency, periodLabel);
+      const halfYear = normalizeHalfYearPeriodLabel(rawPeriodLabel);
+      const periodLabel = halfYear ? halfYear.normalizedLabel : rawPeriodLabel;
+      const frequency: GuidanceFrequency = halfYear
+        ? 'quarterly'
+        : coerceFrequency(rawEntry.frequency, periodLabel);
       const valueType = coerceValueType(rawEntry.valueType, metric);
-      const periodEndDate = resolveGuidancePeriodDate(periodLabel, frequency);
+      const periodEndDate = halfYear
+        ? halfYear.periodEndDate
+        : resolveGuidancePeriodDate(periodLabel, frequency);
       const rawPhrase =
         typeof rawEntry.rawPhrase === 'string' && rawEntry.rawPhrase.trim()
           ? rawEntry.rawPhrase.trim().slice(0, 100)
           : undefined;
+      const rawDerivation =
+        typeof rawEntry.derivationBasis === 'string' && rawEntry.derivationBasis.trim()
+          ? rawEntry.derivationBasis.trim().slice(0, 400)
+          : undefined;
+      const entryDerivationBasis =
+        rawDerivation ??
+        (halfYear
+          ? `Estimated for ending quarter (${halfYear.normalizedLabel}) from ${halfYear.halfLabel} guidance.`
+          : undefined);
+      const entryGuidanceBasis: GuidanceBasis = halfYear
+        ? 'estimated'
+        : coerceGuidanceBasis(rawEntry.guidanceBasis, entryDerivationBasis);
 
       let low = toFiniteNumberOrNull(rawEntry.low);
       let mid = toFiniteNumberOrNull(rawEntry.mid);
@@ -452,6 +548,18 @@ Strict rules:
           typeof rev?.sourceUrl === 'string' && isSafeHttpUrl(rev.sourceUrl)
             ? rev.sourceUrl
             : defaultSourceUrl;
+        const revSpeaker = parseSpeakerAttribution(
+          rev?.speaker,
+          rev?.speakerName,
+          rev?.speakerDesignation,
+        );
+        const revDerivation =
+          typeof rev?.derivationBasis === 'string' && rev.derivationBasis.trim()
+            ? rev.derivationBasis.trim().slice(0, 400)
+            : entryDerivationBasis;
+        const revBasis: GuidanceBasis = rev?.guidanceBasis
+          ? coerceGuidanceBasis(rev.guidanceBasis, revDerivation)
+          : entryGuidanceBasis;
 
         sanitizedRevs.push({
           id: `rev-${ticker}-${Date.now()}-${idx}-${rIdx}`,
@@ -461,8 +569,14 @@ Strict rules:
           mid: rNorm.mid,
           high: rNorm.high,
           ...(rNorm.rawPhrase ? { rawPhrase: rNorm.rawPhrase } : {}),
+          guidanceBasis: revBasis,
+          ...(revDerivation ? { derivationBasis: revDerivation } : {}),
           direction: 'initial',
-          speaker: String(rev?.speaker || 'Management').trim().slice(0, 80),
+          speaker: revSpeaker.display.slice(0, 100),
+          ...(revSpeaker.speakerName ? { speakerName: revSpeaker.speakerName.slice(0, 80) } : {}),
+          ...(revSpeaker.speakerDesignation
+            ? { speakerDesignation: revSpeaker.speakerDesignation.slice(0, 80) }
+            : {}),
           sourceType: coerceSourceType(rev?.sourceType),
           sourceTitle: String(rev?.sourceTitle || parsed?.sourceSummary || 'Earnings Call').trim().slice(0, 120),
           ...(safeUrl ? { sourceUrl: safeUrl } : {}),
@@ -479,6 +593,8 @@ Strict rules:
           mid: currentRange.mid,
           high: currentRange.high,
           ...(currentRange.rawPhrase ? { rawPhrase: currentRange.rawPhrase } : {}),
+          guidanceBasis: entryGuidanceBasis,
+          ...(entryDerivationBasis ? { derivationBasis: entryDerivationBasis } : {}),
           direction: 'initial',
           speaker: 'Management',
           sourceType: 'concall',
@@ -499,6 +615,8 @@ Strict rules:
         periodLabel: periodLabel.slice(0, 24),
         periodEndDate,
         valueType,
+        guidanceBasis: entryGuidanceBasis,
+        ...(entryDerivationBasis ? { derivationBasis: entryDerivationBasis } : {}),
         currentRange,
         isHistorical: Boolean(rawEntry.isHistorical),
         derivedFromDriverIds: linkedDriverIds,

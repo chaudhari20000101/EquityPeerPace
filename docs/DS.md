@@ -1,7 +1,7 @@
 # EquityPeerPace — Design Specification (DS)
 
 **Document ID:** EPP-DS-001  
-**Version:** 1.3  
+**Version:** 1.4  
 **Product:** EquityPeerPace  
 **Stack:** React 19, TypeScript, Vite, Tailwind CSS v4, Recharts 3, jsPDF, Express.js, Cheerio
 
@@ -55,9 +55,16 @@ EquityPeerPace follows a lightweight **Local-First SPA + Stateless Proxy** archi
 
 - **Legacy Migration:** On `loadLocalWorkspaceFromDb()`, if `equitypeerpace-local-db` is empty and a legacy `peerpace-local-db` exists, EquityPeerPace copies stored peers and `activeTickers` forward automatically.
 
-### 2.2 Guidance Storage & Legacy Key Migration
+### 2.2 Guidance Storage, Enhanced Schema & Legacy Key Migration
 - **Primary Key:** `equitypeerpace:guidance:v2` in `window.localStorage`.
 - **Legacy Migration:** On `loadStoredGuidanceMap()`, if `equitypeerpace:guidance:v2` is absent, EquityPeerPace checks legacy keys in order (`peerpace:guidance:v2`, then `peerlens:guidance:v2`), parses, normalizes, and writes the records forward into `equitypeerpace:guidance:v2` seamlessly.
+- **Expanded Guidance Types (`src/types/financial.ts`):**
+  - `GuidanceMetric` (10 metrics): `'sales' | 'opm' | 'ebitda' | 'net_profit' | 'eps' | 'capex' | 'borrowings' | 'gross_npa' | 'net_npa' | 'inventory_days'`
+  - `GuidanceValueType`: `'growth_pct' | 'margin_pct' | 'absolute_cr' | 'eps_inr' | 'days'`
+  - `GuidanceBasis`: `'direct' | 'estimated'` (paired with optional `derivationBasis?: string` on entries, revisions, chart markers, heatmap cells, and drift details)
+  - `GuidanceSourceType` (7 types): `'concall' | 'presentation' | 'business_update' | 'quarterly_report' | 'annual_report' | 'exchange_filing' | 'other'`
+  - **Structured Speaker Attribution:** Optional `speakerName?: string` and `speakerDesignation?: string` alongside backward-compatible `speaker: string` (`parseSpeakerAttribution` handles `"Name (Designation)"`, `"Name, Designation"`, `"Name - Designation"`, `"Name · Designation"`, and role-only strings).
+- **Non-Destructive Merge (`mergeManagementGuidance`):** Combines incoming AI-extracted or LLM-imported records with existing local records per ticker by matching `(metric, frequency, periodEndDate)` entries, deduplicating revisions by `(asOfQuarter, reportedDate, low, high)`, recomputing chronological revision directions (`recomputeRevisionDirections`), preserving manual entries and `derivationBasis` rationales, and unioning drivers/sources.
 
 ### 2.3 Portable Workspace Snapshot (`EquityPeerPaceWorkspaceSnapshot`, v1)
 
@@ -94,17 +101,23 @@ Import validation (`parseWorkspaceImportJson`) enforces:
 
 ## 3. Core Analytical Algorithms
 
-### 3.1 Guidance Drift Formula (`computeGuidanceDriftSeries`)
-For each of the company's last 4 reported quarterly columns in Screener.in (`quarters`), EquityPeerPace aligns quarterly guidance entries (within `±20` days of quarter-end) and resolves growth/margin/absolute targets into chart-native units (`Low`, `Mid`, `High`):
+### 3.1 Guidance Evaluation, H1/H2 Mapping & Direction-Aware Drift (`src/utils/guidance.ts`)
+- **Screener Table Routing (`getScreenerTableForGuidanceMetric`):** Routes actual lookups across `quarters` (`sales`, `opm`, `ebitda`, `net_profit`, `eps`, `gross_npa`, `net_npa`), `profitLoss` (yearly P&L), `balanceSheet` (`borrowings`, `capex`/CWIP), and `ratios` (`inventory_days`), and maps chart overlays across all matching panes (`getGuidanceMappingForChartMetric`, including yearly NPA onto quarterly NPA panes).
+- **H1/H2 Ending-Quarter Normalization (`normalizeHalfYearPeriodLabel` & `resolveGuidancePeriodDate`):** Maps `H1 FYxx → Sep 20(xx-1) (YYYY-09-30)` and `H2 FYxx → Mar 20xx (YYYY-03-31)` as `frequency: 'quarterly'` and `guidanceBasis: 'estimated'` with an automatic derivation note, aligning with the +45-day chart reporting lag.
+- **Direction-Aware Verdicts (`isLowerBetterMetric` & `evaluateEntryPromiseVsDelivery`):**
+  - Higher-is-better (`sales`, `opm`, `ebitda`, `net_profit`, `eps`, `capex`): `actual > high` → **Beat**, `actual < low` → **Missed**, otherwise **In-Range**.
+  - Lower-is-better (`borrowings`, `gross_npa`, `net_npa`, `inventory_days`): `actual < low` → **Beat**, `actual > high` → **Missed**, otherwise **In-Range**.
+- **Guidance Drift Formula (`computeGuidanceDriftSeries`):** For each of the company's last 4 reported quarterly columns in Screener.in (`quarters`), EquityPeerPace aligns quarterly guidance entries (within `±20` days of quarter-end) and resolves growth/margin/absolute/days targets into chart-native units (`Low`, `Mid`, `High`):
 
 $$\text{Drift \%} = \text{round}_1\left(\frac{\text{Actual} - \text{Mid}}{|\text{Mid}|} \times 100\right)$$
 
 - **Zero-Midpoint Guard:** If `Mid === 0`, `driftPct` returns `null` (prevents `Infinity` / `NaN`).
-- **Per-Metric Bias Classification:**
-  - `avgDriftPct > +1.0%` → **Conservative** (actuals consistently exceed midpoint)
-  - `avgDriftPct < -1.0%` → **Aggressive** (actuals consistently trail midpoint)
-  - `-1.0% <= avgDriftPct <= +1.0%` → **Aligned**
+- **Direction-Aware Bias Classification:** Let `signedFavorableDrift = isLowerBetterMetric(metric) ? -avgDriftPct : avgDriftPct`:
+  - `signedFavorableDrift > +1.0%` → **Conservative** (actuals consistently beat guidance)
+  - `signedFavorableDrift < -1.0%` → **Aggressive** (actuals consistently miss guidance)
+  - `-1.0% <= signedFavorableDrift <= +1.0%` → **Aligned**
   - `evaluatedQuarters === 0` → **Unrated**
+- **Dynamic Active Metrics (`activeMetrics`):** Both `computeGuidanceReliabilityHeatmap` and `computeGuidanceDriftSeries` always emit the 4 core P&L metrics (`CORE_GUIDANCE_METRICS`) and dynamically append any of the 6 expanded metrics that have entries for that peer.
 
 ### 3.2 Peer Radar Normalization (`computePeerRadarMetrics`)
 1. **Metric Extraction per Peer:**
