@@ -22,6 +22,16 @@ import {
   parsePriceHistoryCsv,
 } from './server/yahooFinance.ts';
 import { extractManagementGuidance } from './server/guidanceService.ts';
+import {
+  fetchScreenerIndustryCompanies,
+  fetchScreenerMarketDirectory,
+  parseUploadedScreenerMarketHtml,
+  validateScreenerMarketPath,
+} from './server/screenerMarket.ts';
+import type {
+  ScreenerIndustryDetailResponse,
+  ScreenerMarketDirectoryResponse,
+} from './src/types/financial.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,6 +48,8 @@ interface CacheEntry<T> {
 const PEER_CACHE_TTL_MS = 5 * 60 * 1000;
 const HTML_IMPORT_CACHE_TTL_MS = 30 * 60 * 1000;
 const GUIDANCE_CACHE_TTL_MS = 15 * 60 * 1000;
+const MARKET_DIRECTORY_CACHE_TTL_MS = 30 * 60 * 1000;
+const MARKET_INDUSTRY_CACHE_TTL_MS = 15 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 120;
 const UPSTREAM_MIN_SPACING_MS = 1200;
 const BATCH_PACING_DELAY_MS = 1500;
@@ -45,6 +57,8 @@ const MAX_HTML_IMPORT_FILES = 15;
 
 const peerCache = new Map<string, CacheEntry<CompanyPeerData>>();
 const guidanceCache = new Map<string, CacheEntry<ManagementGuidance>>();
+const marketDirectoryCache = new Map<string, CacheEntry<ScreenerMarketDirectoryResponse>>();
+const marketIndustryCache = new Map<string, CacheEntry<ScreenerIndustryDetailResponse>>();
 
 // Server-side polite pacing queue to prevent concurrent burst hits to Screener.in / Yahoo Finance
 let pacingTail: Promise<void> = Promise.resolve();
@@ -197,7 +211,10 @@ async function startServer(): Promise<void> {
   const defaultJsonParser = express.json({ limit: '256kb' });
 
   app.use((req, res, next) => {
-    if (req.path === '/api/peers/import-html') {
+    if (
+      req.path === '/api/peers/import-html' ||
+      req.path === '/api/screener/market/import-html'
+    ) {
       htmlImportJsonParser(req, res, next);
     } else if (req.path === '/api/peer/import-price-csv') {
       csvImportJsonParser(req, res, next);
@@ -629,6 +646,116 @@ async function startServer(): Promise<void> {
       const status =
         msg.includes('GEMINI_API_KEY') || msg.includes('PERMISSION_DENIED') ? 503 : 500;
       res.status(status).json({ error: msg });
+    }
+  });
+
+  // Screener.in /market/ industry directory (public page, cached 30m in memory)
+  app.get('/api/screener/market', async (req: Request, res: Response) => {
+    try {
+      const bypassCache = req.query.refresh === 'true';
+      if (!bypassCache) {
+        const cached = getCached(marketDirectoryCache, 'directory');
+        if (cached) {
+          res.json({ ...cached, fromCache: true });
+          return;
+        }
+      }
+
+      await acquireUpstreamPacingSlot();
+      const directory = await fetchScreenerMarketDirectory();
+      setCached(marketDirectoryCache, 'directory', directory, MARKET_DIRECTORY_CACHE_TTL_MS);
+      res.json(directory);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Unable to load Screener.in industry directory right now.';
+      const rateLimited = isRateLimitedMessage(msg);
+      res.status(rateLimited ? 429 : 502).json({ error: msg, rateLimited });
+    }
+  });
+
+  // Screener.in /market/<industry>/ company listing (strict SSRF allowlist on path/URL)
+  app.get('/api/screener/market/industry', async (req: Request, res: Response) => {
+    try {
+      const rawTarget =
+        typeof req.query.url === 'string' && req.query.url.trim()
+          ? req.query.url
+          : typeof req.query.path === 'string'
+            ? req.query.path
+            : '';
+
+      let validated;
+      try {
+        validated = validateScreenerMarketPath(rawTarget, req.query.page);
+      } catch (validationErr) {
+        res.status(400).json({
+          error:
+            validationErr instanceof Error
+              ? validationErr.message
+              : 'Invalid Screener.in market path.',
+        });
+        return;
+      }
+
+      if (validated.path === '/market/') {
+        res.status(400).json({
+          error: 'Select a specific Screener.in industry path under /market/.',
+        });
+        return;
+      }
+
+      const bypassCache = req.query.refresh === 'true';
+      const cacheKey = `${validated.path}:p${validated.page}`;
+      if (!bypassCache) {
+        const cached = getCached(marketIndustryCache, cacheKey);
+        if (cached) {
+          res.json({ ...cached, fromCache: true });
+          return;
+        }
+      }
+
+      await acquireUpstreamPacingSlot();
+      const detail = await fetchScreenerIndustryCompanies(validated.path, validated.page);
+      setCached(marketIndustryCache, cacheKey, detail, MARKET_INDUSTRY_CACHE_TTL_MS);
+      res.json(detail);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Unable to load companies for this Screener.in industry.';
+      const rateLimited = isRateLimitedMessage(msg);
+      res.status(rateLimited ? 429 : 502).json({ error: msg, rateLimited });
+    }
+  });
+
+  // Offline saved Screener.in /market/ HTML upload parser (directory or industry table)
+  app.post('/api/screener/market/import-html', (req: Request, res: Response) => {
+    try {
+      const body = req.body as { html?: unknown; fileName?: unknown };
+      if (typeof body?.html !== 'string' || body.html.trim().length < 200) {
+        res.status(400).json({
+          error: 'Upload a complete saved Screener.in /market/ or industry HTML page.',
+        });
+        return;
+      }
+
+      const rawLabel =
+        typeof body.fileName === 'string' && body.fileName.trim()
+          ? body.fileName
+              .replace(/\.html?$/i, '')
+              .replace(/[^A-Za-z0-9_-]+/g, '-')
+              .slice(0, 48)
+          : 'uploaded';
+
+      const parsed = parseUploadedScreenerMarketHtml(body.html, `/market/uploaded/${rawLabel}/`);
+      res.json(parsed);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Unable to parse the uploaded Screener.in market HTML page.';
+      res.status(400).json({ error: msg });
     }
   });
 

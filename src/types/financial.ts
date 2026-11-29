@@ -604,6 +604,75 @@ export interface PeerRadarChartData {
   hasAnyMetricData: boolean;
 }
 
+export interface SavedPeerList {
+  id: string;
+  name: string;
+  tickers: string[];
+  sectorTag?: string;
+  notes?: string;
+  pinned?: boolean;
+  sourceIndustryPath?: string;
+  sourceIndustryName?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ScreenerMarketBreadcrumb {
+  label: string;
+  path: string;
+  url: string;
+}
+
+export interface ScreenerMarketIndustry {
+  path: string;
+  url: string;
+  name: string;
+  companyCount: number | null;
+  totalMarketCapCr: number | null;
+  medianMarketCapCr: number | null;
+  medianPe: number | null;
+  salesGrowthPct: number | null;
+  opmPct: number | null;
+  rocePct: number | null;
+  return1yPct: number | null;
+}
+
+export interface ScreenerMarketCompany {
+  name: string;
+  ticker: string;
+  screenerPath: string;
+  screenerUrl: string;
+  isConsolidated: boolean;
+  isBseNumericCode: boolean;
+  cmp: number | null;
+  pe: number | null;
+  marketCapCr: number | null;
+  divYieldPct: number | null;
+  npQtrCr: number | null;
+  qtrProfitVarPct: number | null;
+  salesQtrCr: number | null;
+  qtrSalesVarPct: number | null;
+  rocePct: number | null;
+}
+
+export interface ScreenerMarketDirectoryResponse {
+  industries: ScreenerMarketIndustry[];
+  fetchedAt: string;
+  fromCache?: boolean;
+}
+
+export interface ScreenerIndustryDetailResponse {
+  industryPath: string;
+  industryUrl: string;
+  industryName: string;
+  breadcrumbs: ScreenerMarketBreadcrumb[];
+  companies: ScreenerMarketCompany[];
+  page: number;
+  totalPages: number;
+  fetchedAt: string;
+  fromCache?: boolean;
+}
+
 export interface EquityPeerPaceWorkspaceSnapshot {
   app: 'EquityPeerPace' | 'PeerPace';
   schemaVersion: number;
@@ -611,10 +680,12 @@ export interface EquityPeerPaceWorkspaceSnapshot {
   activeTickers: string[];
   peers: Record<string, CompanyPeerData>;
   guidanceByTicker: Record<string, ManagementGuidance>;
+  savedPeerLists?: SavedPeerList[];
 }
 
 export interface LocalCacheStatusSummary {
   cachedPeerCount: number;
+  savedListCount?: number;
   lastSavedAt: string | null;
   source: 'indexeddb' | 'memory' | 'imported';
 }

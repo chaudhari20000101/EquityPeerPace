@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BarChart3, Upload } from 'lucide-react';
 import type {
   ChartPaneConfig,
   CompanyPeerData,
@@ -16,6 +15,7 @@ import type {
   PeerFetchProgressState,
   PeerQueueItemStatus,
   ProjectedPeriodColumn,
+  SavedPeerList,
   SinglePeerApiResponse,
   TimeframeRange,
 } from './types/financial.ts';
@@ -47,17 +47,26 @@ import {
 } from './utils/guidancePrompt.ts';
 import {
   createWorkspaceExportJson,
+  deletePeerListFromLocalDb,
   loadLocalWorkspaceFromDb,
   parseWorkspaceImportJson,
   saveActiveTickersToLocalDb,
+  saveAllPeerListsToLocalDb,
+  savePeerListToLocalDb,
   savePeersToLocalDb,
+  sortSavedPeerLists,
 } from './utils/localWorkspaceDb.ts';
 import {
   generateReadOnlySnapshotHtml,
   getSnapshotExportFilename,
 } from './utils/htmlSnapshotExport.ts';
 import { TopBar } from './components/TopBar.tsx';
-import { PEER_PRESETS, PeerBasketBar } from './components/PeerBasketBar.tsx';
+import { PeerBasketBar } from './components/PeerBasketBar.tsx';
+import { PeerStudyLauncher } from './components/PeerStudyLauncher.tsx';
+import {
+  ScreenerMarketExplorerModal,
+  type SaveMarketPeerListPayload,
+} from './components/ScreenerMarketExplorerModal.tsx';
 import { FetchProgressBanner } from './components/FetchProgressBanner.tsx';
 import { ImportScreenerHtmlModal } from './components/ImportScreenerHtmlModal.tsx';
 import { ImportPriceCsvModal } from './components/ImportPriceCsvModal.tsx';
@@ -73,7 +82,6 @@ import { ScreenerTables } from './components/ScreenerTables.tsx';
 import { PeerComparisonMatrix } from './components/PeerComparisonMatrix.tsx';
 import { DocumentationModal } from './components/DocumentationModal.tsx';
 
-const DEFAULT_TICKERS = ['TRENT', 'V2RETAIL', 'VMART', 'STYLEBAAZA'];
 const INTER_STOCK_PACING_MS = 1500;
 
 const IDLE_PROGRESS_STATE: PeerFetchProgressState = {
@@ -215,17 +223,28 @@ function isHistoricalPeriodForPeer(
 }
 
 export default function App() {
-  const [tickers, setTickers] = useState<string[]>(DEFAULT_TICKERS);
+  const [tickers, setTickers] = useState<string[]>([]);
   const [peers, setPeers] = useState<CompanyPeerData[]>([]);
+  const [cachedPeersByTicker, setCachedPeersByTicker] = useState<Record<string, CompanyPeerData>>(
+    {},
+  );
+  const [savedPeerLists, setSavedPeerLists] = useState<SavedPeerList[]>([]);
+  const [activeListId, setActiveListId] = useState<string | null>(null);
+  const [isLauncherOpen, setIsLauncherOpen] = useState<boolean>(true);
+  const [marketExplorerModal, setMarketExplorerModal] = useState<{
+    open: boolean;
+    initialTickers?: string[];
+  }>({ open: false });
+
   const [fetchErrors, setFetchErrors] = useState<PeerFetchError[]>([]);
   const [validationError, setValidationError] = useState<string | null>(null);
-  const [isLoadingPeers, setIsLoadingPeers] = useState<boolean>(true);
+  const [isLoadingPeers, setIsLoadingPeers] = useState<boolean>(false);
 
   const [timeframe, setTimeframe] = useState<TimeframeRange>('3y');
   const [fairComparison, setFairComparison] = useState<boolean>(true);
   const [multiYAxis, setMultiYAxis] = useState<boolean>(false);
   const [reportingLagEnabled, setReportingLagEnabled] = useState<boolean>(true);
-  const [focalTicker, setFocalTicker] = useState<string | null>(DEFAULT_TICKERS[0]);
+  const [focalTicker, setFocalTicker] = useState<string | null>(null);
 
   const [panes, setPanes] = useState<ChartPaneConfig[]>(DEFAULT_PANES);
   const [hasCustomizedPanes, setHasCustomizedPanes] = useState(false);
@@ -274,6 +293,7 @@ export default function App() {
   const [isDocsOpen, setIsDocsOpen] = useState<boolean>(false);
   const [localCacheStatus, setLocalCacheStatus] = useState<LocalCacheStatusSummary>({
     cachedPeerCount: 0,
+    savedListCount: 0,
     lastSavedAt: null,
     source: 'indexeddb',
   });
@@ -425,7 +445,7 @@ export default function App() {
               body: JSON.stringify({
                 ticker,
                 range: '5y',
-                refresh: refresh || Boolean(onlyTickers),
+                refresh,
               }),
             });
 
@@ -459,17 +479,20 @@ export default function App() {
               }
 
               // Persist newly fetched peer immediately in Browser IndexedDB so future sessions reload offline
-              localCacheByTickerRef.current = {
+              const nextCache = {
                 ...localCacheByTickerRef.current,
                 [fetchedPeer.ticker]: fetchedPeer,
               };
-              const cachedCount = Object.keys(localCacheByTickerRef.current).length;
+              localCacheByTickerRef.current = nextCache;
+              setCachedPeersByTicker(nextCache);
+              const cachedCount = Object.keys(nextCache).length;
               void savePeersToLocalDb([fetchedPeer]).then((savedAt) => {
-                setLocalCacheStatus({
+                setLocalCacheStatus((prev) => ({
+                  ...prev,
                   cachedPeerCount: cachedCount,
                   lastSavedAt: savedAt ?? fetchedPeer.fetchedAt,
                   source: 'indexeddb',
-                });
+                }));
               });
 
               // Progressively merge the newly loaded peer into state so charts render immediately
@@ -553,7 +576,7 @@ export default function App() {
     [],
   );
 
-  // Startup: hydrate saved stocks and active basket from Browser IndexedDB before fetching live
+  // Startup: hydrate cached stocks and saved peer lists from Browser IndexedDB ONLY (zero automatic network fetches)
   useEffect(() => {
     let cancelled = false;
 
@@ -562,28 +585,23 @@ export default function App() {
       if (cancelled) return;
 
       localCacheByTickerRef.current = stored.peersByTicker;
+      setCachedPeersByTicker(stored.peersByTicker);
+      setSavedPeerLists(stored.savedPeerLists);
+
       const cachedCount = Object.keys(stored.peersByTicker).length;
       setLocalCacheStatus({
         cachedPeerCount: cachedCount,
+        savedListCount: stored.savedPeerLists.length,
         lastSavedAt: stored.lastSavedAt,
         source: stored.supported ? 'indexeddb' : 'memory',
       });
-
-      const initialTickers =
-        stored.activeTickers !== null && stored.activeTickers.length > 0
-          ? stored.activeTickers
-          : DEFAULT_TICKERS;
-
-      setTickers(initialTickers);
-      setFocalTicker(initialTickers[0] ?? null);
-      void loadPeers(initialTickers);
     }
 
     void hydrateWorkspace();
     return () => {
       cancelled = true;
     };
-  }, [loadPeers]);
+  }, []);
 
   const availableMetrics = useMemo(() => getAvailableMetricOptions(peers), [peers]);
 
@@ -658,6 +676,7 @@ export default function App() {
     }
 
     setValidationError(null);
+    setIsLauncherOpen(false);
     setTickers(merged);
     void saveActiveTickersToLocalDb(merged);
     if (merged.length > 1) {
@@ -684,6 +703,8 @@ export default function App() {
       peersRef.current = [];
       setFetchErrors([]);
       setFocalTicker(null);
+      setActiveListId(null);
+      setIsLauncherOpen(true);
       setValidationError(null);
       setIsLoadingPeers(false);
       setFetchProgress(IDLE_PROGRESS_STATE);
@@ -691,7 +712,17 @@ export default function App() {
     }
 
     setValidationError(null);
-    void loadPeers(next);
+    const remainingPeers = orderPeersByTickers(
+      peersRef.current.filter((p) => next.includes(p.ticker)),
+      next,
+    );
+    peersRef.current = remainingPeers;
+    setPeers(remainingPeers);
+    setFocalTicker((prev) =>
+      prev && remainingPeers.some((p) => p.ticker === prev)
+        ? prev
+        : remainingPeers[0]?.ticker ?? next[0] ?? null,
+    );
   };
 
   const handleClearAll = () => {
@@ -707,19 +738,195 @@ export default function App() {
     setFocalTicker(null);
     setSoloTicker(null);
     setHiddenTickers(new Set());
+    setActiveListId(null);
+    setIsLauncherOpen(true);
     setIsLoadingPeers(false);
     setFetchProgress(IDLE_PROGRESS_STATE);
   };
 
-  const handleSelectPreset = (presetTickers: string[]) => {
+  const handleOpenStudyList = (params: {
+    tickers: string[];
+    listId?: string | null;
+    mode: 'cached-only' | 'fetch-missing';
+  }) => {
+    const targetTickers = Array.from(new Set(params.tickers)).slice(0, 15);
+    if (targetTickers.length === 0) return;
+
     setValidationError(null);
     setPeerImportNotice(null);
-    setTickers(presetTickers);
-    void saveActiveTickersToLocalDb(presetTickers);
+    setFetchErrors([]);
     setHiddenTickers(new Set());
     setSoloTicker(null);
-    setFocalTicker(presetTickers[0] ?? null);
-    void loadPeers(presetTickers);
+    setActiveListId(params.listId ?? null);
+    setTickers(targetTickers);
+    setIsLauncherOpen(false);
+    void saveActiveTickersToLocalDb(targetTickers);
+
+    if (params.mode === 'cached-only') {
+      abortControllerRef.current?.abort();
+      activeRequestIdRef.current++;
+      setIsLoadingPeers(false);
+      setFetchProgress(IDLE_PROGRESS_STATE);
+
+      const cachedPeers = orderPeersByTickers(
+        targetTickers
+          .map((t) => localCacheByTickerRef.current[t])
+          .filter((p): p is CompanyPeerData => Boolean(p)),
+        targetTickers,
+      );
+      peersRef.current = cachedPeers;
+      setPeers(cachedPeers);
+      setFocalTicker(cachedPeers[0]?.ticker ?? targetTickers[0] ?? null);
+      return;
+    }
+
+    setFocalTicker(targetTickers[0] ?? null);
+    void loadPeers(targetTickers);
+  };
+
+  const handleFetchMissingTickers = (missingTickers: string[]) => {
+    if (missingTickers.length === 0) return;
+    setValidationError(null);
+    void loadPeers(tickers, { refresh: false, onlyTickers: missingTickers });
+  };
+
+  const upsertSavedPeerList = (list: SavedPeerList, noticeMessage?: string): SavedPeerList => {
+    setSavedPeerLists((prev) => {
+      const next = sortSavedPeerLists([...prev.filter((item) => item.id !== list.id), list]);
+      setLocalCacheStatus((status) => ({
+        ...status,
+        savedListCount: next.length,
+        lastSavedAt: list.updatedAt,
+      }));
+      return next;
+    });
+    void savePeerListToLocalDb(list);
+    if (noticeMessage) {
+      setPeerImportNotice({ kind: 'success', message: noticeMessage });
+    }
+    return list;
+  };
+
+  const handleCreatePeerList = (input: {
+    name: string;
+    tickers: string[];
+    sectorTag?: string;
+    notes?: string;
+    sourceIndustryPath?: string;
+    sourceIndustryName?: string;
+  }): SavedPeerList | null => {
+    const cleanTickers = Array.from(new Set(input.tickers)).slice(0, 15);
+    const cleanName = input.name.trim();
+    if (!cleanName || cleanTickers.length === 0) return null;
+
+    const now = new Date().toISOString();
+    const newList: SavedPeerList = {
+      id: `list-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: cleanName,
+      tickers: cleanTickers,
+      ...(input.sectorTag?.trim() ? { sectorTag: input.sectorTag.trim() } : {}),
+      ...(input.notes?.trim() ? { notes: input.notes.trim() } : {}),
+      ...(input.sourceIndustryPath ? { sourceIndustryPath: input.sourceIndustryPath } : {}),
+      ...(input.sourceIndustryName ? { sourceIndustryName: input.sourceIndustryName } : {}),
+      pinned: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    return upsertSavedPeerList(
+      newList,
+      `Saved peer list "${newList.name}" (${newList.tickers.length} ${
+        newList.tickers.length === 1 ? 'stock' : 'stocks'
+      }) locally in IndexedDB.`,
+    );
+  };
+
+  const handleSaveFromMarketExplorer = (
+    payload: SaveMarketPeerListPayload,
+  ): SavedPeerList | null => {
+    const saved = handleCreatePeerList({
+      name: payload.name,
+      tickers: payload.tickers,
+      sectorTag: payload.sectorTag,
+      notes: payload.notes,
+      sourceIndustryPath: payload.sourceIndustryPath,
+      sourceIndustryName: payload.sourceIndustryName,
+    });
+    if (!saved) return null;
+
+    if (payload.openStudyAfterSave) {
+      const cachedCount = saved.tickers.filter((t) =>
+        Boolean(localCacheByTickerRef.current[t]),
+      ).length;
+      handleOpenStudyList({
+        tickers: saved.tickers,
+        listId: saved.id,
+        mode: cachedCount === saved.tickers.length ? 'cached-only' : 'fetch-missing',
+      });
+    }
+    return saved;
+  };
+
+  const handleSaveCurrentBasketAsList = (
+    name: string,
+    sectorTag?: string,
+  ): SavedPeerList | null => {
+    if (tickers.length === 0) return null;
+    const saved = handleCreatePeerList({
+      name,
+      tickers,
+      sectorTag,
+    });
+    if (saved) {
+      setActiveListId(saved.id);
+    }
+    return saved;
+  };
+
+  const handleUpdatePeerList = (updated: SavedPeerList) => {
+    upsertSavedPeerList(updated, `Updated peer list "${updated.name}".`);
+  };
+
+  const handleDeletePeerList = (id: string) => {
+    const target = savedPeerLists.find((l) => l.id === id);
+    setSavedPeerLists((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      setLocalCacheStatus((status) => ({
+        ...status,
+        savedListCount: next.length,
+      }));
+      return next;
+    });
+    if (activeListId === id) {
+      setActiveListId(null);
+    }
+    void deletePeerListFromLocalDb(id);
+    if (target) {
+      setPeerImportNotice({ kind: 'success', message: `Deleted saved list "${target.name}".` });
+    }
+  };
+
+  const handleDuplicatePeerList = (id: string) => {
+    const original = savedPeerLists.find((l) => l.id === id);
+    if (!original) return;
+    handleCreatePeerList({
+      name: `${original.name} (Copy)`,
+      tickers: original.tickers,
+      sectorTag: original.sectorTag,
+      notes: original.notes,
+      sourceIndustryPath: original.sourceIndustryPath,
+      sourceIndustryName: original.sourceIndustryName,
+    });
+  };
+
+  const handleTogglePinPeerList = (id: string) => {
+    const target = savedPeerLists.find((l) => l.id === id);
+    if (!target) return;
+    upsertSavedPeerList({
+      ...target,
+      pinned: !target.pinned,
+      updatedAt: new Date().toISOString(),
+    });
   };
 
   const handleRefreshLive = () => {
@@ -728,6 +935,7 @@ export default function App() {
       return;
     }
     setValidationError(null);
+    setIsLauncherOpen(false);
     void loadPeers(tickers, { refresh: true });
   };
 
@@ -774,17 +982,20 @@ export default function App() {
     setFocalTicker(result.ticker);
     const updatedPeer = nextPeers.find((p) => p.ticker === result.ticker);
     if (updatedPeer) {
-      localCacheByTickerRef.current = {
+      const nextCache = {
         ...localCacheByTickerRef.current,
         [updatedPeer.ticker]: updatedPeer,
       };
-      const cachedCount = Object.keys(localCacheByTickerRef.current).length;
+      localCacheByTickerRef.current = nextCache;
+      setCachedPeersByTicker(nextCache);
+      const cachedCount = Object.keys(nextCache).length;
       void savePeersToLocalDb([updatedPeer]).then((savedAt) => {
-        setLocalCacheStatus({
+        setLocalCacheStatus((prev) => ({
+          ...prev,
           cachedPeerCount: cachedCount,
           lastSavedAt: savedAt ?? new Date().toISOString(),
           source: 'indexeddb',
-        });
+        }));
       });
     }
     setPeerImportNotice({
@@ -818,6 +1029,7 @@ export default function App() {
     peersRef.current = nextPeers;
     setTickers(mergedTickers);
     setPeers(nextPeers);
+    setIsLauncherOpen(false);
     setValidationError(null);
 
     if (result.peers.length > 0) {
@@ -826,13 +1038,15 @@ export default function App() {
         cacheCopy[p.ticker] = p;
       }
       localCacheByTickerRef.current = cacheCopy;
+      setCachedPeersByTicker(cacheCopy);
       const cachedCount = Object.keys(cacheCopy).length;
       void savePeersToLocalDb(result.peers).then((savedAt) => {
-        setLocalCacheStatus({
+        setLocalCacheStatus((prev) => ({
+          ...prev,
           cachedPeerCount: cachedCount,
           lastSavedAt: savedAt ?? new Date().toISOString(),
           source: 'indexeddb',
-        });
+        }));
       });
     }
     void saveActiveTickersToLocalDb(mergedTickers);
@@ -1354,6 +1568,7 @@ export default function App() {
       activeTickers: tickers,
       peersByTicker: mergedPeersByTicker,
       guidanceByTicker,
+      savedPeerLists,
     });
     const blob = new Blob([jsonText], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -1370,7 +1585,9 @@ export default function App() {
       kind: 'success',
       message: `Saved EquityPeerPace workspace JSON (${peerCount} ${
         peerCount === 1 ? 'stock' : 'stocks'
-      } + guidance history) to your computer.`,
+      }, ${savedPeerLists.length} peer ${
+        savedPeerLists.length === 1 ? 'list' : 'lists'
+      }, and guidance history) to your computer.`,
     });
   };
 
@@ -1421,6 +1638,21 @@ export default function App() {
       const parsed = parseWorkspaceImportJson(rawJsonText);
       setValidationError(null);
 
+      let nextSavedListsCount = savedPeerLists.length;
+      if (parsed.savedListCount > 0) {
+        const mergedById = new Map<string, SavedPeerList>();
+        for (const existing of savedPeerLists) {
+          mergedById.set(existing.id, existing);
+        }
+        for (const importedList of parsed.savedPeerLists) {
+          mergedById.set(importedList.id, importedList);
+        }
+        const mergedLists = sortSavedPeerLists(Array.from(mergedById.values()));
+        nextSavedListsCount = mergedLists.length;
+        setSavedPeerLists(mergedLists);
+        void saveAllPeerListsToLocalDb(parsed.savedPeerLists);
+      }
+
       // Merge imported stocks into local IndexedDB cache
       if (parsed.peerCount > 0) {
         const mergedCache: Record<string, CompanyPeerData> = {
@@ -1428,6 +1660,7 @@ export default function App() {
           ...parsed.peersByTicker,
         };
         localCacheByTickerRef.current = mergedCache;
+        setCachedPeersByTicker(mergedCache);
 
         const nextTickers =
           parsed.activeTickers.length > 0 ? parsed.activeTickers : Object.keys(parsed.peersByTicker);
@@ -1444,6 +1677,7 @@ export default function App() {
         peersRef.current = orderedPeers;
         setPeers(orderedPeers);
         setFocalTicker(orderedPeers[0]?.ticker ?? nextTickers[0] ?? null);
+        setIsLauncherOpen(false);
 
         const totalCached = Object.keys(mergedCache).length;
         void Promise.all([
@@ -1452,10 +1686,18 @@ export default function App() {
         ]).then(([savedAt]) => {
           setLocalCacheStatus({
             cachedPeerCount: totalCached,
+            savedListCount: nextSavedListsCount,
             lastSavedAt: savedAt ?? new Date().toISOString(),
             source: 'imported',
           });
         });
+      } else if (parsed.savedListCount > 0) {
+        setLocalCacheStatus((prev) => ({
+          ...prev,
+          savedListCount: nextSavedListsCount,
+          lastSavedAt: new Date().toISOString(),
+          source: 'imported',
+        }));
       }
 
       if (parsed.guidanceCount > 0) {
@@ -1465,17 +1707,24 @@ export default function App() {
         }));
       }
 
+      const parts: string[] = [];
+      if (parsed.peerCount > 0) {
+        parts.push(`${parsed.peerCount} ${parsed.peerCount === 1 ? 'stock' : 'stocks'}`);
+      }
+      if (parsed.savedListCount > 0) {
+        parts.push(
+          `${parsed.savedListCount} saved peer ${parsed.savedListCount === 1 ? 'list' : 'lists'}`,
+        );
+      }
+      if (parsed.guidanceCount > 0) {
+        parts.push(
+          `${parsed.guidanceCount} guidance ${parsed.guidanceCount === 1 ? 'record' : 'records'}`,
+        );
+      }
+
       setPeerImportNotice({
         kind: 'success',
-        message: `Loaded EquityPeerPace workspace: ${parsed.peerCount} ${
-          parsed.peerCount === 1 ? 'stock' : 'stocks'
-        }${
-          parsed.guidanceCount > 0
-            ? ` and ${parsed.guidanceCount} guidance ${
-                parsed.guidanceCount === 1 ? 'record' : 'records'
-              }`
-            : ''
-        } saved locally.`,
+        message: `Loaded EquityPeerPace workspace: ${parts.join(', ')} saved locally.`,
       });
     } catch (err) {
       setValidationError(
@@ -1579,6 +1828,10 @@ export default function App() {
       <PeerBasketBar
         tickers={tickers}
         peers={peers}
+        cachedPeersByTicker={cachedPeersByTicker}
+        savedPeerLists={savedPeerLists}
+        activeListId={activeListId}
+        isLauncherOpen={isLauncherOpen}
         fetchErrors={fetchErrors}
         validationError={validationError}
         importNotice={peerImportNotice}
@@ -1593,7 +1846,13 @@ export default function App() {
         onAddTickers={handleAddTickers}
         onRemoveTicker={handleRemoveTicker}
         onClearAll={handleClearAll}
-        onSelectPreset={handleSelectPreset}
+        onOpenStudyList={handleOpenStudyList}
+        onToggleLauncher={() => setIsLauncherOpen((v) => !v)}
+        onOpenScreenerMarket={(initialTickers) =>
+          setMarketExplorerModal({ open: true, initialTickers })
+        }
+        onSaveCurrentBasketAsList={handleSaveCurrentBasketAsList}
+        onFetchMissingTickers={handleFetchMissingTickers}
         onRefreshLive={handleRefreshLive}
         onOpenImportHtml={handleOpenImportHtml}
         onOpenImportPriceCsv={handleOpenImportPriceCsv}
@@ -1613,7 +1872,7 @@ export default function App() {
         <FetchProgressBanner progress={fetchProgress} onStop={handleStopFetching} />
 
         {isLoadingPeers && peers.length === 0 ? (
-          /* Clean Skeleton Loading State shown only until the very first stock resolves */
+          /* Clean Skeleton Loading State shown only while an explicitly triggered study fetch resolves its first stock */
           <div className="space-y-6" aria-busy="true" aria-label="Loading live peer financial data">
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-5 space-y-3">
               <div className="h-5 w-64 bg-slate-200 dark:bg-slate-800 rounded animate-pulse" />
@@ -1628,42 +1887,25 @@ export default function App() {
               <div className="h-56 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-5 animate-pulse" />
             </div>
           </div>
-        ) : peers.length === 0 ? (
-          /* Clean Empty State with Quick-Start Sector Presets & Saved HTML Import */
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-10 text-center max-w-2xl mx-auto my-8 space-y-4">
-            <div className="w-11 h-11 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 mx-auto flex items-center justify-center">
-              <BarChart3 className="w-5 h-5" aria-hidden="true" />
-            </div>
-            <div className="space-y-1.5">
-              <h1 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
-                Analyze 1 to 15 Indian Listed Stocks Side-by-Side
-              </h1>
-              <p className="text-sm text-slate-600 dark:text-slate-400 max-w-lg mx-auto">
-                Enter one or more NSE ticker symbols above, load a curated sector basket, or upload
-                saved Screener.in HTML pages directly if live requests are rate-limited.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
-              {PEER_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => handleSelectPreset(preset.tickers)}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors cursor-pointer"
-                >
-                  Load {preset.label} ({preset.tickers.join(', ')})
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => handleOpenImportHtml()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer"
-              >
-                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Import Saved Screener HTML</span>
-              </button>
-            </div>
-          </div>
+        ) : isLauncherOpen || peers.length === 0 ? (
+          <PeerStudyLauncher
+            savedPeerLists={savedPeerLists}
+            cachedPeersByTicker={cachedPeersByTicker}
+            guidanceByTicker={guidanceByTicker}
+            activeStudyPeerCount={peers.length}
+            onReturnToActiveStudy={peers.length > 0 ? () => setIsLauncherOpen(false) : undefined}
+            onOpenScreenerMarket={(initialTickers) =>
+              setMarketExplorerModal({ open: true, initialTickers })
+            }
+            onOpenStudyList={handleOpenStudyList}
+            onCreatePeerList={handleCreatePeerList}
+            onUpdatePeerList={handleUpdatePeerList}
+            onDeletePeerList={handleDeletePeerList}
+            onDuplicatePeerList={handleDuplicatePeerList}
+            onTogglePinPeerList={handleTogglePinPeerList}
+            onLoadWorkspaceJson={handleLoadWorkspaceJson}
+            onOpenImportHtml={() => handleOpenImportHtml()}
+          />
         ) : (
           <>
             <MultiPaneCharts
@@ -1778,6 +2020,14 @@ export default function App() {
         targetTicker={priceCsvModal.targetTicker}
         onClose={() => setPriceCsvModal({ open: false, targetTicker: null })}
         onImportSuccess={handlePriceCsvImportSuccess}
+      />
+
+      <ScreenerMarketExplorerModal
+        isOpen={marketExplorerModal.open}
+        cachedPeersByTicker={cachedPeersByTicker}
+        initialTickers={marketExplorerModal.initialTickers}
+        onClose={() => setMarketExplorerModal({ open: false })}
+        onSavePeerList={handleSaveFromMarketExplorer}
       />
 
       <DocumentationModal

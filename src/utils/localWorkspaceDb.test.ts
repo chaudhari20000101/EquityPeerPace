@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { CompanyPeerData, ManagementGuidance } from '../types/financial.ts';
+import type { CompanyPeerData, ManagementGuidance, SavedPeerList } from '../types/financial.ts';
 import {
   createWorkspaceExportJson,
+  formatFetchDateShort,
   formatLocalSaveTimestamp,
   isValidPeerData,
+  normalizeSavedPeerList,
   parseWorkspaceImportJson,
+  sortSavedPeerLists,
 } from './localWorkspaceDb.ts';
 
 function makeSamplePeer(ticker: string): CompanyPeerData {
@@ -141,3 +144,70 @@ test('formatLocalSaveTimestamp formats relative times accurately', () => {
   assert.equal(formatLocalSaveTimestamp(new Date(now - 3 * 3600_000).toISOString(), now), '3h ago');
   assert.equal(formatLocalSaveTimestamp(new Date(now - 2 * 86400_000).toISOString(), now), '2d ago');
 });
+
+test('savedPeerLists round-trip through workspace JSON export/import and sort pinned first', () => {
+  const listA: SavedPeerList = {
+    id: 'list-auto',
+    name: '2/3 Wheelers Core',
+    tickers: ['BAJAJ-AUTO', 'TVSMOTOR', 'EICHERMOT'],
+    sectorTag: 'Automobiles',
+    notes: 'Export recovery + EV scooter margin watch',
+    pinned: false,
+    sourceIndustryPath: '/market/IN02/IN0201/IN020101/IN020101002/',
+    sourceIndustryName: '2/3 Wheelers',
+    createdAt: '2026-11-26T00:00:00.000Z',
+    updatedAt: '2026-11-28T10:00:00.000Z',
+  };
+  const listB: SavedPeerList = {
+    id: 'list-retail',
+    name: 'Value Retail Core',
+    tickers: ['TRENT', 'V2RETAIL'],
+    pinned: true,
+    createdAt: '2026-11-25T00:00:00.000Z',
+    updatedAt: '2026-11-26T10:00:00.000Z',
+  };
+
+  const rawJson = createWorkspaceExportJson({
+    activeTickers: ['TRENT'],
+    peersByTicker: { TRENT: makeSamplePeer('TRENT') },
+    guidanceByTicker: {},
+    savedPeerLists: [listA, listB],
+  });
+
+  const parsed = parseWorkspaceImportJson(rawJson);
+  assert.equal(parsed.savedListCount, 2);
+  // Pinned list should sort before unpinned even if older
+  assert.equal(parsed.savedPeerLists[0].id, 'list-retail');
+  assert.equal(parsed.savedPeerLists[1].id, 'list-auto');
+  assert.equal(
+    parsed.savedPeerLists[1].sourceIndustryPath,
+    '/market/IN02/IN0201/IN020101/IN020101002/',
+  );
+
+  // Supports importing a JSON containing ONLY savedPeerLists (no fetched peers yet)
+  const listsOnly = parseWorkspaceImportJson(
+    JSON.stringify({
+      app: 'EquityPeerPace',
+      schemaVersion: 2,
+      savedPeerLists: [listA],
+    }),
+  );
+  assert.equal(listsOnly.savedListCount, 1);
+  assert.equal(listsOnly.peerCount, 0);
+
+  // Normalization strips duplicates, suffixes, invalid paths
+  const normalized = normalizeSavedPeerList({
+    name: '  Custom Watch  ',
+    tickers: ['trent.ns', 'TRENT', 'vmart.bo', 'BAD TICKER!'],
+    sourceIndustryPath: 'https://evil.com/x',
+  });
+  assert.ok(normalized);
+  assert.equal(normalized.name, 'Custom Watch');
+  assert.deepEqual(normalized.tickers, ['TRENT', 'VMART']);
+  assert.equal(normalized.sourceIndustryPath, undefined);
+
+  const sorted = sortSavedPeerLists([listA, listB]);
+  assert.equal(sorted[0].id, 'list-retail');
+  assert.equal(formatFetchDateShort(null), 'Not fetched');
+});
+
