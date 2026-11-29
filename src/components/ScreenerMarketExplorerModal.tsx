@@ -82,6 +82,8 @@ interface ScreenerMarketExplorerModalProps {
   isOpen: boolean;
   cachedPeersByTicker: Record<string, CompanyPeerData>;
   initialTickers?: string[];
+  adminToken?: string | null;
+  onRequireAdmin?: (reason: string) => void;
   onClose: () => void;
   onSavePeerList: (payload: SaveMarketPeerListPayload) => SavedPeerList | null;
 }
@@ -124,6 +126,8 @@ export function ScreenerMarketExplorerModal({
   isOpen,
   cachedPeersByTicker,
   initialTickers,
+  adminToken,
+  onRequireAdmin,
   onClose,
   onSavePeerList,
 }: ScreenerMarketExplorerModalProps) {
@@ -162,46 +166,68 @@ export function ScreenerMarketExplorerModal({
   const [notes, setNotes] = useState('');
   const [trayError, setTrayError] = useState<string | null>(null);
 
-  const loadDirectory = useCallback(async (forceRefresh = false) => {
-    setDirectoryError(null);
-    if (!forceRefresh) {
-      const localCached = await loadMarketDirectoryFromLocalDb();
-      if (localCached && localCached.industries.length > 0) {
-        setDirectory(localCached);
+  const loadDirectory = useCallback(
+    async (forceRefresh = false) => {
+      setDirectoryError(null);
+      if (forceRefresh && !adminToken && onRequireAdmin) {
+        onRequireAdmin('Admin access is required to refresh the cached Screener.in industry directory.');
         return;
       }
-    }
-
-    setIsLoadingDirectory(true);
-    try {
-      const res = await fetch(`/api/screener/market${forceRefresh ? '?refresh=true' : ''}`);
-      const payload = (await res.json()) as Partial<ScreenerMarketDirectoryResponse> & {
-        error?: string;
-      };
-      if (!res.ok || !Array.isArray(payload.industries)) {
-        throw new Error(payload.error || 'Failed to load Screener.in industry directory.');
+      if (!forceRefresh) {
+        const localCached = await loadMarketDirectoryFromLocalDb();
+        if (localCached && localCached.industries.length > 0) {
+          setDirectory(localCached);
+          return;
+        }
       }
-      const nextDir: ScreenerMarketDirectoryResponse = {
-        industries: payload.industries,
-        fetchedAt: payload.fetchedAt || new Date().toISOString(),
-        fromCache: payload.fromCache,
-      };
-      setDirectory(nextDir);
-      void saveMarketDirectoryToLocalDb(nextDir);
-    } catch (err) {
-      setDirectoryError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to load Screener.in /market/ directory right now.',
-      );
-    } finally {
-      setIsLoadingDirectory(false);
-    }
-  }, []);
+
+      setIsLoadingDirectory(true);
+      try {
+        const headers: HeadersInit = {};
+        if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
+        const res = await fetch(`/api/screener/market${forceRefresh ? '?refresh=true' : ''}`, {
+          headers,
+        });
+        const payload = (await res.json()) as Partial<ScreenerMarketDirectoryResponse> & {
+          error?: string;
+          requiresAdmin?: boolean;
+        };
+        if (res.status === 401 && payload.requiresAdmin && onRequireAdmin) {
+          onRequireAdmin(
+            payload.error || 'Admin access is required to refresh the Screener.in directory.',
+          );
+          return;
+        }
+        if (!res.ok || !Array.isArray(payload.industries)) {
+          throw new Error(payload.error || 'Failed to load Screener.in industry directory.');
+        }
+        const nextDir: ScreenerMarketDirectoryResponse = {
+          industries: payload.industries,
+          fetchedAt: payload.fetchedAt || new Date().toISOString(),
+          fromCache: payload.fromCache,
+        };
+        setDirectory(nextDir);
+        void saveMarketDirectoryToLocalDb(nextDir);
+      } catch (err) {
+        setDirectoryError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load Screener.in /market/ directory right now.',
+        );
+      } finally {
+        setIsLoadingDirectory(false);
+      }
+    },
+    [adminToken, onRequireAdmin],
+  );
 
   const loadIndustry = useCallback(
     async (pathOrUrl: string, page = 1, forceRefresh = false) => {
       setIndustryError(null);
+      if (forceRefresh && !adminToken && onRequireAdmin) {
+        onRequireAdmin('Admin access is required to refresh cached Screener.in industry pages.');
+        return;
+      }
       setCompanySearch('');
       const isDirectUrl = /^https?:\/\//i.test(pathOrUrl.trim());
 
@@ -229,10 +255,21 @@ export function ScreenerMarketExplorerModal({
         if (page > 1) params.set('page', String(page));
         if (forceRefresh) params.set('refresh', 'true');
 
-        const res = await fetch(`/api/screener/market/industry?${params.toString()}`);
+        const headers: HeadersInit = {};
+        if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
+        const res = await fetch(`/api/screener/market/industry?${params.toString()}`, {
+          headers,
+        });
         const payload = (await res.json()) as Partial<ScreenerIndustryDetailResponse> & {
           error?: string;
+          requiresAdmin?: boolean;
         };
+        if (res.status === 401 && payload.requiresAdmin && onRequireAdmin) {
+          onRequireAdmin(
+            payload.error || 'Admin access is required to refresh Screener.in industry pages.',
+          );
+          return;
+        }
         if (!res.ok || !Array.isArray(payload.companies)) {
           throw new Error(payload.error || 'Failed to load Screener.in industry companies.');
         }
@@ -265,7 +302,7 @@ export function ScreenerMarketExplorerModal({
         setIsLoadingIndustry(false);
       }
     },
-    [hasEditedListName],
+    [adminToken, hasEditedListName, onRequireAdmin],
   );
 
   // Hydrate directory & reset selection tray whenever modal opens

@@ -3,6 +3,7 @@ import {
   Download,
   ExternalLink,
   FileCode2,
+  FileDown,
   History,
   Loader2,
   Plus,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import type {
   CompanyPeerData,
+  GuidanceArchiveSnapshot,
   GuidanceBasis,
   GuidanceCredibilitySummary,
   GuidanceDriverReference,
@@ -58,6 +60,7 @@ import {
 } from './GuidanceReliabilityHeatmap.tsx';
 import { GuidanceDriftChart } from './GuidanceDriftChart.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
+import { exportGuidanceToPdf } from '../utils/guidancePdfExport.ts';
 
 export interface NewGuidanceEntryInput {
   metric: GuidanceMetric;
@@ -112,10 +115,17 @@ interface GuidanceSectionProps {
   onDeleteGuidanceDriver: (ticker: string, driverId: string) => void;
   onOpenGuidanceTrail: (ticker: string, entryId: string) => void;
   onExportGuidanceJson: () => void;
+  onExportGuidancePdf?: (
+    peer: CompanyPeerData,
+  ) => Promise<{ filename: string; snapshotCount: number } | void> | void;
   onImportGuidanceJson: (rawJsonText: string) => { importedCount: number };
   onOpenExternalPrompt: (ticker?: string, reason?: string) => void;
   externalNotice?: { kind: 'success' | 'error'; message: string } | null;
   onDismissExternalNotice?: () => void;
+  archivedSnapshots?: GuidanceArchiveSnapshot[];
+  onLoadSnapshots?: (ticker: string) => void;
+  onRestoreSnapshot?: (ticker: string, snapshotId: string) => void;
+  isAdmin?: boolean;
 }
 
 type WorkbenchTab = 'ranges' | 'drivers' | 'revisions';
@@ -299,10 +309,15 @@ export function GuidanceSection({
   onDeleteGuidanceDriver,
   onOpenGuidanceTrail,
   onExportGuidanceJson,
+  onExportGuidancePdf,
   onImportGuidanceJson,
   onOpenExternalPrompt,
   externalNotice,
   onDismissExternalNotice,
+  archivedSnapshots = [],
+  onLoadSnapshots,
+  onRestoreSnapshot,
+  isAdmin = false,
 }: GuidanceSectionProps) {
   const { isDark } = useTheme();
   const activePeer =
@@ -312,6 +327,8 @@ export function GuidanceSection({
   const [basisFilter, setBasisFilter] = useState<BasisFilter>('all');
   const [showAddRangeForm, setShowAddRangeForm] = useState(false);
   const [showAddDriverForm, setShowAddDriverForm] = useState(false);
+  const [showSnapshotsPanel, setShowSnapshotsPanel] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [importNotice, setImportNotice] = useState<{
     kind: 'success' | 'error';
     message: string;
@@ -653,7 +670,7 @@ export function GuidanceSection({
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
           Track Low / Mid / High ranges (past 4 quarters vs. actuals &amp; up to 3 years forward),
           4-quarter reliability heatmaps, actual-vs-midpoint drift trends, unit drivers, and Q1→Q4
-          revision trails · Saved locally in your browser
+          revision trails · Saved in shared Turso/SQLite DB (manual &amp; document entries preserved on AI refetch)
         </p>
       </div>
 
@@ -758,6 +775,7 @@ export function GuidanceSection({
               onClick={() => onFetchGuidance(activePeer, Boolean(activeGuidance))}
               disabled={isFetching}
               data-testid="search-guidance-btn"
+              title="Admin only: Re-fetches AI guidance (archives previous AI snapshot & keeps all manual/document entries)"
               className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-transparent dark:border-blue-800/80 disabled:opacity-50 rounded-md transition-colors cursor-pointer whitespace-nowrap"
             >
               {isFetching ? (
@@ -765,8 +783,31 @@ export function GuidanceSection({
               ) : (
                 <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
               )}
-              <span>{activeGuidance ? 'Re-scan Concalls' : 'Search Guidance'}</span>
+              <span>{activeGuidance ? 'Refetch AI Guidance' : 'Search Guidance'}</span>
             </button>
+
+            {onLoadSnapshots && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !showSnapshotsPanel;
+                  setShowSnapshotsPanel(next);
+                  if (next) onLoadSnapshots(activePeer.ticker);
+                }}
+                data-testid="guidance-snapshots-btn"
+                title="View archived prior AI guidance snapshots saved before AI refetches"
+                className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
+                  showSnapshotsPanel
+                    ? 'bg-slate-900 dark:bg-slate-100 border-slate-900 dark:border-slate-100 text-white dark:text-slate-950'
+                    : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                }`}
+              >
+                <History className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>
+                  AI Snapshots{archivedSnapshots.length > 0 ? ` (${archivedSnapshots.length})` : ''}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -808,13 +849,67 @@ export function GuidanceSection({
             <div className="inline-flex items-center rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 divide-x divide-slate-200 dark:divide-slate-700 overflow-hidden">
               <button
                 type="button"
+                data-testid="export-guidance-pdf-btn"
+                disabled={exportingPdf}
+                onClick={() => {
+                  if (exportingPdf) return;
+                  setExportingPdf(true);
+                  setImportNotice(null);
+                  void (async () => {
+                    try {
+                      if (onExportGuidancePdf) {
+                        const result = await onExportGuidancePdf(activePeer);
+                        const fileLabel = result?.filename
+                          ? ` (${result.filename})`
+                          : '';
+                        setImportNotice({
+                          kind: 'success',
+                          message: `Exported structured guidance & revision history PDF for ${activePeer.ticker}${fileLabel}.`,
+                        });
+                      } else {
+                        const filename = exportGuidanceToPdf({
+                          peer: activePeer,
+                          guidance: activeGuidance,
+                          credibility: activeCredibility,
+                          archivedSnapshots,
+                        });
+                        setImportNotice({
+                          kind: 'success',
+                          message: `Exported structured guidance & revision history PDF for ${activePeer.ticker} (${filename}).`,
+                        });
+                      }
+                    } catch (err) {
+                      setImportNotice({
+                        kind: 'error',
+                        message:
+                          err instanceof Error
+                            ? err.message
+                            : 'Failed to generate guidance PDF report.',
+                      });
+                    } finally {
+                      setExportingPdf(false);
+                    }
+                  })();
+                }}
+                title={`Export current guidance targets, Q1-Q4 revision history, unit drivers & archived AI snapshots for ${activePeer.ticker} as a structured PDF report`}
+                className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/60 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {exportingPdf ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span>{exportingPdf ? 'PDF...' : 'PDF'}</span>
+              </button>
+              <button
+                type="button"
                 data-testid="export-guidance-json-btn"
                 onClick={onExportGuidanceJson}
                 title="Export all saved guidance history to JSON"
                 className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Export</span>
+                <span>JSON</span>
               </button>
               <button
                 type="button"
@@ -837,6 +932,69 @@ export function GuidanceSection({
             </div>
           </div>
         </div>
+
+        {/* Collapsible Archived AI Guidance Snapshots Drawer */}
+        {showSnapshotsPanel && (
+          <div
+            data-testid="guidance-snapshots-panel"
+            className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-800/60 space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                Archived AI Guidance Snapshots ({activePeer.ticker})
+              </div>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Saved automatically before each AI refetch · Restore replaces AI entries only &amp; keeps manual/document entries
+              </span>
+            </div>
+            {archivedSnapshots.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400 py-1">
+                No archived AI snapshots yet for {activePeer.ticker}. Whenever an Admin refetches AI guidance, the prior AI snapshot is automatically archived here (up to 5 retained).
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {archivedSnapshots.map((snap) => (
+                  <div
+                    key={snap.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2 font-mono text-[11px] text-slate-800 dark:text-slate-200">
+                        <span className="font-semibold">
+                          Archived {new Date(snap.archivedAt).toLocaleString('en-IN', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                        <span className="text-slate-400">·</span>
+                        <span>{snap.entryCount} AI {snap.entryCount === 1 ? 'entry' : 'entries'}</span>
+                      </div>
+                      {snap.sourceSummary && (
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-2xl">
+                          {snap.sourceSummary}
+                        </div>
+                      )}
+                    </div>
+                    {onRestoreSnapshot && (
+                      <button
+                        type="button"
+                        onClick={() => onRestoreSnapshot(activePeer.ticker, snap.id)}
+                        data-testid={`restore-snapshot-${snap.id}`}
+                        className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 rounded cursor-pointer whitespace-nowrap"
+                      >
+                        <History className="w-3 h-3" aria-hidden="true" />
+                        <span>{isAdmin ? 'Restore AI Snapshot' : 'Admin Restore'}</span>
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* 4-Quarter Guidance Reliability Heatmap */}
         {activeHeatmap && (
@@ -1734,6 +1892,27 @@ export function GuidanceSection({
                                     }
                                   >
                                     {isEstimated ? 'Estimated' : 'Direct'}
+                                  </span>
+                                  {' · '}
+                                  <span
+                                    className={
+                                      entry.origin === 'manual'
+                                        ? 'font-sans font-semibold text-emerald-700 dark:text-emerald-400'
+                                        : entry.origin === 'document'
+                                          ? 'font-sans font-semibold text-blue-700 dark:text-blue-400'
+                                          : 'font-sans text-slate-400 dark:text-slate-500'
+                                    }
+                                    title={
+                                      entry.origin === 'manual' || entry.origin === 'document'
+                                        ? 'Preserved automatically during AI guidance refetches'
+                                        : 'AI web-extracted entry (archived & refreshed on AI refetch)'
+                                    }
+                                  >
+                                    {entry.origin === 'manual'
+                                      ? 'Manual'
+                                      : entry.origin === 'document'
+                                        ? 'Doc'
+                                        : 'AI'}
                                   </span>
                                 </div>
                               </td>

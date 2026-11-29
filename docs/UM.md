@@ -1,106 +1,115 @@
 # EquityPeerPace — User Manual (UM)
 
 **Document ID:** EPP-UM-001  
-**Version:** 1.4  
+**Version:** 2.1  
 **Product:** EquityPeerPace — Indian Equity Peer Comparison Workbench
 
 ---
 
 ## 1. Quick Start
 
-1. Open **EquityPeerPace** in your browser. On your first visit, EquityPeerPace loads the default **Value Retail** peer basket (`TRENT`, `V2RETAIL`, `VMART`, `STYLEBAAZA`) and automatically caches every fetched company into your browser's local **IndexedDB**.
-2. On future visits—even after closing the browser tab or restarting your computer—EquityPeerPace reloads your saved basket immediately from local storage **without re-fetching** upstream data.
-3. Use the **Light / Dark** toggle in the Top Bar to switch visual themes, and click **Docs** anytime to reopen this manual or inspect the engineering specifications.
+1. Open **EquityPeerPace** in your browser. Nothing is scraped automatically on load—instead, the **Peer Study Launcher** opens instantly using cached data from your shared **SQLite / Turso DB** and local **IndexedDB**.
+2. Choose any saved list under **My Peer Lists**, browse shared baskets in **Public Community Gallery**, launch a **Starter Sector Template** (`Value Retail`, `IT Services`, `Diagnostics`, `QSR Chains`), or click **Screener Market** to build a basket from ~188 Screener.in industries.
+3. Optional: Click **Sign In** in the Top Bar to sign in with Google, synchronize personal & private peer lists across devices, sync chart layouts, and clone community lists.
+4. Use the **Light / Dark** toggle anytime and click **Docs** in the Top Bar to reopen this manual or read the technical specifications.
 
 ---
 
-## 2. Managing Your Peer Basket & Local Storage
+## 2. Study Launcher, Google Sign-In & Screener Market Discovery
 
-### Adding & Switching Stocks
-- **Add Tickers:** Type 1 to 15 NSE/BSE symbols (comma or space separated, e.g., `TCS, INFY, HCLTECH`) and click **Add Stock**. Tickers already saved in your local IndexedDB load instantaneously; unseen tickers fetch live from Screener.in and weekly price feeds.
-- **Sector Presets:** Switch rapidly between curated peer groups (`Value Retail`, `IT Services`, `Diagnostics`, `QSR Chains`).
-- **Focus a Company:** Click any ticker chip in the active basket, any row in the Peer Matrix, or any Radar legend item to highlight that stock across all charts and open its Screener statements.
+### My Peer Lists & Public Community Gallery
+- **My Peer Lists:** Create custom lists via **New Custom List** or click **Save List** next to your active basket. Choose **Public** (visible in the Community Gallery under your display name) or **Private** (visible strictly to your signed-in Google account). Pin favorite lists to the top, edit tickers/notes inline, or click **Sync Local Lists to Cloud** after signing in.
+- **Public Community Gallery:** Search curated lists published by other users, check how many tickers are already cached (`X/Y cached`), click **Clone** to copy a list to your workspace, or open it immediately in study mode.
 
-### Updating Cached Data (`Refresh`)
-- When earnings results, market prices, or corporate news change, click **Refresh** in the top toolbar to pull fresh upstream data and overwrite your local IndexedDB cache.
-- Check the inline cache status indicator (e.g., `Saved locally (4 stocks) · 5m ago`) on the right side of the Active Basket row to see when your data was last saved.
+### Discovering Peers via Screener Market
+1. Click **Screener Market** in the toolbar or launcher to view ~188 Screener.in industries sorted by Total Market Cap, ROCE %, Sales Growth %, Median P/E, 1Y Return, or Company Count.
+2. Click any industry to inspect its constituent companies. Click any numeric column header (`CMP`, `P/E`, `Mar Cap`, `ROCE %`, `Qtr Profit Var`, etc.) to sort, apply **Min/Max Range Filters** or quick Market Cap filters (`>= 500 Cr`, `>= 1,000 Cr`, `>= 5,000 Cr`), and check 1 to 15 stocks.
+3. Click **Save & Study** to save the peer list and launch immediately—or use **Import Industry HTML** if Screener.in throttles live requests.
 
-### Backing Up, Printing & Sharing Workspaces (`Save JSON` / `Load JSON` / `Share HTML` / `Export PDF`)
-- **Save JSON:** Downloads a complete `equitypeerpace-workspace-YYYY-MM-DD.json` snapshot containing all cached stock data, your active basket order, and your entire management guidance history.
-- **Load JSON:** Restores a previously saved `.json` snapshot into IndexedDB and guidance storage—ideal for transferring your research between browsers or computers with zero database account required.
-- **Share HTML (Read-Only Interactive Report):** Downloads a single offline-ready `.html` file (`equitypeerpace-snapshot-<TICKERS>-<YYYY-MM-DD>.html`) containing your current charts, Peer Matrix & Radar, Management Guidance, and Financial Statements. Anyone can double-click it in a browser without internet access to hover tooltips, zoom timelines, toggle Fair Comparison or Multi Y-Axis, and inspect revision trails—with zero ability to fetch data, edit peers/panes, enter guidance, or re-export.
-- **Export PDF (High-Resolution Vector Report):** Click **Export PDF** in the Multi-Pane Charts header to download a crisp, print-ready multi-page A4 landscape PDF (`EquityPeerPace_Charts_<TICKERS>_<YYYY-MM-DD>.pdf`, 2 charts per page). Every active filter (timeframe, zoomed date window, 0% Indexed vs. Multi/Shared Y-Axis, hidden/solo peers, reporting lag), derivation note, latest peer readout, and visible management guidance overlay (Mid/High/Low bands, forward shaded zone, verdict markers) is captured cleanly as vector graphics.
+---
+
+## 3. Managing Your Basket, Admin Refetches & Backups
+
+### Adding Tickers & Opening Cached Studies
+- **Add Tickers:** Type 1 to 15 NSE/BSE symbols (comma or space separated, e.g., `TRENT, DMART, TCS`) and click **Add Stock**. Tickers already in the shared DB or local IndexedDB open instantaneously; missing tickers queue on demand (requires Admin unlock for live upstream fetches).
+- **Focus a Company:** Click any ticker chip in the active basket, any row in the Peer Matrix, any Radar chip, or any cell/label in the D3 Correlation Matrix to highlight that stock across all sections and open its Screener statements.
+
+### Admin Unlock & Granular Refetches (`Fundamentals` / `Prices` / `Guidance` / `All`)
+- Live scraping from Screener.in, price feeds, and Gemini concall search is protected by **Admin** access to prevent accidental rate limits:
+  - Click **Setup Admin / Admin** in the Top Bar to unlock via **Verified Workspace Google Account** or **Admin Password** (`ADMIN_PASSCODE` or first-run setup).
+  - Once unlocked, use the per-basket controls on the bottom-right of the control bar:
+    - **Refetch Fundamentals:** Updates Screener.in financial tables without overwriting cached weekly prices.
+    - **Refetch Prices:** Refreshes 5Y weekly prices (**Yahoo Finance → Moneycontrol → Groww**) without re-scraping Screener.
+    - **Refetch Guidance:** Archives previous AI guidance into **Snapshot History** and re-scans concalls while keeping all manual/document entries intact.
+    - **Refetch All:** Updates both fundamentals and weekly prices sequentially.
+  - Check the inline readout beside the buttons (`TRENT: Fund 28 Nov · Prices 28 Nov · Guid 26 Nov`) to see exact fetch dates per domain, or click **Sync Local (N) → DB** to upload existing local browser stocks into the shared database with zero scraping.
+
+### Backing Up, Printing & Sharing (`Save JSON` / `Load JSON` / `Share HTML` / `Export PDF`)
+- **Save JSON / Load JSON:** Exports or restores a complete `.json` snapshot (cached stocks, active basket, guidance history, and saved peer lists) portable across browsers or machines.
+- **Share HTML (Read-Only Interactive Report):** Downloads a zero-dependency offline `.html` snapshot with synchronized hover crosshairs, zoom sliders, Fair Comparison, Multi Y-Axis, Peer Matrix & Radar summary, Guidance Heatmap/Drift toggles, read-only Trail drawer, and Financial Statement tabs.
+- **Export PDF (Vector Multi-Page Report):** Downloads a crisp A4 landscape vector PDF (`EquityPeerPace_Charts_<TICKERS>_<YYYY-MM-DD>.pdf`, 2 panes per page) preserving active filters, derivation notes, latest values, and guidance overlays.
 
 ### Offline Fallbacks (`Import HTML` & `Price CSV`)
-- **Import HTML:** If Screener.in rate-limits live requests, save the company's Screener page (`Ctrl+S` / `Cmd+S`) as `.html` and upload it via **Import HTML**.
-- **Price CSV:** If live weekly price feeds are unavailable for a stock, click **Price CSV** (or the inline amber recovery button) to upload a historical price CSV from NSE, Yahoo Finance, Investing.com, or TradingView.
+- **Import HTML:** Upload saved Screener.in company `.html` pages (`Ctrl+S` / `Cmd+S`) anytime without needing Admin unlock or live scraping.
+- **Price CSV:** Upload historical close CSV files from NSE, Yahoo Finance, Investing.com, or TradingView whenever live weekly price feeds are unavailable.
 
 ---
 
-## 3. Reading the Multi-Pane Charts
+## 4. Reading the Multi-Pane Charts
 
-- **Sector-Adaptive 24-Metric Default Stack:** EquityPeerPace opens with up to **24 synchronized charts** covering **Stock Price**, **Quarterly Results** (`Sales`, `Operating Profit`, `OPM %`, `PBT`, `EPS`, `Gross NPA %`, `Net NPA %`), **Balance Sheet** (`Borrowings`, `Other Liabilities`, `CWIP`, `Other Assets`), **Cash Flows** (`Cash from Operating Activity`, `Net Cash Flow`), **Ratios** (`Inventory Days`), **Shareholding Pattern** (`Promoters`, `FII`, `DII`, `Public`, `No. of Shareholders`), and **Quarterly Valuation** (`Quarterly P/E`, `Quarterly P/B`, `Quarterly EV/EBITDA`, `Quarterly Market Cap / Sales`). Sector-specific metrics automatically adapt between non-banks and banks without duplicates. Use the numbered **Panes** quick-jump strip above the charts to scroll directly to any pane, or click **Reset Defaults** anytime to restore the default stack.
-- **Searchable Metric Selector, Hover Guides & Keyboard Shortcuts:**
-  - Click any pane's metric dropdown to open the grouped, indented selector and type into the top search box to filter metrics instantly.
-  - Navigate the list without leaving the keyboard using `↑`/`↓` (move highlight), `PageUp`/`PageDown` (jump 6 items), `Home`/`End`, `Enter` (select), and `Escape` (close).
-  - Hover over or keyboard-highlight any dropdown item to view a compact **Metric Guide Popup** explaining **What** it measures, a **Peer check** tip (including bank vs. non-bank nuance), and **Direction** (what rising vs. falling usually implies). Click the **`(i)` icon** beside any pane's selected metric to view its guide anytime.
-- **How Derived Metrics Are Calculated:** Whenever you select a calculated **TTM** or **Valuation** metric (anything computed rather than read directly from Screener.in tables, excluding Stock Price), an inline **"How it's derived"** banner appears directly inside that pane header so you can verify the exact formula and lag behavior.
-- **Default Zoom Window (Last 13Q → Next 4Q) & Timeframe:** Charts open zoomed to the **last 13 quarters through the next 4 quarters** so recent momentum and near-term guidance fill the plot area cleanly. Drag the timeline zoom handles, click **Reset**, or switch between `1Y`, `3Y`, and `5Y` to inspect earlier history or longer 3-year forward guidance.
-- **Fair Comparison (0% Indexed):** Re-bases all stocks to `0%` at the left edge of the active zoomed window so you can compare relative compounding regardless of share price or company size.
-- **Multi Y-Axis (Fit Peers):** Gives each stock its own Y-axis scale so absolute figures for large-caps and small-caps remain readable on the same chart.
-- **Reporting Lag (+45d):** Shifts quarterly financial points forward by 45 days so price movements align with actual earnings announcement dates.
-- **Customize Panes:** Add panes via **Add Chart Pane**, remove panes, or reorder panes via buttons or drag-and-drop.
+- **Sector-Adaptive 24-Metric Default Stack:** Opens with up to **24 synchronized charts** across **Stock Price**, **Quarterly Results** (`Sales`, `Operating Profit`, `OPM %`, `PBT`, `EPS`, `Gross/Net NPA %`), **Balance Sheet**, **Cash Flows**, **Ratios** (`Inventory Days`), **Shareholding Pattern**, and **Quarterly Valuation** (`Quarterly P/E`, `P/B`, `EV/EBITDA`, `Market Cap / Sales`). Use the numbered **Panes** strip to jump anywhere or click **Reset Defaults**.
+- **Searchable Metric Selector & Hover Guides:** Open any pane's metric dropdown to search metrics, navigate with keyboard arrows (`↑`/`↓`/`PageUp`/`PageDown`/`Home`/`End`/`Enter`), and inspect the **What / Peer check / Direction** popup or **`(i)`** button. Derived TTM and Valuation panes display inline **"How it's derived"** banners.
+- **Default Zoom (Last 13Q → Next 4Q) & Analytical Toggles:** Drag zoom handles or switch `1Y`/`3Y`/`5Y`, **Fair Comparison (0% Indexed)**, **Multi Y-Axis (Fit Peers)**, and **Reporting Lag (+45d)**. Signed-in users sync pane layouts and toggles automatically across devices.
 
 ---
 
-## 4. Using the Side-by-Side Peer Matrix & Peer Strength Radar
+## 5. Side-by-Side Peer Matrix, Radar & D3 Correlation Heatmap
 
-- **Left Panel (Peer Matrix Table):** Compares Market Cap, CMP, P/E, TTM Sales, TTM OPM, TTM PAT, ROCE/ROE, Guided Sales %, and Management Credibility side-by-side.
-- **Right Panel (Peer Strength Radar):** Plots each active stock across four peer-normalized (`0–100`) dimensions:
-  - **Rev Growth:** Trailing YoY Revenue Growth (%)
-  - **OPM %:** TTM Operating Profit Margin (%)
-  - **NPM %:** TTM Net Profit Margin (%)
-  - **EPS Growth:** Trailing YoY EPS Growth (%)
-- **How to Interpret Scores:** A score of `100` means that stock leads the current peer basket on that metric; `0` means it is lowest in the current basket. Hover over any axis to inspect both the `0–100` score and the **exact underlying percentage** for every company.
-- **Single-Stock Note:** When only one stock is active (or all peers tie on a metric), the radar displays a neutral `50` baseline until you add peers for relative comparison.
+The **Side-by-Side Peer Matrix** section (`#comparison`) provides two synchronized tabs plus global toolbar tools:
 
----
+### Tab 1: `Metrics & Radar`
+- **Left Panel (Metrics Table) + `Heatmap` Toggle:** Compares Market Cap, CMP, P/E, TTM Sales, TTM OPM, TTM PAT, ROCE/ROE, Guided Sales %, and Management Credibility. Click **`Heatmap`** (with 2+ peers) to shade cells across 5 basket-relative quintile tiers (`Bottom 0–19th` crimson → `Mid 40–59th` amber → `Top 80–100th` emerald). **P/E** is automatically inverted (`lower = greener`), and hovering any shaded cell reveals its exact percentile rank.
+- **`Export CSV (N)` Button:** Downloads a clean spreadsheet-ready `.csv` file covering 28 fundamental, valuation, growth, margin, and guidance columns across all active peers.
+- **Right Panel (5-Axis Fundamental Strength Radar):** Compares stocks across **OPM %**, **Sales Growth (YoY)**, **EPS Growth (YoY)**, **RoCE %**, and **ROE %** normalized to `0–100`:
+  - **`vs Peer Avg` (Default):** Benchmarks your selected focal stock directly against the dashed **Peer Group Average** polygon, displaying exact `%` deltas and how many of the 5 metrics beat the peer average.
+  - **`All Peers`:** Overlays every stock in the basket on one chart. Hover axes for exact `%` values and `0–100` scores; click any legend chip to switch the focal company.
 
-## 5. Tracking Management Guidance, Reliability & Drift
-
-### 10 Fundamental Metrics & Direction-Aware Verdicts
-- Track guidance across **10 fundamental metrics** grouped in the **Add Range** dropdown:
-  - **P&L Metrics (Higher-is-Better):** `Sales / Revenue`, `OPM / NIM %`, `EBITDA`, `Net Profit (PAT)`, `EPS`.
-  - **Balance Sheet, Capex & Asset Quality:** `Capex` (higher-is-better) plus four **lower-is-better** risk/efficiency metrics: `Borrowings / Debt`, `Gross NPA %`, `Net NPA %`, and `Inventory Days`.
-- For lower-is-better metrics, actuals **below** management's range count as a **Beat**, actuals **above** range count as **Missed**, and downward revisions (`↓ Lowered`) are treated as favorable improvements.
-- Matching fundamental chart panes automatically display dashed Mid and dotted Low/High guidance overlays (with +45-day lag) alongside `Estimated` cues, derivation rationale, and speaker/source attribution in tooltips.
-
-### Direct vs. Estimated Basis & H1/H2 Mapping
-- Tag every entry or revision as **Direct** (explicitly quoted by management) or **Estimated / Derived** (inferred from operational drivers, store math, or half-yearly commentary). When **Estimated** is selected, record your calculation in **Derivation Basis** so the rationale appears directly in the Ranges table, Trail Drawer, chart tooltips, and exported HTML snapshots.
-- Use the **`All · Direct · Estimated`** segmented filter above the Ranges table to isolate management-stated targets from derived analyst estimates.
-- **Half-Yearly Targets (`H1 FY26` / `H2 FY27E`):** Enter `H1 FYxx` or `H2 FYxx` directly—EquityPeerPace automatically maps it onto its ending quarter (`Sep` for H1, `Mar` for H2), marks it **Estimated**, and records the half-year mapping in the derivation note.
-
-### Dynamic 4-Quarter Reliability Heatmap & Guidance Drift Chart
-- **Top Cards & Heatmap:** Every stock displays a 4-quarter badge strip (`In-Range` blue, `Beat` emerald, `Missed` crimson). The detailed heatmap always shows the 4 core P&L rows (`Sales`, `OPM %`, `Net Profit`, `EPS`) and **automatically adds rows** for any expanded metric (`EBITDA`, `Capex`, `Borrowings`, `Gross/Net NPA`, `Inventory Days`) once entries exist. Estimated cells show an `Est.` cue.
-- **4-Quarter Guidance Drift Chart:** Plots percentage gap between **Actual Reported** results and **Management's Guidance Midpoint** around a `0%` baseline. Positive drift indicates conservative beats on P&L/Capex metrics, while negative drift indicates favorable beats on Debt, NPA, and Inventory Days. Toggle individual active metrics on or off above the chart.
-
-### Logging, Attributing & Non-Destructively Merging Guidance
-- Record **Speaker Name** (e.g., `P. Venkatesalu`), **Designation** (e.g., `MD & CEO`), and exact disclosure source (`Concall`, `Presentation`, `Business Update`, `Quarterly Report`, `Annual Report`, `Exchange Filing`, `Other`) on every entry, revision, and unit driver.
-- Click **Extract Guidance** (Top Bar) or **Re-scan Concalls** (Company Workbench) for automated AI search extraction, or click **LLM Prompt & Import** to paste a tailored research prompt into ChatGPT, Perplexity, Claude, or Gemini and import the JSON back.
-- Both AI re-scans and external JSON imports **merge non-destructively** with your existing records, preserving manual entries, derivation rationales, and prior Q1→Q4 revision trails.
+### Tab 2: `Correlation Matrix` (D3 Heatmap)
+- Switch to **`Correlation Matrix`** to inspect an interactive **D3.js** heatmap of pairwise weekly return correlations (**Pearson `r`, `-1.00` to `+1.00`**) anchored on ISO-week Monday closes:
+  - **Reading Colors:** Deep **Emerald (`+1.0`)** means two stocks tend to move up and down together in the same weeks; **Slate (`0.0`)** means uncorrelated movement; deep **Crimson (`-1.0`)** means inverse weekly movement (potential portfolio diversifiers).
+  - **Order Switcher:** Toggle between **`Basket`** (current ticker order), **`Clustered`** (automatically groups strongly co-moving stocks into green blocks along the diagonal with smooth 300ms animations), and **`Avg r`** (ranks stocks from highest to lowest average correlation).
+  - **Lookback Switcher (`1Y` | `3Y` | `5Y` | `All`):** Test whether sector co-movement has tightened or diverged over recent 1-year vs. multi-year cycles.
+  - **Interactive Hover & Focus:** Hovering any cell highlights its full row & column crosshair and prints the exact correlation strength (`Strong positive`, `Moderate inverse`, etc.) and shared observation weeks; clicking any cell or ticker label focuses that company across the entire app.
+  - **Basket Co-Movement Panel:** Automatically highlights the basket's **Most Correlated Pair**, **Best Diversifier (Least Correlated)**, and overall **Basket Average Correlation**.
 
 ---
 
-## 6. Troubleshooting
+## 6. Tracking Management Guidance, Reliability & Snapshots
+
+- **10 Fundamental Metrics & Direction-Aware Verdicts:** Track Higher-is-Better (`Sales`, `OPM / NIM %`, `EBITDA`, `Net Profit`, `EPS`, `Capex`) and Lower-is-Better (`Borrowings`, `Gross NPA %`, `Net NPA %`, `Inventory Days`) metrics. Lower-is-better actuals below guidance score as a **Beat** with inverted **Guidance Drift** and revision styling.
+- **Direct vs. Estimated & H1/H2 Mapping:** Tag entries `Direct` or `Estimated` with `Derivation Basis`, filter via `All · Direct · Estimated`, and enter `H1 FYxx` / `H2 FYxx` targets directly (automatically mapped to ending quarters `Sep` / `Mar`).
+- **Dynamic Reliability Heatmap, Drift & Snapshot History:** Heatmap & Drift dynamically expand when expanded metrics are logged. If an Admin re-scans AI guidance (`Extract Guidance` / `Refetch Guidance`), open **Snapshot History** anytime to inspect or restore earlier AI versions while keeping manual entries untouched.
+- **Exporting a Guidance & Revision History PDF (`PDF`):** Click **`PDF`** beside `JSON` and `Import` in the Guidance toolbar to download `EquityPeerPace_Guidance_<TICKER>_<YYYY-MM-DD>.pdf`. The report automatically fetches the latest archived AI snapshots and organizes credibility KPIs, current targets vs. actuals, complete Q1→Q4 revision trails, operational drivers, archived snapshots, commentary, and sources for the focused stock.
+
+---
+
+## 7. Community Feedback, Feature Roadmap, Stock Queue & Admin Inbox
+
+- **Submitting Feedback or Bug Reports (`Feedback`):** Click **Feedback** in the Top Bar (or **Feedback & Roadmap** in the footer) to submit a **Bug Report**, **Feature Request**, **Guidance Issue**, **Stock Fetch Request**, or **Message Admin**, with optional contact email and session diagnostics.
+- **Upvoting the Public Roadmap:** Switch to the **Public Roadmap** tab inside the Feedback modal to browse planned and shipped features, read admin status notes, and upvote items (`Top` / `Newest` sorting).
+- **Requesting Missing Stocks (Non-Admin Users):** If you search for an uncached NSE/BSE ticker while Admin fetches are locked, use the **Request Fetch** queue button (or the **Stock Request Queue** tab) to request the ticker—once an Admin fetches it, click **Load in Study** to open it immediately.
+- **Admin Inbox & 1-Click Stock Fetch (`Admin` → `Inbox`):** Signed-in administrators see unread/pending badge counts on the **Admin** button and can filter submissions, promote feature requests onto the Public Roadmap, post replies, or click **Fetch Stock** to resolve pending ticker requests into the shared database.
+
+---
+
+## 8. Troubleshooting
 
 | Symptom | Cause | Resolution |
 | :--- | :--- | :--- |
-| Stock data looks stale after earnings | Local IndexedDB serves cached snapshot | Click **Refresh** to fetch live updates and overwrite cache |
-| Screener.in returns HTTP 429 rate-limit | Upstream temporary throttling | Wait ~30 seconds and click **Retry**, or use **Import HTML** |
-| Weekly prices unavailable for a small-cap | Yahoo/Moneycontrol/Groww symbol mismatch | Click **Price CSV** and upload historical closes |
-| Guidance Drift chart is empty | No past-4Q quarterly guidance entries logged yet | Click **Log `<Quarter>` Guidance** or run **LLM Prompt & Import** |
-| Moving research to another computer | IndexedDB is stored per browser profile | Click **Save JSON** on machine A, then **Load JSON** on machine B |
-| Recipient of shared `.html` asks how to add stocks or refresh data | **Share HTML** creates a frozen read-only report by design | Send a **Save JSON** file instead if the recipient needs an editable EquityPeerPace workspace |
-| Some default panes differ between retail and banking baskets | Sector-adaptive defaults automatically hide bank-only (`Gross/Net NPA`) or non-bank-only (`CWIP`, `Inventory Days`, `EV/EBITDA`) metrics when unreported | Add or switch any pane via the searchable metric selector, or click **Reset Defaults** to restore sector defaults |
-| Want to see forward guidance beyond 4 quarters | Default zoom focuses on the last 13 quarters through next 4 quarters for clarity | Drag the right zoom-bar handle outward or click **Reset** on the timeline zoom bar to extend to the full forward horizon |
-| Entered an `H1 FY26` or `H2 FY26` target and see `Sep 2025` / `Mar 2026` | Half-yearly guidance is mapped onto its ending quarter as an estimated entry for clean chart alignment | Review the auto-recorded `Basis:` note in the Ranges table or Trail Drawer; adjust the estimated ending-quarter range anytime |
+| Upstream fetch buttons show a Lock icon | Upstream refetches require Admin authentication | Click **Admin / Setup Admin** in the Top Bar and sign in via verified Google Admin email/passcode—or click **Feedback → Stock Queue** to request the ticker for Admin fetch |
+| Existing browser-cached stocks aren't visible to other users | Stocks currently live only in your local Browser IndexedDB | Unlock Admin and click **Sync Local (N) → DB** in the toolbar to upload them with zero scraping |
+| Signed-in user sees `Guest` or cannot sync cloud peer lists | Popup blocked or email not verified | Allow browser popups for Google Sign-In; ensure you sign in with a verified Google account |
+| Correlation Matrix shows `—` for a pair | Fewer than 4 overlapping weekly price points in that lookback window | Switch Lookback from `1Y` to `3Y`/`All` or upload missing weekly closes via **Price CSV** |
+| Heatmap button in Peer Matrix is disabled | Fewer than 2 peers are loaded | Add at least 2 peers to compute basket-relative percentile ranks |
+| Screener.in returns HTTP 429 rate-limit | Upstream temporary throttling | Wait ~30 seconds and click **Retry**, or use **Import HTML** / **Import Industry HTML** |
+| Want an offline shareable or printable guidance/chart report | Collaborator needs offline charts or a full company guidance audit | Click **Share HTML** for an interactive snapshot, **Export PDF** on charts for landscape chart panes, or **PDF** in Guidance for a full company revision & snapshot report |

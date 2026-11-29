@@ -1,39 +1,38 @@
 # EquityPeerPace — Indian Equity Peer Comparison & Management Guidance Workbench
 
-**EquityPeerPace** is an institutional-grade equity peer-comparison and management guidance analysis terminal for Indian listed stocks (NSE/BSE). Compare **1 to 15 peers** side-by-side across synchronized multi-pane charts, Screener.in 1st-level financial statements, 4-quarter management guidance reliability & drift tracking, and a normalized peer strength radar—with **zero-database local persistence** built in.
+**EquityPeerPace** is an institutional-grade equity peer-comparison and management guidance analysis terminal for Indian listed stocks (NSE/BSE). Compare **1 to 15 peers** side-by-side across synchronized multi-pane charts, Screener.in 1st-level financial statements, 4-quarter management guidance reliability & drift tracking, a 5-axis focal-vs-peer fundamental radar, and a D3 weekly price correlation matrix—backed by a shared **SQLite / Turso (libSQL)** cache, **Firebase Auth & Firestore** multi-user peer list galleries, and offline **Browser IndexedDB** + portable `.json` persistence.
 
 ---
 
 ## Key Capabilities
 
-- **Zero-Database Local Persistence (IndexedDB + Portable JSON):**
-  - Automatically stores fetched stock payloads (5Y weekly prices + 6 Screener financial tables) and your active peer basket in **Browser IndexedDB** (`equitypeerpace-local-db`, with automatic one-time migration from legacy `peerpace-local-db`).
-  - Reopening EquityPeerPace hydrates instantly from local browser storage without re-fetching upstream feeds.
-  - Explicit **Refresh** pulls fresh market prices/financials and overwrites local cache on demand.
-  - 1-click **Save JSON** / **Load JSON** exports and restores your complete workspace (stocks + active basket + guidance history) as a portable `.json` file—ideal for low-cost web hosting with $0 database fees.
-- **Self-Contained Read-Only Interactive HTML Snapshot (`Share HTML`):**
-  - Export your exact active workspace into a single offline-ready `.html` report (`equitypeerpace-snapshot-<TICKERS>-<YYYY-MM-DD>.html`) with zero external CDNs, zero API calls, and zero edit/fetch/export controls.
-  - Recipients retain display-only interactivity offline: synchronized hover crosshairs & tooltips, `1Y`/`3Y`/`5Y`/`Max` + zoom sliders, **Fair Comparison (0% Indexed)**, **Multi Y-Axis (Fit Peers)**, peer show/hide/solo, Peer Matrix & SVG Radar, Guidance Heatmap/Drift toggles, read-only Trail drawer, and Financial Statement tabs.
-- **High-Resolution Vector PDF Chart Report (`Export PDF`):**
-  - Export your current multi-pane chart view to a crisp, multi-page A4 landscape vector PDF (`EquityPeerPace_Charts_<TICKERS>_<YYYY-MM-DD>.pdf`, 2 panes per page) built directly with vector `jsPDF` primitives.
-  - Preserves all applied filters (timeframe, active X-axis zoom window, 0% Indexed vs. Multi/Shared Y-Axis scale, hidden/solo peers, reporting lag), executive Page 1 filter & peer legend summary, derivation notes, latest value ribbons, and visible management guidance overlays (Mid dashed, High/Low dotted, forward shaded zone, and Beat/In-Range/Missed verdict markers).
-- **Resilient Market & Fundamental Data Pipeline:**
-  - 5-year weekly price waterfall (**Yahoo Finance → Moneycontrol → Groww**) plus **Historical Price CSV Upload**.
-  - Screener.in 1st-level financials parser plus offline **Saved Screener HTML Import**.
+- **Lazy-Load Peer Study Launcher & Multi-User Cloud Sync (Firebase Auth + Firestore):**
+  - Launches cleanly with **zero automatic upstream scraping on page load**. Studies hydrate immediately from shared database / Browser IndexedDB caches.
+  - **Google Sign-In (Firebase Auth):** Synchronize **My Peer Lists** (`Private` or `Public`), persist per-user chart layouts & preferences across devices (`/userSettings/{uid}`), sync local lists to the cloud, and clone curated baskets from the **Public Community Gallery** (`cloneCount` tracking).
+  - **Curated Starter Sector Templates:** Launch or save `Value Retail`, `IT Services`, `Diagnostics`, or `QSR Chains` on demand.
+- **Shared Database Cache, Role-Gated Admin Refetches & Portable Persistence:**
+  - **Shared Backend Database (`server/db/`):** Uses Drizzle ORM + `@libsql/client` supporting **Local SQLite** (`./data/equitypeerpace.db` by default) or **Turso Cloud (libSQL)** (`TURSO_DATABASE_URL`), persisting `stocks`, `stock_guidance`, `guidance_snapshots`, `screener_market_cache`, `peer_lists`, `user_chart_settings`, `app_config`, `feedback_items`, and `feature_upvotes`.
+  - **Granular Admin-Only Upstream Refetches:** Refetch **Fundamentals**, **Prices**, **Guidance**, or **All** independently per basket with per-domain timestamps (`fundamentalsFetchedAt`, `pricesFetchedAt`, `aiFetchedAt`) and automatic pre-refetch AI guidance snapshot archiving + restore. Admin access is unlocked via **Verified Google Admin Email** (Firebase ID Token) or **Scrypt Admin Passcode** (`ADMIN_PASSCODE` or first-run in-app setup).
+  - **Browser IndexedDB (`equitypeerpace-local-db` v2) & Portable JSON (`schemaVersion: 2`):** One-click **Sync Local → DB**, **Save JSON**, and **Load JSON** (backward-compatible with legacy `PeerPace` v1 snapshots).
+- **Screener.in Market & Industry Explorer (`Screener Market`):**
+  - Browse **~188 Screener.in `/market/` industries** with live search and sorting (`Total MCap`, `Companies`, `ROCE %`, `Sales Gr %`, `Median P/E`, `1Y Return`).
+  - Drill into industry company tables with sortable financial columns, multi-column Min/Max range filters, market-cap quick pills (`>= 500 Cr`, `>= 1000 Cr`, `>= 5000 Cr`), offline **Screener Market HTML Import**, and 1-click basket creation (1–15 tickers).
+- **Side-by-Side Peer Comparison Matrix (`Metrics & Radar` | `Correlation Matrix`):**
+  - **Bulk CSV Export (`Export CSV`):** Downloads a UTF-8 BOM RFC 4180 `.csv` grid covering 28 financial, TTM, radar growth/margin, and guidance credibility columns across all active peers (with formula-injection protection).
+  - **Basket Percentile Heatmap Toggle (`Heatmap`):** Color-codes matrix cells into 5 accessible quintile tiers (`0–19th` to `80–100th` mid-rank percentile), inverting **P/E** (lower = greener), combining ROCE/ROE percentiles, and leaving CMP unshaded.
+  - **5-Axis Focal vs. Peer Group Radar (`PeerRadarChart`):** Recharts radar comparing the focused stock against the **Peer Group Average** (or **All Peers** overlay) across **OPM (%)**, **Sales Growth (YoY %)**, **EPS Growth (YoY %)**, **RoCE (%)**, and **ROE (%)** on a `0–100` normalized scale with raw `%` and delta tooltips.
+  - **D3 Historical Price Correlation Matrix (`Correlation Matrix` tab):** Interactive D3.js SVG heatmap computing pairwise Pearson correlations (`-1.00` to `+1.00`) on ISO-week Monday-aligned weekly returns across active peers—supporting **Order** modes (`Basket`, `Clustered` similarity grouping, `Avg r`), **Lookback** windows (`1Y`, `3Y`, `5Y`, `All`), rotated column labels for 7–15 ticker baskets, crosshair row/column focus on hover, luminance-aware WCAG text contrast, and **Basket Co-Movement** cards (`Most Correlated Pair`, `Best Diversifier`, `Basket Average Correlation`).
 - **Synchronized Multi-Pane Analytics (Sector-Adaptive 24-Metric Default Stack):**
-  - Loads up to **24 full-width chart panes** by default across 7 categories (**Stock Price**, 7 **Quarterly Results**, 4 **Balance Sheet**, 2 **Cash Flows**, **Inventory Days**, 5 **Shareholding Pattern**, and 4 **Quarterly Valuation** metrics), automatically adapting bank-only (Gross/Net NPA) and non-bank-only (CWIP, Inventory Days, EV/EBITDA) metrics without duplicates, paired with a numbered **Pane Quick-Jump Strip** and **Reset Defaults**.
-  - **Searchable Metric Selector & Hover Guides:** Custom indented grouped dropdown with live search filter, full keyboard navigation (`ArrowUp`/`ArrowDown`/`PageUp`/`PageDown`/`Home`/`End`/`Enter`/`Escape`), hover/focus interpretation popups (**What**, **Peer check**, **Direction**) for every metric, and a persistent `(i)` info button on each pane.
-  - **Derivation Transparency:** Derived **TTM** and **Valuation** panes display an inline **"How it's derived"** formula banner (yearly valuation duplicates removed in favor of quarterly/rolling valuation multiples).
-  - **Smart Default Zoom & Analytical Modes:** Defaults the X-axis zoom window to the **last 13 quarters through next 4 quarters** (with full multi-year range available via drag, Reset, or `5Y`), alongside `1Y` / `3Y` / `5Y` windows, **Fair Comparison (0% Indexed)**, **Multi Y-Axis (Fit Peers)**, **+45-day Reporting Lag**, Solo focus, and clickable guidance range overlays.
-- **Side-by-Side Peer Matrix & Peer Strength Radar:**
-  - Compares active peers in a side-by-side table + **Peer Strength Radar** across **Revenue Growth (YoY %)**, **OPM (%)**, **Net Profit Margin (%)**, and **EPS Growth (YoY %)** using peer-relative `0–100` normalization (with raw `%` tooltips).
-- **Management Guidance Accountability (10 Fundamental Metrics):**
-  - Tracks **10 fundamental metrics** across P&L, balance sheet, capex, and asset quality: **Higher-is-Better** (`Sales`, `OPM / NIM %`, `EBITDA`, `Net Profit`, `EPS`, `Capex`) and **Lower-is-Better** (`Borrowings`, `Gross NPA %`, `Net NPA %`, `Inventory Days`) with direction-aware `Beat` / `In-Range` / `Missed` verdicts, revision colors, and chart overlays across matching panes (+45d lag).
-  - **Direct vs. Estimated Basis & H1/H2 Mapping:** Tag every target and revision as `Direct` (explicitly stated) or `Estimated` (derived from operational drivers or half-yearly targets) with a mandatory `Derivation Basis` note, filterable via `All · Direct · Estimated`. Half-yearly targets (`H1 FYxx` / `H2 FYxx`) map cleanly onto their ending quarter (`Sep` / `Mar`) as estimated quarterly entries.
-  - **Dynamic 4-Quarter Reliability Heatmap & Guidance Drift Trend:** Always displays the 4 core P&L metrics and dynamically appends any active expanded metrics (`EBITDA`, `Capex`, `Borrowings`, `Gross/Net NPA`, `Inventory Days`), plotting `((Actual - Midpoint) / |Midpoint|) × 100` with direction-aware bias classification.
-  - **Structured Attribution & Non-Destructive Merge:** Records `Speaker Name`, `Designation`, and full disclosure types (`Concall`, `Presentation`, `Business Update`, `Quarterly Report`, `Annual Report`, `Exchange Filing`, `Other`), qualitative phrase auto-parsing, Q1→Q4 revision trails, AI concall extraction, and external **LLM Prompt & Import** that merges non-destructively with existing records.
+  - Up to **24 full-width chart panes** across 7 categories adapting automatically between banks (`Gross NPA %`, `Net NPA %`) and non-banks (`CWIP`, `Inventory Days`, `Quarterly EV/EBITDA`), with numbered **Pane Quick-Jump Strip**, **Reset Defaults**, searchable `MetricSelectorDropdown` with keyboard shortcuts & **Metric Guide Popups**, inline **"How it's derived"** banners, and **13Q → Next 4Q** smart default zoom.
+  - Supports **Fair Comparison (0% Indexed)**, **Multi Y-Axis (Fit Peers)**, **+45-day Reporting Lag**, Solo focus, **High-Resolution Vector PDF Export (`Export PDF` / `jsPDF`)**, and **Self-Contained Read-Only Interactive HTML Snapshot (`Share HTML`)**.
+- **Management Guidance Accountability & Structured PDF Reports (10 Fundamental Metrics):**
+  - Tracks **Higher-is-Better** (`Sales`, `OPM / NIM %`, `EBITDA`, `Net Profit`, `EPS`, `Capex`) and **Lower-is-Better** (`Borrowings`, `Gross NPA %`, `Net NPA %`, `Inventory Days`) metrics with direction-aware verdicts, **Direct vs. Estimated** basis + `Derivation Basis`, **H1/H2 ending-quarter normalization**, dynamic **4-Quarter Reliability Heatmap**, **Guidance Drift Trend**, chronological **Revision Trail Drawer**, pre-refetch **Snapshot History & Restore**, AI extraction, and non-destructive **LLM Prompt & Import**.
+  - **Guidance & Revision History PDF Export (`PDF`):** Downloads a structured multi-page **A4 Portrait Vector PDF** (`EquityPeerPace_Guidance_<TICKER>_<YYYY-MM-DD>.pdf`) for the selected company—hydrating the latest archived AI snapshots before compiling Executive Credibility KPIs, Current Guidance Targets & Actual-vs-Promise Ledger, complete Q1→Q4 revision trails, operational drivers, archived snapshots, commentary, and source citations.
+- **Community Feedback, Feature Upvoting Roadmap, Stock Queue & Admin Inbox:**
+  - Built-in **Feedback** modal (Top Bar & Footer) enabling users to submit **Bug Reports**, **Feature Requests** (auto-published to the upvotable **Public Roadmap**), **Missing Stock Fetch Requests** (aggregated in the **Stock Request Queue**), **Guidance Corrections**, or **Messages to Admin** with optional session diagnostics.
+  - Role-gated **Admin Inbox** tab inside the Admin modal lets administrators filter/respond to submissions, promote items onto roadmap stages (`Under Review`, `Planned`, `In Progress`, `Shipped`), and **1-click Fetch Stock** to resolve queued ticker requests into the shared database.
 - **Light / Dark Theme & Built-In Engineering Documentation:**
-  - Switch between institutional Light and Dark modes from the Top Bar, and read `RS`, `FS`, `DS`, `UM`, and `TP` inside `/docs` or directly inside EquityPeerPace via **Docs**.
+  - Persistent Light and Dark themes in the Top Bar, plus live in-app **Docs** viewer rendering `RS`, `FS`, `DS`, `UM`, and `TP` directly from `/docs/*.md`.
 
 ---
 
@@ -41,11 +40,12 @@
 
 | Document | Scope | Path |
 | :--- | :--- | :--- |
-| **Requirements Specification (RS)** | Business goals, personas, functional & non-functional requirements | [`docs/RS.md`](docs/RS.md) |
-| **Functional Specification (FS)** | Interactive behavior across every workspace view & modal | [`docs/FS.md`](docs/FS.md) |
-| **Design Specification (DS)** | Architecture, IndexedDB & JSON schemas, math formulas, design tokens | [`docs/DS.md`](docs/DS.md) |
-| **User Manual (UM)** | Operator guide, local backup workflow, chart interpretation & troubleshooting | [`docs/UM.md`](docs/UM.md) |
-| **Test Plan (TP)** | Unit test matrix, E2E verification cases, and release quality gates | [`docs/TP.md`](docs/TP.md) |
+| **Requirements Specification (RS)** | Business goals, personas, multi-user & analytical requirements | [`docs/RS.md`](docs/RS.md) |
+| **Functional Specification (FS)** | Interactive behavior across workspace views, Cloud galleries, Market Explorer, D3 Matrix & modals | [`docs/FS.md`](docs/FS.md) |
+| **Design Specification (DS)** | Architecture, SQLite/Turso & Firestore schemas, IndexedDB v2, math formulas, API endpoints | [`docs/DS.md`](docs/DS.md) |
+| **User Manual (UM)** | Operator guide, Google Sign-In, Screener Market, Admin refetch, Matrix/Radar/D3 Correlation & troubleshooting | [`docs/UM.md`](docs/UM.md) |
+| **Test Plan (TP)** | Full 20-suite automated unit test matrix (`96` tests), E2E test cases, and release gates | [`docs/TP.md`](docs/TP.md) |
+| **Firestore Security Spec** | Adversarial "Dirty Dozen" invariants for `firestore.rules` | [`security_spec.md`](security_spec.md) |
 
 ---
 
@@ -57,34 +57,21 @@
 ### Install & Run Locally
 ```bash
 npm install
-cp .env.example .env   # Optional: set GEMINI_API_KEY for server-side AI guidance extraction
-npm run dev            # Runs Express + Vite on http://localhost:3000
+cp .env.example .env   # Configure GEMINI_API_KEY; optional TURSO_DATABASE_URL / ADMIN_PASSCODE / ADMIN_EMAIL
+npm run dev            # Runs Express + Vite + Drizzle DB on http://localhost:3000
 ```
 
 ### Run Unit Tests, Lint & Production Build
 ```bash
-node --import tsx --test src/utils/valuation.test.ts src/utils/metricGuides.test.ts src/utils/pdfChartExport.test.ts src/utils/htmlSnapshotExport.test.ts src/utils/guidance.test.ts src/utils/localWorkspaceDb.test.ts server/screenerParser.test.ts server/yahooFinance.test.ts
-npm run lint
-npm run build
+npx --yes tsx --test src/utils/*.test.ts server/*.test.ts server/db/*.test.ts firestore.rules.test.ts
+npm run lint           # Runs tsc --noEmit
+npm run build          # Builds production SPA bundle via Vite
+npm start              # Starts production server (NODE_ENV=production node server.ts)
 ```
 
 ---
 
-## Publishing to GitHub
+## Deployment & Hosting Notes
 
-EquityPeerPace is packaged GitHub-ready (`.gitignore`, `/docs/*.md`, `README.md`). To push to your own GitHub repository:
-
-```bash
-git init
-git add .
-git commit -m "Initial commit: EquityPeerPace equity peer comparison workbench"
-git branch -M main
-git remote add origin https://github.com/<your-username>/EquityPeerPace.git
-git push -u origin main
-```
-
----
-
-## Low-Cost Hosting Notes
-
-Because EquityPeerPace persists user stocks and guidance locally in **Browser IndexedDB** and portable `.json` files, it requires **no external database** (no Postgres, MongoDB, or Firebase billing). You can host the lightweight Express + Vite bundle on any free/low-cost Node.js container (Render, Railway, Fly.io, Cloud Run, or a small VPS).
+- **Database Flexibility:** By default, EquityPeerPace creates `./data/equitypeerpace.db` automatically (zero external database setup). Set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in `.env` to scale seamlessly onto **Turso Cloud (libSQL)** across instances.
+- **Multi-User Cloud Features:** Firebase Client SDK (`firebase-applet-config.json`) powers Google Sign-In and Firestore `/peerLists`, `/users`, `/userSettings`, and `/admins` collections enforced by `firestore.rules`. Server-side Firebase Admin token verification uses public Google JWKS certificates without requiring privileged IAM service-account keys.

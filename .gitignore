@@ -14,5 +14,6 @@ build/
 *.log
 npm-debug.log*
 .playwright-cli/
+data/
 .DS_Store
 Thumbs.db

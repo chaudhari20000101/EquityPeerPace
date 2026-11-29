@@ -3,35 +3,51 @@ import express, { type Request, type Response } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {
+  AdminAuthStatus,
   CompanyPeerData,
+  FeedbackAdminStatus,
+  FeedbackCategory,
   ImportPriceCsvResponse,
   ImportScreenerHtmlResponse,
   ManagementGuidance,
   PeerFetchError,
   PeersApiResponse,
   PriceDataSource,
+  RefetchScope,
+  RoadmapStatus,
+  SavedPeerList,
   SinglePeerApiResponse,
+  UserChartSettings,
+  WorkspaceBootstrapResponse,
 } from './src/types/financial.ts';
 import {
-  fetchScreenerCompanyData,
-  parseUploadedScreenerHtml,
-  sanitizeTicker,
-} from './server/screenerParser.ts';
-import {
-  fetchWeeklyPricesWithFallback,
-  parsePriceHistoryCsv,
-} from './server/yahooFinance.ts';
-import { extractManagementGuidance } from './server/guidanceService.ts';
+  isValidFeedbackAdminStatus,
+  isValidFeedbackCategory,
+  isValidRoadmapStatus,
+  normalizeFeedbackTicker,
+  normalizeVoterKey,
+  stripFeedbackItemForPublicRoadmap,
+  stripFeedbackItemForStockQueue,
+  validateFeedbackSubmission,
+} from './src/utils/feedback.ts';
+import { AdminAuthService } from './server/adminAuth.ts';
+import { createDbContext } from './server/db/index.ts';
+import { WorkspaceRepository } from './server/db/repository.ts';
 import {
   fetchScreenerIndustryCompanies,
   fetchScreenerMarketDirectory,
   parseUploadedScreenerMarketHtml,
   validateScreenerMarketPath,
 } from './server/screenerMarket.ts';
-import type {
-  ScreenerIndustryDetailResponse,
-  ScreenerMarketDirectoryResponse,
-} from './src/types/financial.ts';
+import {
+  parseUploadedScreenerHtml,
+  sanitizeTicker,
+} from './server/screenerParser.ts';
+import { SharedStockService } from './server/stockService.ts';
+import {
+  fetchWeeklyPricesWithFallback,
+  parsePriceHistoryCsv,
+} from './server/yahooFinance.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -39,195 +55,259 @@ const __dirname = path.dirname(__filename);
 const PORT = Number.parseInt(process.env.PORT || '3000', 10);
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-// Ephemeral in-memory session cache (no persistent database; capped to prevent unbounded RAM growth)
-interface CacheEntry<T> {
-  value: T;
-  expiresAt: number;
-}
-
-const PEER_CACHE_TTL_MS = 5 * 60 * 1000;
-const HTML_IMPORT_CACHE_TTL_MS = 30 * 60 * 1000;
-const GUIDANCE_CACHE_TTL_MS = 15 * 60 * 1000;
-const MARKET_DIRECTORY_CACHE_TTL_MS = 30 * 60 * 1000;
-const MARKET_INDUSTRY_CACHE_TTL_MS = 15 * 60 * 1000;
-const MAX_CACHE_ENTRIES = 120;
-const UPSTREAM_MIN_SPACING_MS = 1200;
 const BATCH_PACING_DELAY_MS = 1500;
 const MAX_HTML_IMPORT_FILES = 15;
 
-const peerCache = new Map<string, CacheEntry<CompanyPeerData>>();
-const guidanceCache = new Map<string, CacheEntry<ManagementGuidance>>();
-const marketDirectoryCache = new Map<string, CacheEntry<ScreenerMarketDirectoryResponse>>();
-const marketIndustryCache = new Map<string, CacheEntry<ScreenerIndustryDetailResponse>>();
-
-// Server-side polite pacing queue to prevent concurrent burst hits to Screener.in / Yahoo Finance
-let pacingTail: Promise<void> = Promise.resolve();
-let lastUpstreamStartMs = 0;
-
 function sleepMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function acquireUpstreamPacingSlot(): Promise<void> {
-  const nextSlot = pacingTail.then(async () => {
-    const elapsed = Date.now() - lastUpstreamStartMs;
-    if (lastUpstreamStartMs > 0 && elapsed < UPSTREAM_MIN_SPACING_MS) {
-      await sleepMs(UPSTREAM_MIN_SPACING_MS - elapsed);
-    }
-    lastUpstreamStartMs = Date.now();
-  });
-  pacingTail = nextSlot.catch(() => {});
-  return nextSlot;
-}
-
-function getCached<T>(map: Map<string, CacheEntry<T>>, key: string): T | null {
-  const entry = map.get(key);
-  if (!entry) return null;
-  if (Date.now() > entry.expiresAt) {
-    map.delete(key);
-    return null;
-  }
-  return entry.value;
-}
-
-function setCached<T>(
-  map: Map<string, CacheEntry<T>>,
-  key: string,
-  value: T,
-  ttlMs: number,
-): void {
-  if (map.size >= MAX_CACHE_ENTRIES) {
-    const oldestKey = map.keys().next().value;
-    if (oldestKey !== undefined) map.delete(oldestKey);
-  }
-  map.set(key, { value, expiresAt: Date.now() + ttlMs });
 }
 
 function isRateLimitedMessage(msg: string): boolean {
   return /\b429\b|rate[- ]?limit/i.test(msg);
 }
 
-interface SinglePeerFetchOutcome {
-  peer: CompanyPeerData;
-  fromCache: boolean;
-  warning?: string;
+function parseRangeParam(raw: unknown): '1y' | '3y' | '5y' | '10y' {
+  const allowed = new Set(['1y', '3y', '5y', '10y']);
+  return typeof raw === 'string' && allowed.has(raw)
+    ? (raw as '1y' | '3y' | '5y' | '10y')
+    : '5y';
 }
 
-async function fetchSinglePeer(
-  ticker: string,
-  range: '1y' | '3y' | '5y' | '10y',
-  bypassCache: boolean,
-): Promise<SinglePeerFetchOutcome> {
-  const cacheKey = `${ticker}:${range}`;
-  if (!bypassCache) {
-    const cached = getCached(peerCache, cacheKey);
-    if (cached) {
-      return { peer: cached, fromCache: true };
-    }
-  }
-
-  await acquireUpstreamPacingSlot();
-
-  // Fetch Screener fundamentals and multi-provider weekly prices (Yahoo -> Moneycontrol -> Groww)
-  const screenerPromise = fetchScreenerCompanyData(ticker);
-  const pricePromise = sleepMs(150).then(() => fetchWeeklyPricesWithFallback(ticker, range));
-
-  const [screenerSettled, priceSettled] = await Promise.allSettled([
-    screenerPromise,
-    pricePromise,
-  ]);
-
-  if (screenerSettled.status === 'rejected') {
-    throw screenerSettled.reason;
-  }
-
-  const screener = screenerSettled.value;
-  let warning: string | undefined;
-
-  if (priceSettled.status === 'fulfilled') {
-    const prices = priceSettled.value;
-    const companyName = screener.companyName || prices.companyName || ticker;
-    const latestPrice = prices.latestPrice ?? screener.topRatios.currentPrice;
-    const priceSourceLabel =
-      prices.priceSource === 'moneycontrol'
-        ? 'Moneycontrol backup'
-        : prices.priceSource === 'groww'
-          ? 'Groww backup'
-          : 'Yahoo Finance';
-
-    const data: CompanyPeerData = {
-      ticker,
-      yahooSymbol: prices.yahooSymbol,
-      companyName,
-      latestPrice,
-      dayChangePct: prices.dayChangePct,
-      currency: prices.currency,
-      weeklyPrices: prices.weeklyPrices,
-      screener,
-      fetchedAt: new Date().toISOString(),
-      dataSource: 'live',
-      priceHistoryStatus: prices.weeklyPrices.length > 0 ? 'live' : 'unavailable',
-      priceSource: prices.weeklyPrices.length > 0 ? prices.priceSource : 'unavailable',
-      ...(prices.priceSource !== 'yahoo'
-        ? { sourceNote: `Live Screener fundamentals · Weekly prices via ${priceSourceLabel}` }
-        : {}),
-    };
-
-    setCached(peerCache, cacheKey, data, PEER_CACHE_TTL_MS);
-    return { peer: data, fromCache: false };
-  }
-
-  // Screener succeeded but all 3 live price providers failed — return Screener-only fundamentals gracefully
-  const priceErrMsg =
-    priceSettled.reason instanceof Error
-      ? priceSettled.reason.message
-      : 'All live price providers unavailable.';
-  warning = `${ticker}: Screener fundamentals loaded, but live price feeds (Yahoo, Moneycontrol, Groww) were unavailable. You can upload a price CSV file.`;
-
-  const fallbackData: CompanyPeerData = {
-    ticker,
-    yahooSymbol: `${ticker}.NS`,
-    companyName: screener.companyName || ticker,
-    latestPrice: screener.topRatios.currentPrice,
-    dayChangePct: null,
-    currency: 'INR',
-    weeklyPrices: [],
-    screener,
-    fetchedAt: new Date().toISOString(),
-    dataSource: 'live',
-    priceHistoryStatus: 'unavailable',
-    priceSource: 'unavailable',
-    sourceNote: `Screener fundamentals loaded · ${priceErrMsg}`,
-  };
-
-  setCached(peerCache, cacheKey, fallbackData, PEER_CACHE_TTL_MS);
-  return { peer: fallbackData, fromCache: false, warning };
+function parseRecentQuarters(raw: unknown) {
+  if (!Array.isArray(raw)) return undefined;
+  return raw
+    .slice(-4)
+    .filter((q): q is Record<string, unknown> => Boolean(q && typeof q === 'object'))
+    .map((q) => ({
+      period: String(q.period || '').slice(0, 24),
+      sales: typeof q.sales === 'number' ? q.sales : null,
+      opmPct: typeof q.opmPct === 'number' ? q.opmPct : null,
+      netProfit: typeof q.netProfit === 'number' ? q.netProfit : null,
+      eps: typeof q.eps === 'number' ? q.eps : null,
+    }))
+    .filter((q) => q.period.length > 0);
 }
 
 async function startServer(): Promise<void> {
+  const dbCtx = await createDbContext();
+  const repo = new WorkspaceRepository(dbCtx.db);
+  const adminAuth = new AdminAuthService(repo);
+  const stockService = new SharedStockService(repo);
+
+  const buildAdminStatus = async (req: Request): Promise<AdminAuthStatus> => {
+    const [mode, stats, verification] = await Promise.all([
+      adminAuth.getMode(),
+      repo.getDbStats(),
+      adminAuth.verifyRequestAdmin(req),
+    ]);
+    const inboxCounts = verification.authenticated ? await repo.getAdminInboxCounts() : null;
+    return {
+      authenticated: verification.authenticated,
+      authMethod: verification.method,
+      ...(verification.email ? { adminEmail: verification.email } : {}),
+      mode,
+      driver: dbCtx.driver,
+      cachedStockCount: stats.cachedStockCount,
+      savedListCount: stats.savedListCount,
+      guidanceCount: stats.guidanceCount,
+      marketCacheCount: stats.marketCacheCount,
+      ...(inboxCounts ? inboxCounts : {}),
+    };
+  };
+
   const app = express();
-  const htmlImportJsonParser = express.json({ limit: '16mb' });
-  const csvImportJsonParser = express.json({ limit: '3mb' });
-  const defaultJsonParser = express.json({ limit: '256kb' });
+  const largeJsonParser = express.json({ limit: '16mb' });
+  const mediumJsonParser = express.json({ limit: '3mb' });
+  const defaultJsonParser = express.json({ limit: '512kb' });
 
   app.use((req, res, next) => {
     if (
       req.path === '/api/peers/import-html' ||
-      req.path === '/api/screener/market/import-html'
+      req.path === '/api/screener/market/import-html' ||
+      req.path === '/api/db/import-local'
     ) {
-      htmlImportJsonParser(req, res, next);
-    } else if (req.path === '/api/peer/import-price-csv') {
-      csvImportJsonParser(req, res, next);
+      largeJsonParser(req, res, next);
+    } else if (
+      req.path === '/api/peer/import-price-csv' ||
+      req.path.endsWith('/guidance/manual')
+    ) {
+      mediumJsonParser(req, res, next);
     } else {
       defaultJsonParser(req, res, next);
     }
   });
 
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, mode: IS_PROD ? 'production' : 'development' });
+    res.json({
+      ok: true,
+      mode: IS_PROD ? 'production' : 'development',
+      driver: dbCtx.driver,
+    });
   });
 
-  // Single-stock polite live endpoint used by the progressive client queue
+  // ---------------------------------------------------------------------------
+  // Admin Auth (First-Run Claim / Login — Bearer token held in client memory)
+  // ---------------------------------------------------------------------------
+
+  app.get('/api/admin/status', async (req: Request, res: Response) => {
+    try {
+      res.json(await buildAdminStatus(req));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to read admin status.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.post('/api/admin/bootstrap', async (req: Request, res: Response) => {
+    try {
+      const body = req.body as { passcode?: unknown };
+      if (typeof body?.passcode !== 'string') {
+        res.status(400).json({ error: 'Provide an admin password (at least 6 characters).' });
+        return;
+      }
+      const outcome = await adminAuth.bootstrapAdmin(body.passcode);
+      if (!outcome.ok) {
+        res.status(outcome.status).json({ error: outcome.error });
+        return;
+      }
+      const status = await buildAdminStatus(req);
+      res.status(outcome.status).json({
+        token: outcome.token,
+        expiresAt: outcome.expiresAt,
+        adminStatus: { ...status, authenticated: true, authMethod: 'passcode' },
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to initialize admin credentials.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.post('/api/admin/login', async (req: Request, res: Response) => {
+    try {
+      const body = req.body as { passcode?: unknown };
+      if (typeof body?.passcode !== 'string') {
+        res.status(400).json({ error: 'Enter the admin password.' });
+        return;
+      }
+      const outcome = await adminAuth.login(body.passcode);
+      if (!outcome.ok) {
+        res.status(outcome.status).json({ error: outcome.error });
+        return;
+      }
+      const status = await buildAdminStatus(req);
+      res.status(outcome.status).json({
+        token: outcome.token,
+        expiresAt: outcome.expiresAt,
+        adminStatus: { ...status, authenticated: true, authMethod: 'passcode' },
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to sign in right now.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Workspace Bootstrap (Zero External Fetches — Shared DB Read Only)
+  // ---------------------------------------------------------------------------
+
+  app.get('/api/workspace/bootstrap', async (req: Request, res: Response) => {
+    try {
+      const [peersByTicker, guidanceByTicker, savedPeerLists, chartSettings, adminStatus, stats] =
+        await Promise.all([
+          repo.getAllStocks(),
+          repo.getAllGuidance(),
+          repo.getAllPeerLists(),
+          repo.getChartSettings('default'),
+          buildAdminStatus(req),
+          repo.getDbStats(),
+        ]);
+
+      const payload: WorkspaceBootstrapResponse = {
+        driver: dbCtx.driver,
+        peersByTicker,
+        guidanceByTicker,
+        savedPeerLists,
+        chartSettings,
+        adminStatus,
+        lastUpdatedAt: stats.lastUpdatedAt,
+      };
+      res.json(payload);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to hydrate workspace from database.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  // One-click Admin migration from existing Browser IndexedDB into Turso/SQLite (zero scraping)
+  app.post(
+    '/api/db/import-local',
+    adminAuth.requireAdminMiddleware,
+    async (req: Request, res: Response) => {
+      try {
+        const body = req.body as {
+          peers?: unknown;
+          guidanceByTicker?: unknown;
+          savedPeerLists?: unknown;
+        };
+
+        let importedStocks = 0;
+        let importedGuidance = 0;
+        let importedLists = 0;
+
+        if (body.peers && typeof body.peers === 'object' && !Array.isArray(body.peers)) {
+          for (const candidate of Object.values(body.peers as Record<string, unknown>)) {
+            if (!candidate || typeof candidate !== 'object') continue;
+            const peer = candidate as CompanyPeerData;
+            const cleanTicker = sanitizeTicker(peer.ticker || '');
+            if (!cleanTicker || !peer.screener) continue;
+            await repo.upsertStock({ ...peer, ticker: cleanTicker });
+            importedStocks++;
+          }
+        }
+
+        if (
+          body.guidanceByTicker &&
+          typeof body.guidanceByTicker === 'object' &&
+          !Array.isArray(body.guidanceByTicker)
+        ) {
+          for (const [key, candidate] of Object.entries(
+            body.guidanceByTicker as Record<string, unknown>,
+          )) {
+            if (!candidate || typeof candidate !== 'object') continue;
+            const g = candidate as ManagementGuidance;
+            const cleanTicker = sanitizeTicker(g.ticker || key);
+            if (!cleanTicker) continue;
+            await repo.saveGuidance({ ...g, ticker: cleanTicker });
+            importedGuidance++;
+          }
+        }
+
+        if (Array.isArray(body.savedPeerLists)) {
+          for (const list of body.savedPeerLists) {
+            if (!list || typeof list !== 'object') continue;
+            const saved = await repo.upsertPeerList(list as Partial<SavedPeerList>);
+            if (saved) importedLists++;
+          }
+        }
+
+        res.json({
+          ok: true,
+          importedStocks,
+          importedGuidance,
+          importedLists,
+          adminStatus: await buildAdminStatus(req),
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to sync local data into database.';
+        res.status(500).json({ error: msg });
+      }
+    },
+  );
+
+  // ---------------------------------------------------------------------------
+  // Shared Stocks: DB-First Read + Admin-Only Granular Refetch
+  // ---------------------------------------------------------------------------
+
   app.post('/api/peer', async (req: Request, res: Response) => {
     try {
       const body = req.body as {
@@ -249,24 +329,51 @@ async function startServer(): Promise<void> {
         return;
       }
 
-      const allowedRanges = new Set(['1y', '3y', '5y', '10y']);
-      const range =
-        typeof body.range === 'string' && allowedRanges.has(body.range)
-          ? (body.range as '1y' | '3y' | '5y' | '10y')
-          : '5y';
+      const range = parseRangeParam(body.range);
       const bypassCache = body.refresh === true;
 
-      const outcome = await fetchSinglePeer(ticker, range, bypassCache);
+      if (!bypassCache) {
+        const cached = await stockService.getCachedPeer(ticker);
+        if (cached) {
+          const responsePayload: SinglePeerApiResponse = {
+            peer: cached,
+            fromCache: true,
+            fetchedAt: cached.fetchedAt,
+          };
+          res.json(responsePayload);
+          return;
+        }
+      }
+
+      // Upstream fetch / refetch strictly requires Admin authentication
+      if (!(await adminAuth.isRequestAuthenticatedAsync(req))) {
+        res.status(401).json({
+          error: `Admin access is required to ${bypassCache ? 'refetch' : 'fetch'} ${ticker} from Screener.in and live price feeds.`,
+          requiresAdmin: true,
+        });
+        return;
+      }
+
+      const outcome = await stockService.fetchAndStoreStockAll(ticker, range);
+      if (!outcome.peer) {
+        res.status(502).json({ error: `Unable to fetch data for ${ticker}.` });
+        return;
+      }
+
+      await repo.resolveStockRequestsForTicker(
+        outcome.peer.ticker,
+        'Fetched live data and added to shared database.',
+      );
+
       const responsePayload: SinglePeerApiResponse = {
         peer: outcome.peer,
-        fromCache: outcome.fromCache,
+        fromCache: Boolean(outcome.skippedCooldown),
         ...(outcome.warning ? { warning: outcome.warning } : {}),
-        fetchedAt: new Date().toISOString(),
+        fetchedAt: outcome.fetchedAt,
       };
       res.json(responsePayload);
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'Failed to fetch live financial data.';
+      const msg = err instanceof Error ? err.message : 'Failed to fetch live financial data.';
       const rateLimited = isRateLimitedMessage(msg);
       res.status(rateLimited ? 429 : 502).json({
         error: msg,
@@ -275,7 +382,110 @@ async function startServer(): Promise<void> {
     }
   });
 
-  // Saved Screener.in HTML page importer (1..15 files) with optional Yahoo Finance weekly prices
+  // Granular Admin-only Refetch Endpoint: fundamentals | prices | guidance | all
+  app.post(
+    '/api/stocks/:ticker/refetch',
+    adminAuth.requireAdminMiddleware,
+    async (req: Request, res: Response) => {
+      try {
+        const ticker = sanitizeTicker(req.params.ticker || '');
+        if (!ticker) {
+          res.status(400).json({ error: 'Invalid ticker symbol.' });
+          return;
+        }
+
+        const body = req.body as {
+          scope?: unknown;
+          range?: unknown;
+          companyName?: unknown;
+          ttmSalesCr?: unknown;
+          ttmOpmPct?: unknown;
+          ttmNetProfitCr?: unknown;
+          ttmEps?: unknown;
+          latestPrice?: unknown;
+          recentQuarters?: unknown;
+          latestFyLabel?: unknown;
+        };
+
+        const allowedScopes = new Set<RefetchScope>([
+          'fundamentals',
+          'prices',
+          'guidance',
+          'all',
+        ]);
+        const scope =
+          typeof body?.scope === 'string' && allowedScopes.has(body.scope as RefetchScope)
+            ? (body.scope as RefetchScope)
+            : null;
+
+        if (!scope) {
+          res.status(400).json({
+            error: 'Specify a valid refetch scope: fundamentals, prices, guidance, or all.',
+          });
+          return;
+        }
+
+        const range = parseRangeParam(body.range);
+
+        if (scope === 'fundamentals') {
+          const outcome = await stockService.refetchFundamentals(ticker);
+          res.json(outcome);
+          return;
+        }
+
+        if (scope === 'prices') {
+          const outcome = await stockService.refetchPrices(ticker, range);
+          res.json(outcome);
+          return;
+        }
+
+        if (scope === 'guidance') {
+          const existingPeer = await repo.getStock(ticker);
+          const outcome = await stockService.refetchGuidance({
+            ticker,
+            companyName:
+              typeof body.companyName === 'string' && body.companyName.trim()
+                ? body.companyName.trim()
+                : existingPeer?.companyName || ticker,
+            ttmSalesCr: typeof body.ttmSalesCr === 'number' ? body.ttmSalesCr : null,
+            ttmOpmPct: typeof body.ttmOpmPct === 'number' ? body.ttmOpmPct : null,
+            ttmNetProfitCr: typeof body.ttmNetProfitCr === 'number' ? body.ttmNetProfitCr : null,
+            ttmEps: typeof body.ttmEps === 'number' ? body.ttmEps : null,
+            latestPrice:
+              typeof body.latestPrice === 'number'
+                ? body.latestPrice
+                : existingPeer?.latestPrice ?? null,
+            recentQuarters: parseRecentQuarters(body.recentQuarters),
+            latestFyLabel:
+              typeof body.latestFyLabel === 'string' ? body.latestFyLabel.slice(0, 24) : null,
+          });
+          res.json(outcome);
+          return;
+        }
+
+        // scope === 'all' (Fundamentals + Prices)
+        const outcome = await stockService.fetchAndStoreStockAll(ticker, range);
+        if (outcome.peer) {
+          await repo.resolveStockRequestsForTicker(
+            outcome.peer.ticker,
+            'Fetched live fundamentals and weekly prices into shared database.',
+          );
+        }
+        res.json(outcome);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to refetch stock data.';
+        const rateLimited = isRateLimitedMessage(msg);
+        const status = rateLimited
+          ? 429
+          : msg.includes('GEMINI_API_KEY') || msg.includes('PERMISSION_DENIED')
+            ? 503
+            : 502;
+        res.status(status).json({ error: msg, rateLimited });
+      }
+    },
+  );
+
+  // Saved Screener.in HTML page importer (persists directly into Turso/SQLite DB)
   app.post('/api/peers/import-html', async (req: Request, res: Response) => {
     try {
       const body = req.body as {
@@ -296,24 +506,24 @@ async function startServer(): Promise<void> {
         return;
       }
 
-      const allowedRanges = new Set(['1y', '3y', '5y', '10y']);
-      const range =
-        typeof body.range === 'string' && allowedRanges.has(body.range)
-          ? (body.range as '1y' | '3y' | '5y' | '10y')
-          : '5y';
-      const shouldFetchYahoo = body.fetchYahooPrices !== false;
+      const range = parseRangeParam(body.range);
+      const isAdmin = await adminAuth.isRequestAuthenticatedAsync(req);
+      const shouldFetchYahoo = body.fetchYahooPrices !== false && isAdmin;
 
       const peers: CompanyPeerData[] = [];
       const warnings: string[] = [];
       const errors: PeerFetchError[] = [];
 
+      if (body.fetchYahooPrices !== false && !isAdmin) {
+        warnings.push(
+          'Imported Screener HTML fundamentals. Unlock Admin access to also fetch live weekly prices from Yahoo/Moneycontrol/Groww.',
+        );
+      }
+
       for (let i = 0; i < body.files.length; i++) {
         const rawItem = body.files[i];
         if (!rawItem || typeof rawItem !== 'object') {
-          errors.push({
-            ticker: `FILE_${i + 1}`,
-            message: 'Invalid upload payload.',
-          });
+          errors.push({ ticker: `FILE_${i + 1}`, message: 'Invalid upload payload.' });
           continue;
         }
 
@@ -331,20 +541,23 @@ async function startServer(): Promise<void> {
 
         try {
           const screener = parseUploadedScreenerHtml(html, preferredTicker, fileName);
+          const nowIso = new Date().toISOString();
+          const existing = await repo.getStock(screener.ticker);
 
-          let yahooSymbol = `${screener.ticker}.NS`;
-          let latestPrice = screener.topRatios.currentPrice;
-          let dayChangePct: number | null = null;
-          let currency = 'INR';
-          let weeklyPrices: CompanyPeerData['weeklyPrices'] = [];
-          let priceHistoryStatus: 'live' | 'unavailable' = 'unavailable';
-          let priceSource: PriceDataSource = 'unavailable';
-          let sourceNote = 'Imported from saved Screener.in HTML · Screener-only fundamentals';
+          let yahooSymbol = existing?.yahooSymbol || `${screener.ticker}.NS`;
+          let latestPrice = existing?.latestPrice ?? screener.topRatios.currentPrice;
+          let dayChangePct: number | null = existing?.dayChangePct ?? null;
+          let currency = existing?.currency || 'INR';
+          let weeklyPrices: CompanyPeerData['weeklyPrices'] = existing?.weeklyPrices ?? [];
+          let priceHistoryStatus: 'live' | 'unavailable' =
+            weeklyPrices.length > 0 ? 'live' : 'unavailable';
+          let priceSource: PriceDataSource =
+            weeklyPrices.length > 0 ? existing?.priceSource || 'yahoo' : 'unavailable';
+          let pricesFetchedAt: string | null = existing?.pricesFetchedAt ?? null;
+          let sourceNote = 'Imported from saved Screener.in HTML · Stored in shared DB';
 
           if (shouldFetchYahoo) {
-            if (i > 0) {
-              await sleepMs(450);
-            }
+            if (i > 0) await sleepMs(450);
             try {
               const prices = await fetchWeeklyPricesWithFallback(screener.ticker, range);
               yahooSymbol = prices.yahooSymbol;
@@ -354,6 +567,7 @@ async function startServer(): Promise<void> {
               weeklyPrices = prices.weeklyPrices;
               priceHistoryStatus = prices.weeklyPrices.length > 0 ? 'live' : 'unavailable';
               priceSource = prices.weeklyPrices.length > 0 ? prices.priceSource : 'unavailable';
+              pricesFetchedAt = prices.weeklyPrices.length > 0 ? nowIso : pricesFetchedAt;
               const providerLabel =
                 prices.priceSource === 'moneycontrol'
                   ? 'Moneycontrol backup'
@@ -363,14 +577,12 @@ async function startServer(): Promise<void> {
               sourceNote = `Imported from saved Screener.in HTML · Weekly prices via ${providerLabel}`;
             } catch {
               warnings.push(
-                `${screener.ticker}: Imported Screener fundamentals successfully, but live price feeds (Yahoo, Moneycontrol, Groww) were unavailable. You can upload a price CSV file.`,
+                `${screener.ticker}: Imported Screener fundamentals successfully, but live price feeds were unavailable.`,
               );
-              sourceNote =
-                'Imported from saved Screener.in HTML · Screener-only fundamentals (live prices unavailable)';
             }
           }
 
-          const peerData: CompanyPeerData = {
+          const stored = await repo.upsertStock({
             ticker: screener.ticker,
             yahooSymbol,
             companyName: screener.companyName || screener.ticker,
@@ -379,15 +591,19 @@ async function startServer(): Promise<void> {
             currency,
             weeklyPrices,
             screener,
-            fetchedAt: new Date().toISOString(),
+            fetchedAt: nowIso,
+            fundamentalsFetchedAt: nowIso,
+            pricesFetchedAt,
             dataSource: 'screener_html',
             priceHistoryStatus,
             priceSource,
             sourceNote,
-          };
-
-          setCached(peerCache, `${screener.ticker}:${range}`, peerData, HTML_IMPORT_CACHE_TTL_MS);
-          peers.push(peerData);
+          });
+          await repo.resolveStockRequestsForTicker(
+            stored.ticker,
+            'Imported via Screener.in HTML into shared database.',
+          );
+          peers.push(stored);
         } catch (parseErr) {
           const fallbackLabel =
             (preferredTicker && sanitizeTicker(preferredTicker)) || fileName;
@@ -415,8 +631,8 @@ async function startServer(): Promise<void> {
     }
   });
 
-  // Manual historical price CSV upload endpoint (resamples daily/weekly CSV to canonical IST Fridays)
-  app.post('/api/peer/import-price-csv', (req: Request, res: Response) => {
+  // Manual historical price CSV upload endpoint (persists to Turso/SQLite DB)
+  app.post('/api/peer/import-price-csv', async (req: Request, res: Response) => {
     try {
       const body = req.body as {
         ticker?: unknown;
@@ -446,28 +662,18 @@ async function startServer(): Promise<void> {
           : `${ticker}_prices.csv`;
 
       const parsed = parsePriceHistoryCsv(body.csvText, fileName);
+      const nowIso = new Date().toISOString();
 
-      // Update any existing server-cached peer records for this ticker so session reloads keep CSV prices
-      for (const rangeKey of ['1y', '3y', '5y', '10y'] as const) {
-        const key = `${ticker}:${rangeKey}`;
-        const existing = getCached(peerCache, key);
-        if (existing) {
-          setCached(
-            peerCache,
-            key,
-            {
-              ...existing,
-              latestPrice: parsed.latestPrice,
-              dayChangePct: null,
-              weeklyPrices: parsed.weeklyPrices,
-              priceHistoryStatus: 'live',
-              priceSource: 'csv',
-              sourceNote: `Weekly prices imported from CSV (${fileName})`,
-            },
-            HTML_IMPORT_CACHE_TTL_MS,
-          );
-        }
-      }
+      await repo.updateStockPrices(ticker, {
+        yahooSymbol: `${ticker}.NS`,
+        latestPrice: parsed.latestPrice,
+        dayChangePct: null,
+        currency: 'INR',
+        weeklyPrices: parsed.weeklyPrices,
+        priceSource: 'csv',
+        sourceNote: `Weekly prices imported from CSV (${fileName})`,
+        fetchedAt: nowIso,
+      });
 
       const payload: ImportPriceCsvResponse = {
         ticker,
@@ -476,9 +682,8 @@ async function startServer(): Promise<void> {
         priceSource: 'csv',
         dateRangeLabel: parsed.dateRangeLabel,
         rowCount: parsed.rawRowCount,
-        fetchedAt: new Date().toISOString(),
+        fetchedAt: nowIso,
       };
-
       res.json(payload);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to parse uploaded price CSV.';
@@ -486,7 +691,7 @@ async function startServer(): Promise<void> {
     }
   });
 
-  // Backward-compatible batch endpoint upgraded to sequential polite pacing
+  // Batch peers endpoint (DB-first; Admin required for uncached or refresh=true)
   app.post('/api/peers', async (req: Request, res: Response) => {
     try {
       const body = req.body as {
@@ -510,31 +715,17 @@ async function startServer(): Promise<void> {
           if (item.trim()) invalidTickers.push(item.trim().slice(0, 24));
           continue;
         }
-        if (!uniqueTickers.includes(clean)) {
-          uniqueTickers.push(clean);
-        }
+        if (!uniqueTickers.includes(clean)) uniqueTickers.push(clean);
       }
 
-      if (uniqueTickers.length < 1) {
-        res.status(400).json({
-          error: 'Enter at least 1 valid Indian ticker symbol (e.g., TRENT).',
-        });
+      if (uniqueTickers.length < 1 || uniqueTickers.length > 15) {
+        res.status(400).json({ error: 'Provide between 1 and 15 valid Indian ticker symbols.' });
         return;
       }
 
-      if (uniqueTickers.length > 15) {
-        res.status(400).json({
-          error: 'Maximum 15 companies can be compared at once. Remove extra tickers to continue.',
-        });
-        return;
-      }
-
-      const allowedRanges = new Set(['1y', '3y', '5y', '10y']);
-      const range =
-        typeof body.range === 'string' && allowedRanges.has(body.range)
-          ? (body.range as '1y' | '3y' | '5y' | '10y')
-          : '5y';
+      const range = parseRangeParam(body.range);
       const bypassCache = body.refresh === true;
+      const isAdmin = await adminAuth.isRequestAuthenticatedAsync(req);
 
       const peers: CompanyPeerData[] = [];
       const errors: PeerFetchError[] = invalidTickers.map((t) => ({
@@ -545,9 +736,25 @@ async function startServer(): Promise<void> {
       for (let i = 0; i < uniqueTickers.length; i++) {
         const ticker = uniqueTickers[i];
         try {
-          const outcome = await fetchSinglePeer(ticker, range, bypassCache);
-          peers.push(outcome.peer);
-          if (!outcome.fromCache && i < uniqueTickers.length - 1) {
+          if (!bypassCache) {
+            const cached = await stockService.getCachedPeer(ticker);
+            if (cached) {
+              peers.push(cached);
+              continue;
+            }
+          }
+
+          if (!isAdmin) {
+            errors.push({
+              ticker,
+              message: 'Admin access required to fetch uncached or refreshed data.',
+            });
+            continue;
+          }
+
+          const outcome = await stockService.fetchAndStoreStockAll(ticker, range);
+          if (outcome.peer) peers.push(outcome.peer);
+          if (!outcome.skippedCooldown && i < uniqueTickers.length - 1) {
             await sleepMs(BATCH_PACING_DELAY_MS);
           }
         } catch (reason) {
@@ -558,9 +765,7 @@ async function startServer(): Promise<void> {
             message: msg,
             rateLimited: isRateLimitedMessage(msg),
           });
-          if (i < uniqueTickers.length - 1) {
-            await sleepMs(BATCH_PACING_DELAY_MS);
-          }
+          if (i < uniqueTickers.length - 1) await sleepMs(BATCH_PACING_DELAY_MS);
         }
       }
 
@@ -569,13 +774,16 @@ async function startServer(): Promise<void> {
         errors,
         fetchedAt: new Date().toISOString(),
       };
-
       res.json(responsePayload);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unexpected server error fetching peers.';
       res.status(500).json({ error: msg });
     }
   });
+
+  // ---------------------------------------------------------------------------
+  // Management Guidance (DB-First + Safe AI Replacement + Snapshots)
+  // ---------------------------------------------------------------------------
 
   app.post('/api/guidance', async (req: Request, res: Response) => {
     try {
@@ -605,28 +813,22 @@ async function startServer(): Promise<void> {
 
       const bypassCache = body.refresh === true;
       if (!bypassCache) {
-        const cached = getCached(guidanceCache, ticker);
+        const cached = await repo.getGuidance(ticker);
         if (cached) {
           res.json(cached);
           return;
         }
       }
 
-      const recentQuarters = Array.isArray(body.recentQuarters)
-        ? body.recentQuarters
-            .slice(-4)
-            .filter((q): q is Record<string, unknown> => Boolean(q && typeof q === 'object'))
-            .map((q) => ({
-              period: String(q.period || '').slice(0, 24),
-              sales: typeof q.sales === 'number' ? q.sales : null,
-              opmPct: typeof q.opmPct === 'number' ? q.opmPct : null,
-              netProfit: typeof q.netProfit === 'number' ? q.netProfit : null,
-              eps: typeof q.eps === 'number' ? q.eps : null,
-            }))
-            .filter((q) => q.period.length > 0)
-        : undefined;
+      if (!(await adminAuth.isRequestAuthenticatedAsync(req))) {
+        res.status(401).json({
+          error: `Admin access is required to ${bypassCache ? 'refetch' : 'extract'} AI guidance for ${ticker}.`,
+          requiresAdmin: true,
+        });
+        return;
+      }
 
-      const guidance = await extractManagementGuidance({
+      const outcome = await stockService.refetchGuidance({
         ticker,
         companyName: typeof body.companyName === 'string' ? body.companyName : ticker,
         ttmSalesCr: typeof body.ttmSalesCr === 'number' ? body.ttmSalesCr : null,
@@ -634,12 +836,12 @@ async function startServer(): Promise<void> {
         ttmNetProfitCr: typeof body.ttmNetProfitCr === 'number' ? body.ttmNetProfitCr : null,
         ttmEps: typeof body.ttmEps === 'number' ? body.ttmEps : null,
         latestPrice: typeof body.latestPrice === 'number' ? body.latestPrice : null,
-        recentQuarters,
-        latestFyLabel: typeof body.latestFyLabel === 'string' ? body.latestFyLabel.slice(0, 24) : null,
+        recentQuarters: parseRecentQuarters(body.recentQuarters),
+        latestFyLabel:
+          typeof body.latestFyLabel === 'string' ? body.latestFyLabel.slice(0, 24) : null,
       });
 
-      setCached(guidanceCache, ticker, guidance, GUIDANCE_CACHE_TTL_MS);
-      res.json(guidance);
+      res.json(outcome.guidance);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Unable to extract management guidance right now.';
@@ -649,21 +851,99 @@ async function startServer(): Promise<void> {
     }
   });
 
-  // Screener.in /market/ industry directory (public page, cached 30m in memory)
+  // Save manual/document guidance updates to DB
+  app.put('/api/stocks/:ticker/guidance/manual', async (req: Request, res: Response) => {
+    try {
+      const ticker = sanitizeTicker(req.params.ticker || '');
+      if (!ticker) {
+        res.status(400).json({ error: 'Invalid ticker symbol.' });
+        return;
+      }
+
+      const body = req.body as { guidance?: unknown };
+      if (!body?.guidance || typeof body.guidance !== 'object') {
+        res.status(400).json({ error: 'Provide a valid guidance object.' });
+        return;
+      }
+
+      const saved = await repo.saveGuidance({
+        ...(body.guidance as ManagementGuidance),
+        ticker,
+      });
+      res.json({ guidance: saved });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to save guidance changes.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.get('/api/stocks/:ticker/guidance/snapshots', async (req: Request, res: Response) => {
+    try {
+      const ticker = sanitizeTicker(req.params.ticker || '');
+      if (!ticker) {
+        res.status(400).json({ error: 'Invalid ticker symbol.' });
+        return;
+      }
+      const snapshots = await repo.listGuidanceSnapshots(ticker);
+      res.json({ ticker, snapshots });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to load guidance snapshots.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.post(
+    '/api/admin/stocks/:ticker/guidance/restore/:snapshotId',
+    adminAuth.requireAdminMiddleware,
+    async (req: Request, res: Response) => {
+      try {
+        const ticker = sanitizeTicker(req.params.ticker || '');
+        const snapshotId = String(req.params.snapshotId || '').trim();
+        if (!ticker || !snapshotId) {
+          res.status(400).json({ error: 'Valid ticker and snapshot ID are required.' });
+          return;
+        }
+        const restored = await repo.restoreGuidanceSnapshotById(ticker, snapshotId);
+        if (!restored) {
+          res.status(404).json({ error: 'Guidance snapshot not found.' });
+          return;
+        }
+        res.json({ ticker, guidance: restored });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to restore guidance snapshot.';
+        res.status(500).json({ error: msg });
+      }
+    },
+  );
+
+  // ---------------------------------------------------------------------------
+  // Screener.in /market/ Explorer (DB-Backed Cache + Admin-Only Refresh)
+  // ---------------------------------------------------------------------------
+
   app.get('/api/screener/market', async (req: Request, res: Response) => {
     try {
       const bypassCache = req.query.refresh === 'true';
       if (!bypassCache) {
-        const cached = getCached(marketDirectoryCache, 'directory');
+        const cached = await repo.getMarketDirectory();
         if (cached) {
-          res.json({ ...cached, fromCache: true });
+          res.json(cached);
           return;
         }
       }
+      if (!(await adminAuth.isRequestAuthenticatedAsync(req))) {
+        res.status(401).json({
+          error: `Admin access is required to ${bypassCache ? 'refresh' : 'fetch'} the Screener.in industry directory.`,
+          requiresAdmin: true,
+        });
+        return;
+      }
 
-      await acquireUpstreamPacingSlot();
-      const directory = await fetchScreenerMarketDirectory();
-      setCached(marketDirectoryCache, 'directory', directory, MARKET_DIRECTORY_CACHE_TTL_MS);
+      const directory = await stockService.coalesce('market:directory', async () => {
+        await stockService.acquireUpstreamPacingSlot();
+        const fresh = await fetchScreenerMarketDirectory();
+        await repo.saveMarketDirectory(fresh);
+        return fresh;
+      });
       res.json(directory);
     } catch (err) {
       const msg =
@@ -675,7 +955,6 @@ async function startServer(): Promise<void> {
     }
   });
 
-  // Screener.in /market/<industry>/ company listing (strict SSRF allowlist on path/URL)
   app.get('/api/screener/market/industry', async (req: Request, res: Response) => {
     try {
       const rawTarget =
@@ -708,16 +987,26 @@ async function startServer(): Promise<void> {
       const bypassCache = req.query.refresh === 'true';
       const cacheKey = `${validated.path}:p${validated.page}`;
       if (!bypassCache) {
-        const cached = getCached(marketIndustryCache, cacheKey);
+        const cached = await repo.getMarketIndustry(cacheKey);
         if (cached) {
-          res.json({ ...cached, fromCache: true });
+          res.json(cached);
           return;
         }
       }
+      if (!(await adminAuth.isRequestAuthenticatedAsync(req))) {
+        res.status(401).json({
+          error: `Admin access is required to ${bypassCache ? 'refresh' : 'fetch'} Screener.in industry pages.`,
+          requiresAdmin: true,
+        });
+        return;
+      }
 
-      await acquireUpstreamPacingSlot();
-      const detail = await fetchScreenerIndustryCompanies(validated.path, validated.page);
-      setCached(marketIndustryCache, cacheKey, detail, MARKET_INDUSTRY_CACHE_TTL_MS);
+      const detail = await stockService.coalesce(`market:${cacheKey}`, async () => {
+        await stockService.acquireUpstreamPacingSlot();
+        const fresh = await fetchScreenerIndustryCompanies(validated.path, validated.page);
+        await repo.saveMarketIndustry(cacheKey, fresh);
+        return fresh;
+      });
       res.json(detail);
     } catch (err) {
       const msg =
@@ -729,8 +1018,7 @@ async function startServer(): Promise<void> {
     }
   });
 
-  // Offline saved Screener.in /market/ HTML upload parser (directory or industry table)
-  app.post('/api/screener/market/import-html', (req: Request, res: Response) => {
+  app.post('/api/screener/market/import-html', async (req: Request, res: Response) => {
     try {
       const body = req.body as { html?: unknown; fileName?: unknown };
       if (typeof body?.html !== 'string' || body.html.trim().length < 200) {
@@ -749,6 +1037,11 @@ async function startServer(): Promise<void> {
           : 'uploaded';
 
       const parsed = parseUploadedScreenerMarketHtml(body.html, `/market/uploaded/${rawLabel}/`);
+      if (parsed.kind === 'directory') {
+        await repo.saveMarketDirectory(parsed.directory);
+      } else {
+        await repo.saveMarketIndustry(`${parsed.industry.industryPath}:p1`, parsed.industry);
+      }
       res.json(parsed);
     } catch (err) {
       const msg =
@@ -758,6 +1051,388 @@ async function startServer(): Promise<void> {
       res.status(400).json({ error: msg });
     }
   });
+
+  // ---------------------------------------------------------------------------
+  // Saved Peer Lists (Default visibility = 'public') & Chart Settings
+  // ---------------------------------------------------------------------------
+
+  app.get('/api/peer-lists', async (_req: Request, res: Response) => {
+    try {
+      res.json({ savedPeerLists: await repo.getAllPeerLists() });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to load saved peer lists.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.post('/api/peer-lists', async (req: Request, res: Response) => {
+    try {
+      const body = req.body as Partial<SavedPeerList>;
+      const saved = await repo.upsertPeerList(body);
+      if (!saved) {
+        res.status(400).json({
+          error: 'Provide a valid list name and between 1 and 15 Indian stock tickers.',
+        });
+        return;
+      }
+      res.status(201).json({ peerList: saved });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to save peer list.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.delete('/api/peer-lists/:id', async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      if (!id) {
+        res.status(400).json({ error: 'Peer list ID is required.' });
+        return;
+      }
+      const deleted = await repo.deletePeerList(id);
+      if (!deleted) {
+        res.status(404).json({ error: 'Peer list not found.' });
+        return;
+      }
+      res.json({ ok: true, id });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to delete peer list.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.get('/api/settings', async (_req: Request, res: Response) => {
+    try {
+      res.json({ chartSettings: await repo.getChartSettings('default') });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to load chart settings.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.put('/api/settings', async (req: Request, res: Response) => {
+    try {
+      const body = req.body as { chartSettings?: unknown };
+      if (!body?.chartSettings || typeof body.chartSettings !== 'object') {
+        res.status(400).json({ error: 'Provide valid chart settings.' });
+        return;
+      }
+      const raw = body.chartSettings as Partial<UserChartSettings>;
+      if (!Array.isArray(raw.panes) || raw.panes.length < 1 || raw.panes.length > 48) {
+        res.status(400).json({ error: 'Chart settings must include between 1 and 48 panes.' });
+        return;
+      }
+      const timeframe =
+        raw.timeframe === '1y' || raw.timeframe === '3y' || raw.timeframe === '5y'
+          ? raw.timeframe
+          : '3y';
+      const sanitized: UserChartSettings = {
+        panes: raw.panes
+          .filter((p) => p && typeof p.metric === 'string' && p.metric.trim().length > 0)
+          .map((p, idx) => ({
+            id: typeof p?.id === 'string' && p.id.trim() ? p.id.slice(0, 48) : `pane-${idx}`,
+            metric: p.metric,
+          })),
+        timeframe,
+        fairComparison: Boolean(raw.fairComparison),
+        multiYAxis: Boolean(raw.multiYAxis),
+        reportingLagEnabled: raw.reportingLagEnabled !== false,
+        showGuidanceOverlay: raw.showGuidanceOverlay !== false,
+      };
+      const saved = await repo.saveChartSettings(sanitized, 'default');
+      res.json({ chartSettings: saved });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to save chart settings.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Community Feedback, Public Feature Roadmap, Stock Queue & Admin Inbox
+  // ---------------------------------------------------------------------------
+
+  const resolveVoterKey = async (req: Request): Promise<string | null> => {
+    const firebaseUser = await adminAuth.verifyOptionalFirebaseUser(req);
+    if (firebaseUser?.uid) {
+      return normalizeVoterKey(`uid_${firebaseUser.uid}`);
+    }
+    const headerVoter = req.headers['x-voter-id'];
+    return normalizeVoterKey(typeof headerVoter === 'string' ? headerVoter : null);
+  };
+
+  app.get('/api/roadmap', async (req: Request, res: Response) => {
+    try {
+      const sortBy = req.query.sort === 'newest' ? 'newest' : 'top';
+      const voterKey = await resolveVoterKey(req);
+      const items = await repo.getPublicRoadmapItems(voterKey, sortBy);
+      res.json({ items });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to load feature roadmap.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.post('/api/roadmap/:id/upvote', async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      if (!id || id.length > 64) {
+        res.status(400).json({ error: 'Valid feature request ID is required.' });
+        return;
+      }
+      const voterKey = await resolveVoterKey(req);
+      if (!voterKey) {
+        res.status(400).json({ error: 'Missing valid voter identifier.' });
+        return;
+      }
+      const outcome = await repo.toggleFeatureUpvote(id, voterKey);
+      if (!outcome) {
+        res.status(404).json({ error: 'Feature request not found on public roadmap.' });
+        return;
+      }
+      res.json(outcome);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to toggle upvote.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.get('/api/stock-requests', async (_req: Request, res: Response) => {
+    try {
+      const items = await repo.getPublicStockRequestQueue();
+      res.json({ items });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to load stock fetch queue.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.post('/api/feedback', async (req: Request, res: Response) => {
+    try {
+      const validated = validateFeedbackSubmission(req.body);
+      if (!validated.ok) {
+        res.status(400).json({ error: validated.error });
+        return;
+      }
+
+      const [firebaseUser, voterKey] = await Promise.all([
+        adminAuth.verifyOptionalFirebaseUser(req),
+        resolveVoterKey(req),
+      ]);
+
+      const rawAuthorName =
+        firebaseUser?.name?.trim() ||
+        firebaseUser?.email?.split('@')[0] ||
+        (typeof (req.body as { authorName?: unknown })?.authorName === 'string'
+          ? (req.body as { authorName?: string }).authorName!.trim().slice(0, 40)
+          : null);
+
+      const { item, mergedExistingRequest } = await repo.createFeedbackItem(validated.value, {
+        authorName: rawAuthorName || null,
+        authorUid: firebaseUser?.uid ?? null,
+        voterKey,
+      });
+
+      const cachedStock =
+        item.category === 'stock_request' && item.requestedTicker
+          ? await repo.getStock(item.requestedTicker)
+          : null;
+
+      res.status(201).json({
+        ok: true,
+        id: item.id,
+        mergedExistingRequest,
+        ...(item.category === 'feature_request'
+          ? { roadmapItem: stripFeedbackItemForPublicRoadmap(item, Boolean(voterKey)) }
+          : {}),
+        ...(item.category === 'stock_request'
+          ? {
+              stockRequestItem: stripFeedbackItemForStockQueue(
+                item,
+                cachedStock ? { companyName: cachedStock.companyName } : null,
+              ),
+            }
+          : {}),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to submit feedback.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.get(
+    '/api/admin/inbox',
+    adminAuth.requireAdminMiddleware,
+    async (req: Request, res: Response) => {
+      try {
+        const categoryFilter: FeedbackCategory | undefined = isValidFeedbackCategory(
+          req.query.category,
+        )
+          ? req.query.category
+          : undefined;
+        const statusFilter: FeedbackAdminStatus | undefined = isValidFeedbackAdminStatus(
+          req.query.status,
+        )
+          ? req.query.status
+          : undefined;
+
+        const [items, counts] = await Promise.all([
+          repo.getAdminInboxItems({ category: categoryFilter, adminStatus: statusFilter }),
+          repo.getAdminInboxCounts(),
+        ]);
+        res.json({ items, counts });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to load admin inbox.';
+        res.status(500).json({ error: msg });
+      }
+    },
+  );
+
+  app.patch(
+    '/api/admin/inbox/:id',
+    adminAuth.requireAdminMiddleware,
+    async (req: Request, res: Response) => {
+      try {
+        const id = String(req.params.id || '').trim();
+        if (!id || id.length > 64) {
+          res.status(400).json({ error: 'Valid inbox item ID is required.' });
+          return;
+        }
+        const body = req.body as {
+          adminStatus?: unknown;
+          roadmapStatus?: unknown;
+          isPublicRoadmap?: unknown;
+          adminReplyNote?: unknown;
+        };
+
+        const patch: {
+          adminStatus?: FeedbackAdminStatus;
+          roadmapStatus?: RoadmapStatus;
+          isPublicRoadmap?: boolean;
+          adminReplyNote?: string | null;
+        } = {};
+
+        if (body.adminStatus !== undefined) {
+          if (!isValidFeedbackAdminStatus(body.adminStatus)) {
+            res.status(400).json({ error: 'Invalid admin status.' });
+            return;
+          }
+          patch.adminStatus = body.adminStatus;
+        }
+        if (body.roadmapStatus !== undefined) {
+          if (!isValidRoadmapStatus(body.roadmapStatus)) {
+            res.status(400).json({ error: 'Invalid roadmap status.' });
+            return;
+          }
+          patch.roadmapStatus = body.roadmapStatus;
+        }
+        if (body.isPublicRoadmap !== undefined) {
+          patch.isPublicRoadmap = Boolean(body.isPublicRoadmap);
+        }
+        if (body.adminReplyNote !== undefined) {
+          if (body.adminReplyNote !== null && typeof body.adminReplyNote !== 'string') {
+            res.status(400).json({ error: 'Admin note must be a text string or null.' });
+            return;
+          }
+          patch.adminReplyNote = body.adminReplyNote;
+        }
+
+        const updated = await repo.updateAdminInboxItem(id, patch);
+        if (!updated) {
+          res.status(404).json({ error: 'Inbox item not found.' });
+          return;
+        }
+        const counts = await repo.getAdminInboxCounts();
+        res.json({ item: updated, counts });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to update inbox item.';
+        res.status(500).json({ error: msg });
+      }
+    },
+  );
+
+  app.post(
+    '/api/admin/inbox/:id/fetch-stock',
+    adminAuth.requireAdminMiddleware,
+    async (req: Request, res: Response) => {
+      try {
+        const id = String(req.params.id || '').trim();
+        if (!id || id.length > 64) {
+          res.status(400).json({ error: 'Valid inbox item ID is required.' });
+          return;
+        }
+        const inboxItem = await repo.getAdminInboxItemById(id);
+        if (!inboxItem) {
+          res.status(404).json({ error: 'Inbox item not found.' });
+          return;
+        }
+
+        const body = req.body as { ticker?: unknown };
+        const targetTicker =
+          normalizeFeedbackTicker(body?.ticker) ||
+          normalizeFeedbackTicker(inboxItem.requestedTicker);
+        if (!targetTicker) {
+          res.status(400).json({ error: 'No valid NSE/BSE ticker associated with this request.' });
+          return;
+        }
+
+        const outcome = await stockService.fetchAndStoreStockAll(targetTicker, '5y');
+        if (!outcome.peer) {
+          res.status(502).json({ error: `Unable to fetch data for ${targetTicker}.` });
+          return;
+        }
+
+        const note = outcome.warning
+          ? `Fetched ${targetTicker} into shared DB (${outcome.warning}).`
+          : `Fetched ${targetTicker} (${outcome.peer.companyName}) into shared DB.`;
+
+        await repo.resolveStockRequestsForTicker(targetTicker, note);
+        const [updatedItem, counts] = await Promise.all([
+          repo.getAdminInboxItemById(id),
+          repo.getAdminInboxCounts(),
+        ]);
+
+        res.json({
+          ok: true,
+          peer: outcome.peer,
+          item: updatedItem,
+          counts,
+          ...(outcome.warning ? { warning: outcome.warning } : {}),
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to fetch requested stock.';
+        const rateLimited = isRateLimitedMessage(msg);
+        res.status(rateLimited ? 429 : 502).json({ error: msg, rateLimited });
+      }
+    },
+  );
+
+  app.delete(
+    '/api/admin/inbox/:id',
+    adminAuth.requireAdminMiddleware,
+    async (req: Request, res: Response) => {
+      try {
+        const id = String(req.params.id || '').trim();
+        if (!id || id.length > 64) {
+          res.status(400).json({ error: 'Valid inbox item ID is required.' });
+          return;
+        }
+        const deleted = await repo.deleteAdminInboxItem(id);
+        if (!deleted) {
+          res.status(404).json({ error: 'Inbox item not found.' });
+          return;
+        }
+        const counts = await repo.getAdminInboxCounts();
+        res.json({ ok: true, id, counts });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to delete inbox item.';
+        res.status(500).json({ error: msg });
+      }
+    },
+  );
+
+  // ---------------------------------------------------------------------------
+  // Frontend Serving (Vite Dev / Production Static)
+  // ---------------------------------------------------------------------------
 
   if (IS_PROD) {
     const distDir = path.resolve(__dirname, 'dist');
@@ -775,7 +1450,9 @@ async function startServer(): Promise<void> {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`PeerPace server running on http://0.0.0.0:${PORT}`);
+    console.log(
+      `EquityPeerPace server running on http://0.0.0.0:${PORT} (DB: ${dbCtx.driver})`,
+    );
   });
 }
 

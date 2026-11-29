@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  AdminAuthStatus,
   ChartPaneConfig,
   CompanyPeerData,
+  FeedbackCategory,
+  GuidanceArchiveSnapshot,
   GuidanceCredibilitySummary,
   GuidanceDriverReference,
   GuidanceMetric,
@@ -13,11 +16,16 @@ import type {
   MetricKey,
   PeerFetchError,
   PeerFetchProgressState,
+  PeerListVisibility,
   PeerQueueItemStatus,
   ProjectedPeriodColumn,
+  RefetchScope,
   SavedPeerList,
   SinglePeerApiResponse,
+  StockRefetchResponse,
   TimeframeRange,
+  UserChartSettings,
+  WorkspaceBootstrapResponse,
 } from './types/financial.ts';
 import {
   buildDefaultChartPanes,
@@ -60,6 +68,7 @@ import {
   generateReadOnlySnapshotHtml,
   getSnapshotExportFilename,
 } from './utils/htmlSnapshotExport.ts';
+import { exportGuidanceToPdf } from './utils/guidancePdfExport.ts';
 import { TopBar } from './components/TopBar.tsx';
 import { PeerBasketBar } from './components/PeerBasketBar.tsx';
 import { PeerStudyLauncher } from './components/PeerStudyLauncher.tsx';
@@ -81,6 +90,12 @@ import { ExternalLlmPromptModal } from './components/ExternalLlmPromptModal.tsx'
 import { ScreenerTables } from './components/ScreenerTables.tsx';
 import { PeerComparisonMatrix } from './components/PeerComparisonMatrix.tsx';
 import { DocumentationModal } from './components/DocumentationModal.tsx';
+import { AdminAccessModal } from './components/AdminAccessModal.tsx';
+import {
+  CommunityFeedbackModal,
+  type FeedbackModalTab,
+} from './components/CommunityFeedbackModal.tsx';
+import { useAuth } from './context/AuthContext.tsx';
 
 const INTER_STOCK_PACING_MS = 1500;
 
@@ -223,6 +238,25 @@ function isHistoricalPeriodForPeer(
 }
 
 export default function App() {
+  const {
+    user,
+    isSigningIn,
+    isFirebaseAdmin,
+    authError,
+    clearAuthError,
+    signInWithGoogle,
+    getFreshIdToken,
+    myPeerLists,
+    publicPeerLists,
+    publicGalleryLoaded,
+    cloudChartSettings,
+    createPeerListInCloud,
+    updatePeerListInCloud,
+    deletePeerListInCloud,
+    clonePublicPeerList,
+    saveUserChartSettingsInCloud,
+  } = useAuth();
+
   const [tickers, setTickers] = useState<string[]>([]);
   const [peers, setPeers] = useState<CompanyPeerData[]>([]);
   const [cachedPeersByTicker, setCachedPeersByTicker] = useState<Record<string, CompanyPeerData>>(
@@ -291,18 +325,186 @@ export default function App() {
     targetTicker: string | null;
   }>({ open: false, targetTicker: null });
   const [isDocsOpen, setIsDocsOpen] = useState<boolean>(false);
+  const [feedbackModal, setFeedbackModal] = useState<{
+    open: boolean;
+    tab: FeedbackModalTab;
+    category: FeedbackCategory;
+    ticker: string | null;
+  }>({
+    open: false,
+    tab: 'submit',
+    category: 'feature_request',
+    ticker: null,
+  });
   const [localCacheStatus, setLocalCacheStatus] = useState<LocalCacheStatusSummary>({
     cachedPeerCount: 0,
     savedListCount: 0,
     lastSavedAt: null,
-    source: 'indexeddb',
+    source: 'sqlite',
   });
+
+  // Admin session token held strictly in React memory (never persisted to localStorage/sessionStorage)
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const adminTokenRef = useRef<string | null>(null);
+  const [adminStatus, setAdminStatus] = useState<AdminAuthStatus>({
+    authenticated: false,
+    mode: 'needs_bootstrap',
+    driver: 'local_sqlite',
+    cachedStockCount: 0,
+    savedListCount: 0,
+    guidanceCount: 0,
+    marketCacheCount: 0,
+  });
+  const [adminModal, setAdminModal] = useState<{
+    open: boolean;
+    reason: string | null;
+    pendingAction: ((token: string) => void) | null;
+  }>({ open: false, reason: null, pendingAction: null });
+  const [refetchingScope, setRefetchingScope] = useState<RefetchScope | null>(null);
+  const [snapshotsByTicker, setSnapshotsByTicker] = useState<
+    Record<string, GuidanceArchiveSnapshot[]>
+  >({});
+  const [unsyncedLocalCount, setUnsyncedLocalCount] = useState<number>(0);
 
   const activeRequestIdRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
   const peersRef = useRef<CompanyPeerData[]>([]);
   const localCacheByTickerRef = useRef<Record<string, CompanyPeerData>>({});
+  const localOnlyDataRef = useRef<{
+    peers: Record<string, CompanyPeerData>;
+    guidance: Record<string, ManagementGuidance>;
+    lists: SavedPeerList[];
+  }>({ peers: {}, guidance: {}, lists: [] });
+  const hasHydratedSettingsRef = useRef<boolean>(false);
+  const appliedCloudSettingsUidRef = useRef<string | null>(null);
   const reportingLagDays = reportingLagEnabled ? 45 : 0;
+
+  const effectivePeerLists = useMemo(
+    () => (user ? myPeerLists : savedPeerLists),
+    [user, myPeerLists, savedPeerLists],
+  );
+
+  const localOnlyLists = useMemo(() => {
+    if (!user) return [];
+    const cloudIds = new Set(myPeerLists.map((l) => l.id));
+    const cloudNames = new Set(myPeerLists.map((l) => l.name.toLowerCase()));
+    return savedPeerLists.filter(
+      (l) => !cloudIds.has(l.id) && !cloudNames.has(l.name.toLowerCase()),
+    );
+  }, [user, myPeerLists, savedPeerLists]);
+
+  const setAdminTokenState = useCallback((nextToken: string | null) => {
+    adminTokenRef.current = nextToken;
+    setAdminToken(nextToken);
+  }, []);
+
+  const resolveActiveAdminToken = useCallback(async (): Promise<string | null> => {
+    if (isFirebaseAdmin) {
+      const idToken = await getFreshIdToken();
+      if (idToken) {
+        adminTokenRef.current = idToken;
+        setAdminToken(idToken);
+        return idToken;
+      }
+    }
+    return adminTokenRef.current;
+  }, [isFirebaseAdmin, getFreshIdToken]);
+
+  const requireAdminThen = useCallback(
+    (reason: string, action: (token: string) => void) => {
+      if (isFirebaseAdmin) {
+        void resolveActiveAdminToken().then((freshToken) => {
+          if (freshToken) {
+            action(freshToken);
+          } else {
+            setAdminModal({ open: true, reason, pendingAction: action });
+          }
+        });
+        return;
+      }
+      if (adminTokenRef.current) {
+        action(adminTokenRef.current);
+        return;
+      }
+      setAdminModal({
+        open: true,
+        reason,
+        pendingAction: action,
+      });
+    },
+    [isFirebaseAdmin, resolveActiveAdminToken],
+  );
+
+  const refreshAdminStatusFromServer = useCallback(async (tokenOverride?: string | null) => {
+    try {
+      const effectiveToken = tokenOverride !== undefined ? tokenOverride : adminTokenRef.current;
+      const headers: HeadersInit = {};
+      if (effectiveToken) headers.Authorization = `Bearer ${effectiveToken}`;
+      const res = await fetch('/api/admin/status', { headers });
+      if (res.ok) {
+        const nextStatus = (await res.json()) as AdminAuthStatus;
+        setAdminStatus(nextStatus);
+      }
+    } catch {
+      // Non-fatal background status sync
+    }
+  }, []);
+
+  // Automatically unlock/sync Admin status when signed in with the verified owner Google account
+  useEffect(() => {
+    let cancelled = false;
+    async function syncFirebaseAdminSession() {
+      if (isFirebaseAdmin && user) {
+        const idToken = await getFreshIdToken();
+        if (cancelled) return;
+        if (idToken) {
+          setAdminTokenState(idToken);
+          await refreshAdminStatusFromServer(idToken);
+        }
+      } else if (!user) {
+        // If previously authenticated via Google, clear the Firebase ID token while leaving passcode intact
+        if (adminTokenRef.current && adminTokenRef.current.split('.').length === 3) {
+          setAdminTokenState(null);
+          await refreshAdminStatusFromServer(null);
+        }
+      }
+    }
+    void syncFirebaseAdminSession();
+    return () => {
+      cancelled = true;
+    };
+  }, [isFirebaseAdmin, user, getFreshIdToken, setAdminTokenState, refreshAdminStatusFromServer]);
+
+  // Apply per-user Firestore chart settings once per signed-in user session
+  useEffect(() => {
+    if (!user) {
+      appliedCloudSettingsUidRef.current = null;
+      return;
+    }
+    if (!cloudChartSettings) return;
+    if (appliedCloudSettingsUidRef.current === user.uid) return;
+    appliedCloudSettingsUidRef.current = user.uid;
+
+    if (Array.isArray(cloudChartSettings.panes) && cloudChartSettings.panes.length >= 2) {
+      setPanes(cloudChartSettings.panes);
+      setHasCustomizedPanes(true);
+    }
+    setTimeframe(cloudChartSettings.timeframe);
+    setFairComparison(cloudChartSettings.fairComparison);
+    setMultiYAxis(cloudChartSettings.multiYAxis);
+    setReportingLagEnabled(cloudChartSettings.reportingLagEnabled);
+    setShowGuidanceOverlay(cloudChartSettings.showGuidanceOverlay);
+  }, [user, cloudChartSettings]);
+
+  const persistGuidanceToServer = useCallback((ticker: string, guidance: ManagementGuidance) => {
+    void fetch(`/api/stocks/${encodeURIComponent(ticker)}/guidance/manual`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ guidance }),
+    }).catch(() => {
+      // Keep optimistic UI + local mirror intact if offline
+    });
+  }, []);
 
   useEffect(() => {
     peersRef.current = peers;
@@ -314,18 +516,56 @@ export default function App() {
     };
   }, []);
 
-  // Persist guidance history automatically in localStorage
+  // Persist guidance history mirror in browser storage
   useEffect(() => {
     saveStoredGuidanceMap(guidanceByTicker);
   }, [guidanceByTicker]);
 
+  // Persist chart settings: per-user Firestore /userSettings/{uid} when signed in, else shared SQLite default
+  useEffect(() => {
+    if (!hasHydratedSettingsRef.current) return;
+    const timer = window.setTimeout(() => {
+      const settingsPayload: UserChartSettings = {
+        panes,
+        timeframe,
+        fairComparison,
+        multiYAxis,
+        reportingLagEnabled,
+        showGuidanceOverlay,
+      };
+      if (user) {
+        void saveUserChartSettingsInCloud(settingsPayload);
+      } else {
+        void fetch('/api/settings', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chartSettings: settingsPayload }),
+        }).catch(() => {
+          // Non-fatal background settings save
+        });
+      }
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [
+    user,
+    saveUserChartSettingsInCloud,
+    panes,
+    timeframe,
+    fairComparison,
+    multiYAxis,
+    reportingLagEnabled,
+    showGuidanceOverlay,
+  ]);
+
   const loadPeers = useCallback(
     async (
       targetTickers: string[],
-      options?: { refresh?: boolean; onlyTickers?: string[] },
+      options?: { refresh?: boolean; onlyTickers?: string[]; tokenOverride?: string | null },
     ) => {
       const refresh = options?.refresh === true;
       const onlyTickers = options?.onlyTickers;
+      const effectiveToken =
+        options?.tokenOverride !== undefined ? options.tokenOverride : adminTokenRef.current;
 
       // Cancel any in-flight sequential batch cleanly
       abortControllerRef.current?.abort();
@@ -343,7 +583,7 @@ export default function App() {
       const currentPeers = peersRef.current.filter((p) => targetSet.has(p.ticker));
       const existingMap = new Map(currentPeers.map((p) => [p.ticker, p]));
 
-      // Hydrate any target tickers already stored in local IndexedDB cache when not forcing refresh
+      // Hydrate any target tickers already stored in shared DB / local cache when not forcing refresh
       if (!refresh && !onlyTickers) {
         for (const t of targetTickers) {
           if (!existingMap.has(t) && localCacheByTickerRef.current[t]) {
@@ -352,7 +592,7 @@ export default function App() {
         }
       }
 
-      // Immediately retain already-loaded, IndexedDB-cached, or HTML-imported peers in basket order
+      // Immediately retain already-loaded or cached peers in basket order
       const retainedPeers = orderPeersByTickers(Array.from(existingMap.values()), targetTickers);
       setPeers(retainedPeers);
       peersRef.current = retainedPeers;
@@ -363,12 +603,11 @@ export default function App() {
         );
       }
 
-      // Determine which tickers actually need to be fetched from upstream
+      // Determine which tickers actually need to be fetched from server/upstream
       let queueTickers: string[];
       if (onlyTickers && onlyTickers.length > 0) {
         queueTickers = onlyTickers.filter((t) => targetSet.has(t));
       } else if (refresh) {
-        // Preserve manually imported HTML stocks on global Refresh so user uploads are never lost
         queueTickers = targetTickers.filter(
           (t) => existingMap.get(t)?.dataSource !== 'screener_html',
         );
@@ -376,7 +615,6 @@ export default function App() {
         queueTickers = targetTickers.filter((t) => !existingMap.has(t));
       }
 
-      // Drop errors for tickers no longer in the basket or about to be re-fetched
       const queueSet = new Set(queueTickers);
       setFetchErrors((prev) =>
         prev.filter((err) => targetSet.has(err.ticker) && !queueSet.has(err.ticker)),
@@ -389,7 +627,7 @@ export default function App() {
           setPeerImportNotice({
             kind: 'warning',
             message:
-              'HTML-imported stocks are preserved during Refresh. Use "Import HTML" to re-upload or remove them to fetch live.',
+              'HTML-imported stocks are preserved during Refresh. Use "Import HTML" to re-upload or use Refetch Prices to update prices.',
           });
         }
         return;
@@ -430,17 +668,21 @@ export default function App() {
             currentTicker: ticker,
             phase: 'fetching',
             pacingRemainingMs: 0,
-            statusMessage: `Fetching ${ticker} (${i + 1} of ${queueTickers.length}) from Screener.in & live price feeds…`,
+            statusMessage: `Fetching ${ticker} (${i + 1} of ${queueTickers.length}) from shared DB / Screener.in…`,
             itemStatus: { ...prev.itemStatus, [ticker]: 'fetching' },
           }));
 
           let servedFromCache = false;
 
           try {
-            // Always fetch 5y weekly history from Yahoo so switching 1Y/3Y/5Y timeframe is instant in-memory
+            const headers: HeadersInit = { 'Content-Type': 'application/json' };
+            if (effectiveToken) {
+              headers.Authorization = `Bearer ${effectiveToken}`;
+            }
+
             const res = await fetch('/api/peer', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers,
               signal: controller.signal,
               body: JSON.stringify({
                 ticker,
@@ -452,9 +694,29 @@ export default function App() {
             const payload = (await res.json()) as Partial<SinglePeerApiResponse> & {
               error?: string;
               rateLimited?: boolean;
+              requiresAdmin?: boolean;
             };
 
             if (reqId !== activeRequestIdRef.current || controller.signal.aborted) {
+              return;
+            }
+
+            if (res.status === 401 && payload.requiresAdmin) {
+              setIsLoadingPeers(false);
+              setFetchProgress(IDLE_PROGRESS_STATE);
+              setAdminModal({
+                open: true,
+                reason:
+                  payload.error ||
+                  `Admin access is required to fetch uncached data for ${ticker} from Screener.in and live price feeds.`,
+                pendingAction: (freshToken) => {
+                  void loadPeers(targetTickers, {
+                    refresh,
+                    onlyTickers: queueTickers.slice(i),
+                    tokenOverride: freshToken,
+                  });
+                },
+              });
               return;
             }
 
@@ -478,7 +740,6 @@ export default function App() {
                 warningsCollected.push(payload.warning);
               }
 
-              // Persist newly fetched peer immediately in Browser IndexedDB so future sessions reload offline
               const nextCache = {
                 ...localCacheByTickerRef.current,
                 [fetchedPeer.ticker]: fetchedPeer,
@@ -491,11 +752,9 @@ export default function App() {
                   ...prev,
                   cachedPeerCount: cachedCount,
                   lastSavedAt: savedAt ?? fetchedPeer.fetchedAt,
-                  source: 'indexeddb',
                 }));
               });
 
-              // Progressively merge the newly loaded peer into state so charts render immediately
               const nextList = orderPeersByTickers(
                 [...peersRef.current.filter((p) => p.ticker !== ticker), fetchedPeer],
                 targetTickers,
@@ -538,7 +797,6 @@ export default function App() {
             }));
           }
 
-          // Polite ~1.5s delay between uncached live upstream requests so Screener.in / Yahoo don't block
           const hasMore = i < queueTickers.length - 1;
           if (hasMore && !servedFromCache) {
             const nextTicker = queueTickers[i + 1];
@@ -566,6 +824,7 @@ export default function App() {
             message: warningsCollected.join(' '),
           });
         }
+        void refreshAdminStatusFromServer(effectiveToken);
       } finally {
         if (reqId === activeRequestIdRef.current) {
           setIsLoadingPeers(false);
@@ -573,28 +832,111 @@ export default function App() {
         }
       }
     },
-    [],
+    [refreshAdminStatusFromServer],
   );
 
-  // Startup: hydrate cached stocks and saved peer lists from Browser IndexedDB ONLY (zero automatic network fetches)
+  // Startup: hydrate shared Turso/SQLite DB + browser IndexedDB ONLY (zero external Screener/Yahoo/AI fetches)
   useEffect(() => {
     let cancelled = false;
 
     async function hydrateWorkspace() {
-      const stored = await loadLocalWorkspaceFromDb();
+      const [localStored, serverBoot] = await Promise.all([
+        loadLocalWorkspaceFromDb(),
+        fetch('/api/workspace/bootstrap')
+          .then((res) => (res.ok ? (res.json() as Promise<WorkspaceBootstrapResponse>) : null))
+          .catch(() => null),
+      ]);
       if (cancelled) return;
 
-      localCacheByTickerRef.current = stored.peersByTicker;
-      setCachedPeersByTicker(stored.peersByTicker);
-      setSavedPeerLists(stored.savedPeerLists);
+      if (serverBoot) {
+        setAdminStatus(serverBoot.adminStatus);
 
-      const cachedCount = Object.keys(stored.peersByTicker).length;
-      setLocalCacheStatus({
-        cachedPeerCount: cachedCount,
-        savedListCount: stored.savedPeerLists.length,
-        lastSavedAt: stored.lastSavedAt,
-        source: stored.supported ? 'indexeddb' : 'memory',
-      });
+        // Compute browser-only items not yet in Turso/SQLite so the user can one-click sync
+        const unsyncedPeers: Record<string, CompanyPeerData> = {};
+        for (const [ticker, peer] of Object.entries(localStored.peersByTicker)) {
+          if (!serverBoot.peersByTicker[ticker]) {
+            unsyncedPeers[ticker] = peer;
+          }
+        }
+        const localGuidance = loadStoredGuidanceMap();
+        const unsyncedGuidance: Record<string, ManagementGuidance> = {};
+        for (const [ticker, g] of Object.entries(localGuidance)) {
+          if (!serverBoot.guidanceByTicker[ticker]) {
+            unsyncedGuidance[ticker] = g;
+          }
+        }
+        const serverListIds = new Set(serverBoot.savedPeerLists.map((l) => l.id));
+        const unsyncedLists = localStored.savedPeerLists.filter((l) => !serverListIds.has(l.id));
+
+        localOnlyDataRef.current = {
+          peers: unsyncedPeers,
+          guidance: unsyncedGuidance,
+          lists: unsyncedLists,
+        };
+        setUnsyncedLocalCount(
+          Object.keys(unsyncedPeers).length +
+            Object.keys(unsyncedGuidance).length +
+            unsyncedLists.length,
+        );
+
+        // Merge DB-first (server DB takes precedence over stale browser cache)
+        const mergedPeers: Record<string, CompanyPeerData> = {
+          ...localStored.peersByTicker,
+          ...serverBoot.peersByTicker,
+        };
+        localCacheByTickerRef.current = mergedPeers;
+        setCachedPeersByTicker(mergedPeers);
+
+        if (Object.keys(serverBoot.guidanceByTicker).length > 0) {
+          setGuidanceByTicker((prev) => ({
+            ...prev,
+            ...serverBoot.guidanceByTicker,
+          }));
+        }
+
+        const mergedListsById = new Map<string, SavedPeerList>();
+        for (const l of localStored.savedPeerLists) {
+          mergedListsById.set(l.id, { ...l, visibility: l.visibility ?? 'public' });
+        }
+        for (const l of serverBoot.savedPeerLists) {
+          mergedListsById.set(l.id, { ...l, visibility: l.visibility ?? 'public' });
+        }
+        const mergedLists = sortSavedPeerLists(Array.from(mergedListsById.values()));
+        setSavedPeerLists(mergedLists);
+
+        if (serverBoot.chartSettings) {
+          const cs = serverBoot.chartSettings;
+          if (Array.isArray(cs.panes) && cs.panes.length >= 2) {
+            setPanes(cs.panes);
+            setHasCustomizedPanes(true);
+          }
+          setTimeframe(cs.timeframe);
+          setFairComparison(cs.fairComparison);
+          setMultiYAxis(cs.multiYAxis);
+          setReportingLagEnabled(cs.reportingLagEnabled);
+          setShowGuidanceOverlay(cs.showGuidanceOverlay);
+        }
+
+        setLocalCacheStatus({
+          cachedPeerCount: Object.keys(mergedPeers).length,
+          savedListCount: mergedLists.length,
+          lastSavedAt: serverBoot.lastUpdatedAt ?? localStored.lastSavedAt,
+          source: serverBoot.driver === 'turso' ? 'turso' : 'sqlite',
+        });
+      } else {
+        localCacheByTickerRef.current = localStored.peersByTicker;
+        setCachedPeersByTicker(localStored.peersByTicker);
+        setSavedPeerLists(localStored.savedPeerLists);
+
+        setLocalCacheStatus({
+          cachedPeerCount: Object.keys(localStored.peersByTicker).length,
+          savedListCount: localStored.savedPeerLists.length,
+          lastSavedAt: localStored.lastSavedAt,
+          source: localStored.supported ? 'indexeddb' : 'memory',
+        });
+      }
+
+      hasHydratedSettingsRef.current = true;
     }
 
     void hydrateWorkspace();
@@ -790,21 +1132,38 @@ export default function App() {
     void loadPeers(tickers, { refresh: false, onlyTickers: missingTickers });
   };
 
-  const upsertSavedPeerList = (list: SavedPeerList, noticeMessage?: string): SavedPeerList => {
+  const upsertLocalPeerList = (list: SavedPeerList, noticeMessage?: string): SavedPeerList => {
+    const normalized: SavedPeerList = {
+      ...list,
+      visibility: list.visibility ?? 'public',
+      source: 'local',
+    };
     setSavedPeerLists((prev) => {
-      const next = sortSavedPeerLists([...prev.filter((item) => item.id !== list.id), list]);
+      const next = sortSavedPeerLists([
+        ...prev.filter((item) => item.id !== normalized.id),
+        normalized,
+      ]);
       setLocalCacheStatus((status) => ({
         ...status,
         savedListCount: next.length,
-        lastSavedAt: list.updatedAt,
+        lastSavedAt: normalized.updatedAt,
       }));
       return next;
     });
-    void savePeerListToLocalDb(list);
+    void savePeerListToLocalDb(normalized);
+    void fetch('/api/peer-lists', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(normalized),
+    })
+      .then(() => refreshAdminStatusFromServer())
+      .catch(() => {
+        // Offline local mirror already saved
+      });
     if (noticeMessage) {
       setPeerImportNotice({ kind: 'success', message: noticeMessage });
     }
-    return list;
+    return normalized;
   };
 
   const handleCreatePeerList = (input: {
@@ -814,30 +1173,74 @@ export default function App() {
     notes?: string;
     sourceIndustryPath?: string;
     sourceIndustryName?: string;
+    visibility?: PeerListVisibility;
   }): SavedPeerList | null => {
     const cleanTickers = Array.from(new Set(input.tickers)).slice(0, 15);
-    const cleanName = input.name.trim();
+    const cleanName = input.name.trim().slice(0, 80);
     if (!cleanName || cleanTickers.length === 0) return null;
 
     const now = new Date().toISOString();
+    const visibility: PeerListVisibility = input.visibility === 'private' ? 'private' : 'public';
+    const listId = `list-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const newList: SavedPeerList = {
-      id: `list-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: listId,
       name: cleanName,
       tickers: cleanTickers,
-      ...(input.sectorTag?.trim() ? { sectorTag: input.sectorTag.trim() } : {}),
-      ...(input.notes?.trim() ? { notes: input.notes.trim() } : {}),
-      ...(input.sourceIndustryPath ? { sourceIndustryPath: input.sourceIndustryPath } : {}),
-      ...(input.sourceIndustryName ? { sourceIndustryName: input.sourceIndustryName } : {}),
+      ...(input.sectorTag?.trim() ? { sectorTag: input.sectorTag.trim().slice(0, 60) } : {}),
+      ...(input.notes?.trim() ? { notes: input.notes.trim().slice(0, 400) } : {}),
+      ...(input.sourceIndustryPath
+        ? { sourceIndustryPath: input.sourceIndustryPath.slice(0, 160) }
+        : {}),
+      ...(input.sourceIndustryName
+        ? { sourceIndustryName: input.sourceIndustryName.slice(0, 100) }
+        : {}),
+      visibility,
       pinned: false,
+      cloneCount: 0,
+      ...(user
+        ? {
+            ownerId: user.uid,
+            ownerName: user.displayName || user.email?.split('@')[0] || 'Investor',
+            source: 'firestore' as const,
+          }
+        : { source: 'local' as const }),
       createdAt: now,
       updatedAt: now,
     };
 
-    return upsertSavedPeerList(
+    if (user) {
+      void createPeerListInCloud({
+        id: listId,
+        name: newList.name,
+        tickers: newList.tickers,
+        sectorTag: newList.sectorTag,
+        notes: newList.notes,
+        sourceIndustryPath: newList.sourceIndustryPath,
+        sourceIndustryName: newList.sourceIndustryName,
+        visibility,
+        pinned: false,
+      })
+        .then(() => {
+          setPeerImportNotice({
+            kind: 'success',
+            message: `Saved ${visibility} peer list "${newList.name}" (${newList.tickers.length} ${
+              newList.tickers.length === 1 ? 'stock' : 'stocks'
+            }) to your cloud account.`,
+          });
+        })
+        .catch(() => {
+          setValidationError(
+            `Unable to save "${newList.name}" to cloud right now. Please try again.`,
+          );
+        });
+      return newList;
+    }
+
+    return upsertLocalPeerList(
       newList,
-      `Saved peer list "${newList.name}" (${newList.tickers.length} ${
+      `Saved ${visibility} peer list "${newList.name}" (${newList.tickers.length} ${
         newList.tickers.length === 1 ? 'stock' : 'stocks'
-      }) locally in IndexedDB.`,
+      }) locally.`,
     );
   };
 
@@ -851,6 +1254,7 @@ export default function App() {
       notes: payload.notes,
       sourceIndustryPath: payload.sourceIndustryPath,
       sourceIndustryName: payload.sourceIndustryName,
+      visibility: 'public',
     });
     if (!saved) return null;
 
@@ -870,12 +1274,14 @@ export default function App() {
   const handleSaveCurrentBasketAsList = (
     name: string,
     sectorTag?: string,
+    visibility?: PeerListVisibility,
   ): SavedPeerList | null => {
     if (tickers.length === 0) return null;
     const saved = handleCreatePeerList({
       name,
       tickers,
       sectorTag,
+      visibility: visibility ?? 'public',
     });
     if (saved) {
       setActiveListId(saved.id);
@@ -884,11 +1290,42 @@ export default function App() {
   };
 
   const handleUpdatePeerList = (updated: SavedPeerList) => {
-    upsertSavedPeerList(updated, `Updated peer list "${updated.name}".`);
+    if (user && updated.source === 'firestore') {
+      void updatePeerListInCloud(updated)
+        .then(() => {
+          setPeerImportNotice({
+            kind: 'success',
+            message: `Updated cloud peer list "${updated.name}" (${updated.visibility === 'private' ? 'Private' : 'Public'}).`,
+          });
+        })
+        .catch(() => {
+          setValidationError(`Unable to update "${updated.name}" in cloud.`);
+        });
+      return;
+    }
+    upsertLocalPeerList(updated, `Updated peer list "${updated.name}".`);
   };
 
   const handleDeletePeerList = (id: string) => {
-    const target = savedPeerLists.find((l) => l.id === id);
+    const target = effectivePeerLists.find((l) => l.id === id);
+    if (activeListId === id) {
+      setActiveListId(null);
+    }
+
+    if (user && target?.source === 'firestore') {
+      void deletePeerListInCloud(id)
+        .then(() => {
+          setPeerImportNotice({
+            kind: 'success',
+            message: `Deleted cloud peer list "${target.name}".`,
+          });
+        })
+        .catch(() => {
+          setValidationError(`Unable to delete "${target.name}" from cloud.`);
+        });
+      return;
+    }
+
     setSavedPeerLists((prev) => {
       const next = prev.filter((item) => item.id !== id);
       setLocalCacheStatus((status) => ({
@@ -897,17 +1334,17 @@ export default function App() {
       }));
       return next;
     });
-    if (activeListId === id) {
-      setActiveListId(null);
-    }
     void deletePeerListFromLocalDb(id);
+    void fetch(`/api/peer-lists/${encodeURIComponent(id)}`, { method: 'DELETE' })
+      .then(() => refreshAdminStatusFromServer())
+      .catch(() => {});
     if (target) {
       setPeerImportNotice({ kind: 'success', message: `Deleted saved list "${target.name}".` });
     }
   };
 
   const handleDuplicatePeerList = (id: string) => {
-    const original = savedPeerLists.find((l) => l.id === id);
+    const original = effectivePeerLists.find((l) => l.id === id);
     if (!original) return;
     handleCreatePeerList({
       name: `${original.name} (Copy)`,
@@ -916,32 +1353,393 @@ export default function App() {
       notes: original.notes,
       sourceIndustryPath: original.sourceIndustryPath,
       sourceIndustryName: original.sourceIndustryName,
+      visibility: original.visibility ?? 'public',
     });
   };
 
   const handleTogglePinPeerList = (id: string) => {
-    const target = savedPeerLists.find((l) => l.id === id);
+    const target = effectivePeerLists.find((l) => l.id === id);
     if (!target) return;
-    upsertSavedPeerList({
+    handleUpdatePeerList({
       ...target,
       pinned: !target.pinned,
       updatedAt: new Date().toISOString(),
     });
   };
 
-  const handleRefreshLive = () => {
-    if (tickers.length < 1) {
-      setValidationError('Enter at least 1 company ticker to refresh live data.');
-      return;
+  const handleClonePublicPeerList = async (sourceList: SavedPeerList): Promise<void> => {
+    if (!user) {
+      const signedIn = await signInWithGoogle();
+      if (!signedIn) return;
     }
-    setValidationError(null);
-    setIsLauncherOpen(false);
-    void loadPeers(tickers, { refresh: true });
+    try {
+      const cloned = await clonePublicPeerList(sourceList);
+      setPeerImportNotice({
+        kind: 'success',
+        message: `Cloned "${sourceList.name}" into My Peer Lists as "${cloned.name}".`,
+      });
+    } catch (err) {
+      setValidationError(
+        err instanceof Error ? err.message : 'Unable to clone public peer list right now.',
+      );
+    }
+  };
+
+  const handleSyncLocalListsToCloud = async (): Promise<void> => {
+    if (!user || localOnlyLists.length === 0) return;
+    let syncedCount = 0;
+    for (const list of localOnlyLists) {
+      try {
+        await createPeerListInCloud({
+          name: list.name,
+          tickers: list.tickers,
+          sectorTag: list.sectorTag,
+          notes: list.notes,
+          sourceIndustryPath: list.sourceIndustryPath,
+          sourceIndustryName: list.sourceIndustryName,
+          visibility: list.visibility ?? 'public',
+          pinned: Boolean(list.pinned),
+        });
+        syncedCount++;
+      } catch {
+        // Continue syncing remaining lists
+      }
+    }
+    if (syncedCount > 0) {
+      setPeerImportNotice({
+        kind: 'success',
+        message: `Synced ${syncedCount} local peer ${syncedCount === 1 ? 'list' : 'lists'} to your Google cloud account.`,
+      });
+    }
+  };
+
+  const handleLoadGuidanceSnapshots = useCallback(
+    async (ticker: string): Promise<GuidanceArchiveSnapshot[] | null> => {
+      try {
+        const res = await fetch(`/api/stocks/${encodeURIComponent(ticker)}/guidance/snapshots`);
+        if (!res.ok) return null;
+        const data = (await res.json()) as { snapshots?: GuidanceArchiveSnapshot[] };
+        if (Array.isArray(data.snapshots)) {
+          setSnapshotsByTicker((prev) => ({
+            ...prev,
+            [ticker]: data.snapshots!,
+          }));
+          return data.snapshots;
+        }
+      } catch {
+        // Non-fatal
+      }
+      return null;
+    },
+    [],
+  );
+
+  const executeGranularRefetch = useCallback(
+    async (scope: RefetchScope, token: string) => {
+      if (tickers.length < 1) {
+        setValidationError('Enter at least 1 company ticker to refetch data.');
+        return;
+      }
+
+      const scopeLabels: Record<RefetchScope, string> = {
+        fundamentals: 'Fundamentals (Screener.in)',
+        prices: 'Weekly Prices (Yahoo / Moneycontrol / Groww)',
+        guidance: 'AI Management Guidance (preserving manual entries)',
+        all: 'Fundamentals & Prices',
+      };
+
+      abortControllerRef.current?.abort();
+      const reqId = ++activeRequestIdRef.current;
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      const queueTickers =
+        scope === 'guidance'
+          ? peersRef.current.map((p) => p.ticker)
+          : [...tickers];
+
+      if (queueTickers.length === 0) {
+        setValidationError('Load at least 1 stock before refetching guidance.');
+        return;
+      }
+
+      const initialStatus: Record<string, PeerQueueItemStatus> = {};
+      for (const t of queueTickers) initialStatus[t] = 'pending';
+
+      setValidationError(null);
+      setIsLauncherOpen(false);
+      setIsLoadingPeers(true);
+      setRefetchingScope(scope);
+      setFetchProgress({
+        active: true,
+        total: queueTickers.length,
+        completed: 0,
+        currentTicker: queueTickers[0],
+        phase: 'fetching',
+        pacingRemainingMs: 0,
+        statusMessage: `Refetching ${scopeLabels[scope]} for ${queueTickers[0]} (1 of ${queueTickers.length})…`,
+        tickers: queueTickers,
+        itemStatus: initialStatus,
+      });
+
+      const warnings: string[] = [];
+      let updatedCount = 0;
+      let archivedCount = 0;
+
+      try {
+        for (let i = 0; i < queueTickers.length; i++) {
+          if (reqId !== activeRequestIdRef.current || controller.signal.aborted) return;
+          const ticker = queueTickers[i];
+
+          setFetchProgress((prev) => ({
+            ...prev,
+            currentTicker: ticker,
+            phase: 'fetching',
+            pacingRemainingMs: 0,
+            statusMessage: `Refetching ${scopeLabels[scope]} for ${ticker} (${i + 1} of ${queueTickers.length})…`,
+            itemStatus: { ...prev.itemStatus, [ticker]: 'fetching' },
+          }));
+
+          try {
+            const peerObj = peersRef.current.find((p) => p.ticker === ticker);
+            const bodyPayload: Record<string, unknown> = {
+              scope,
+              range: '5y',
+            };
+            if (scope === 'guidance' && peerObj) {
+              const baseline = getLatestTtmBaseline(peerObj);
+              bodyPayload.companyName = peerObj.companyName;
+              bodyPayload.ttmSalesCr = baseline.sales;
+              bodyPayload.ttmOpmPct = baseline.opmPct;
+              bodyPayload.ttmNetProfitCr = baseline.netProfit;
+              bodyPayload.ttmEps = baseline.eps;
+              bodyPayload.latestPrice = peerObj.latestPrice;
+              bodyPayload.recentQuarters = extractRecentQuartersForApi(peerObj);
+              bodyPayload.latestFyLabel = getLatestFyLabel(peerObj);
+            }
+
+            const res = await fetch(`/api/stocks/${encodeURIComponent(ticker)}/refetch`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
+              signal: controller.signal,
+              body: JSON.stringify(bodyPayload),
+            });
+
+            const payload = (await res.json()) as Partial<StockRefetchResponse> & {
+              error?: string;
+              rateLimited?: boolean;
+              requiresAdmin?: boolean;
+            };
+
+            if (reqId !== activeRequestIdRef.current || controller.signal.aborted) return;
+
+            if (res.status === 401 && payload.requiresAdmin) {
+              setAdminTokenState(null);
+              setAdminStatus((prev) => ({ ...prev, authenticated: false }));
+              setAdminModal({
+                open: true,
+                reason: payload.error || 'Admin session expired. Sign in again to refetch.',
+                pendingAction: (freshToken) => void executeGranularRefetch(scope, freshToken),
+              });
+              return;
+            }
+
+            if (!res.ok) {
+              const msg = payload.error || `Failed to refetch ${scope} for ${ticker}.`;
+              if (scope === 'guidance') {
+                setGuidanceErrors((prev) => ({ ...prev, [ticker]: msg }));
+              } else {
+                setFetchErrors((prev) => [
+                  ...prev.filter((e) => e.ticker !== ticker),
+                  { ticker, message: msg, rateLimited: payload.rateLimited || res.status === 429 },
+                ]);
+              }
+              setFetchProgress((prev) => ({
+                ...prev,
+                completed: i + 1,
+                itemStatus: { ...prev.itemStatus, [ticker]: 'failed' },
+              }));
+            } else {
+              updatedCount++;
+              if (payload.warning) warnings.push(payload.warning);
+
+              if (payload.peer) {
+                const updatedPeer = payload.peer;
+                const nextCache = {
+                  ...localCacheByTickerRef.current,
+                  [updatedPeer.ticker]: updatedPeer,
+                };
+                localCacheByTickerRef.current = nextCache;
+                setCachedPeersByTicker(nextCache);
+                void savePeersToLocalDb([updatedPeer]);
+
+                const nextList = orderPeersByTickers(
+                  [...peersRef.current.filter((p) => p.ticker !== ticker), updatedPeer],
+                  tickers,
+                );
+                peersRef.current = nextList;
+                setPeers(nextList);
+                setFetchErrors((prev) => prev.filter((e) => e.ticker !== ticker));
+              }
+
+              if (payload.guidance) {
+                const normalized = normalizeManagementGuidance(payload.guidance);
+                setGuidanceByTicker((prev) => ({
+                  ...prev,
+                  [ticker]: normalized,
+                }));
+                setGuidanceErrors((prev) => {
+                  const next = { ...prev };
+                  delete next[ticker];
+                  return next;
+                });
+                if (payload.archivedSnapshot) {
+                  archivedCount++;
+                }
+                void handleLoadGuidanceSnapshots(ticker);
+              }
+
+              setFetchProgress((prev) => ({
+                ...prev,
+                completed: i + 1,
+                itemStatus: {
+                  ...prev.itemStatus,
+                  [ticker]: payload.skippedCooldown ? 'cached' : 'done',
+                },
+              }));
+            }
+          } catch (err) {
+            if (controller.signal.aborted || reqId !== activeRequestIdRef.current) return;
+            const msg = err instanceof Error ? err.message : `Failed to refetch ${scope} for ${ticker}.`;
+            setFetchErrors((prev) => [
+              ...prev.filter((e) => e.ticker !== ticker),
+              { ticker, message: msg },
+            ]);
+            setFetchProgress((prev) => ({
+              ...prev,
+              completed: i + 1,
+              itemStatus: { ...prev.itemStatus, [ticker]: 'failed' },
+            }));
+          }
+
+          if (i < queueTickers.length - 1) {
+            const nextTicker = queueTickers[i + 1];
+            const okWait = await abortablePacingDelay(
+              INTER_STOCK_PACING_MS,
+              controller.signal,
+              (remainingMs) => {
+                if (reqId !== activeRequestIdRef.current) return;
+                setFetchProgress((prev) => ({
+                  ...prev,
+                  phase: 'pacing',
+                  currentTicker: nextTicker,
+                  pacingRemainingMs: remainingMs,
+                  statusMessage: `Polite delay before refetching ${nextTicker}`,
+                }));
+              },
+            );
+            if (!okWait) return;
+          }
+        }
+
+        if (reqId === activeRequestIdRef.current) {
+          if (warnings.length > 0) {
+            setPeerImportNotice({ kind: 'warning', message: warnings.join(' ') });
+          } else if (updatedCount > 0) {
+            const extra =
+              scope === 'guidance'
+                ? archivedCount > 0
+                  ? ` (${archivedCount} prior AI ${archivedCount === 1 ? 'snapshot' : 'snapshots'} archived; manual/document entries preserved)`
+                  : ' (manual/document entries preserved)'
+                : '';
+            setPeerImportNotice({
+              kind: 'success',
+              message: `Refetched ${scopeLabels[scope]} for ${updatedCount} ${
+                updatedCount === 1 ? 'stock' : 'stocks'
+              } and saved to shared DB${extra}.`,
+            });
+          }
+          void refreshAdminStatusFromServer(token);
+        }
+      } finally {
+        if (reqId === activeRequestIdRef.current) {
+          setIsLoadingPeers(false);
+          setRefetchingScope(null);
+          setFetchProgress(IDLE_PROGRESS_STATE);
+        }
+      }
+    },
+    [tickers, setAdminTokenState, handleLoadGuidanceSnapshots, refreshAdminStatusFromServer],
+  );
+
+  const handleGranularRefetch = (scope: RefetchScope) => {
+    const actionLabel: Record<RefetchScope, string> = {
+      fundamentals: 'refetch Screener.in fundamentals',
+      prices: 'refetch weekly prices from Yahoo / Moneycontrol / Groww',
+      guidance: 'refetch AI management guidance',
+      all: 'refetch fundamentals and weekly prices',
+    };
+    requireAdminThen(`Admin access is required to ${actionLabel[scope]}.`, (token) => {
+      void executeGranularRefetch(scope, token);
+    });
+  };
+
+  const handleSyncLocalToDb = () => {
+    requireAdminThen(
+      'Admin access is required to copy browser-cached stocks, guidance, and peer lists into the shared database.',
+      (token) => {
+        void (async () => {
+          try {
+            const payload = localOnlyDataRef.current;
+            const res = await fetch('/api/db/import-local', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({
+                peers: payload.peers,
+                guidanceByTicker: payload.guidance,
+                savedPeerLists: payload.lists,
+              }),
+            });
+            const data = (await res.json()) as {
+              importedStocks?: number;
+              importedGuidance?: number;
+              importedLists?: number;
+              adminStatus?: AdminAuthStatus;
+              error?: string;
+            };
+            if (!res.ok) {
+              throw new Error(data.error || 'Failed to sync local data into database.');
+            }
+            if (data.adminStatus) {
+              setAdminStatus(data.adminStatus);
+            }
+            localOnlyDataRef.current = { peers: {}, guidance: {}, lists: [] };
+            setUnsyncedLocalCount(0);
+            setPeerImportNotice({
+              kind: 'success',
+              message: `Synced ${data.importedStocks ?? 0} stocks, ${data.importedGuidance ?? 0} guidance records, and ${data.importedLists ?? 0} peer lists from browser IndexedDB into shared DB.`,
+            });
+          } catch (err) {
+            setValidationError(
+              err instanceof Error ? err.message : 'Unable to sync local data to database.',
+            );
+          }
+        })();
+      },
+    );
   };
 
   const handleRetryTicker = (ticker: string) => {
     setValidationError(null);
-    void loadPeers(tickers, { refresh: true, onlyTickers: [ticker] });
+    requireAdminThen(`Admin access is required to refetch ${ticker}.`, (token) => {
+      void loadPeers(tickers, { refresh: true, onlyTickers: [ticker], tokenOverride: token });
+    });
   };
 
   const handleStopFetching = () => {
@@ -1235,7 +2033,11 @@ export default function App() {
       peer: CompanyPeerData,
       refresh = false,
       autoOpenOnError = true,
-    ): Promise<{ ok: boolean; error?: string }> => {
+      tokenOverride?: string | null,
+    ): Promise<{ ok: boolean; error?: string; requiresAdmin?: boolean }> => {
+      const effectiveToken =
+        tokenOverride !== undefined ? tokenOverride : adminTokenRef.current;
+
       setGuidanceLoading((prev) => ({ ...prev, [peer.ticker]: true }));
       setGuidanceErrors((prev) => {
         const next = { ...prev };
@@ -1248,9 +2050,14 @@ export default function App() {
       const latestFyLabel = getLatestFyLabel(peer);
 
       try {
+        const headers: HeadersInit = { 'Content-Type': 'application/json' };
+        if (effectiveToken) {
+          headers.Authorization = `Bearer ${effectiveToken}`;
+        }
+
         const res = await fetch('/api/guidance', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             ticker: peer.ticker,
             companyName: peer.companyName,
@@ -1265,7 +2072,24 @@ export default function App() {
           }),
         });
 
-        const data = (await res.json()) as ManagementGuidance & { error?: string };
+        const data = (await res.json()) as ManagementGuidance & {
+          error?: string;
+          requiresAdmin?: boolean;
+        };
+
+        if (res.status === 401 && data.requiresAdmin) {
+          setAdminModal({
+            open: true,
+            reason:
+              data.error ||
+              `Admin access is required to ${refresh ? 'refetch' : 'extract'} AI guidance for ${peer.ticker}.`,
+            pendingAction: (freshToken) => {
+              void handleFetchGuidance(peer, refresh, autoOpenOnError, freshToken);
+            },
+          });
+          return { ok: false, error: data.error, requiresAdmin: true };
+        }
+
         if (!res.ok) {
           throw new Error(data.error || `Guidance extraction failed (HTTP ${res.status}).`);
         }
@@ -1273,8 +2097,12 @@ export default function App() {
         const normalized = normalizeManagementGuidance(data);
         setGuidanceByTicker((prev) => ({
           ...prev,
-          [peer.ticker]: mergeManagementGuidance(prev[peer.ticker], normalized),
+          [peer.ticker]: refresh
+            ? normalized
+            : mergeManagementGuidance(prev[peer.ticker], normalized),
         }));
+        void handleLoadGuidanceSnapshots(peer.ticker);
+        void refreshAdminStatusFromServer(effectiveToken);
         return { ok: true };
       } catch (err) {
         const msg =
@@ -1293,14 +2121,57 @@ export default function App() {
         setGuidanceLoading((prev) => ({ ...prev, [peer.ticker]: false }));
       }
     },
-    [],
+    [handleLoadGuidanceSnapshots, refreshAdminStatusFromServer],
+  );
+
+  const handleRestoreGuidanceSnapshot = useCallback(
+    (ticker: string, snapshotId: string) => {
+      requireAdminThen(
+        `Admin access is required to restore an archived AI guidance snapshot for ${ticker}.`,
+        (token) => {
+          void (async () => {
+            try {
+              const res = await fetch(
+                `/api/admin/stocks/${encodeURIComponent(ticker)}/guidance/restore/${encodeURIComponent(snapshotId)}`,
+                {
+                  method: 'POST',
+                  headers: { Authorization: `Bearer ${token}` },
+                },
+              );
+              const data = (await res.json()) as {
+                guidance?: ManagementGuidance;
+                error?: string;
+              };
+              if (!res.ok || !data.guidance) {
+                throw new Error(data.error || 'Failed to restore archived AI snapshot.');
+              }
+              setGuidanceByTicker((prev) => ({
+                ...prev,
+                [ticker]: normalizeManagementGuidance(data.guidance!),
+              }));
+              setExternalImportNotice({
+                kind: 'success',
+                message: `Restored archived AI guidance snapshot for ${ticker} (manual & document entries preserved).`,
+              });
+              void handleLoadGuidanceSnapshots(ticker);
+            } catch (err) {
+              setExternalImportNotice({
+                kind: 'error',
+                message:
+                  err instanceof Error ? err.message : 'Unable to restore guidance snapshot.',
+              });
+            }
+          })();
+        },
+      );
+    },
+    [requireAdminThen, handleLoadGuidanceSnapshots],
   );
 
   const handleExtractAllGuidance = async () => {
     let firstFailure: { ticker: string; error: string } | null = null;
     let failedCount = 0;
 
-    // Run sequentially in small batches of 2 so search grounding remains responsive
     for (let i = 0; i < peers.length; i += 2) {
       const batch = peers.slice(i, i + 2);
       const results = await Promise.all(
@@ -1309,6 +2180,9 @@ export default function App() {
           res: await handleFetchGuidance(p, false, false),
         })),
       );
+      if (results.some((item) => item.res.requiresAdmin)) {
+        return;
+      }
       for (const item of results) {
         if (!item.res.ok) {
           failedCount++;
@@ -1378,6 +2252,7 @@ export default function App() {
       ...(input.derivationBasis ? { derivationBasis: input.derivationBasis } : {}),
       derivedFromDriverIds: input.derivedFromDriverIds,
       revisions: [initialSnapshot],
+      origin: 'manual',
     };
 
     setGuidanceByTicker((prev) => {
@@ -1408,9 +2283,11 @@ export default function App() {
             isUserCustomized: true,
           };
 
+      const synced = syncGuidanceSummaryFromEntries(base);
+      persistGuidanceToServer(peer.ticker, synced);
       return {
         ...prev,
-        [peer.ticker]: syncGuidanceSummaryFromEntries(base),
+        [peer.ticker]: synced,
       };
     });
   };
@@ -1446,17 +2323,20 @@ export default function App() {
             latest.rawPhrase ?? entry.currentRange.rawPhrase,
           ),
           revisions: ordered,
+          origin: entry.origin === 'document' ? ('document' as const) : ('manual' as const),
         };
       });
 
+      const synced = syncGuidanceSummaryFromEntries({
+        ...existing,
+        entries: updatedEntries,
+        extractedAt: new Date().toISOString(),
+        isUserCustomized: true,
+      });
+      persistGuidanceToServer(ticker, synced);
       return {
         ...prev,
-        [ticker]: syncGuidanceSummaryFromEntries({
-          ...existing,
-          entries: updatedEntries,
-          extractedAt: new Date().toISOString(),
-          isUserCustomized: true,
-        }),
+        [ticker]: synced,
       };
     });
   };
@@ -1473,7 +2353,6 @@ export default function App() {
       const nextGuidance = syncGuidanceSummaryFromEntries({
         ...existing,
         entries: remaining,
-        // Clear legacy summary targets if all structured entries were removed
         ...(remaining.length === 0
           ? {
               targets: {
@@ -1486,6 +2365,7 @@ export default function App() {
           : {}),
       });
 
+      persistGuidanceToServer(ticker, nextGuidance);
       return { ...prev, [ticker]: nextGuidance };
     });
   };
@@ -1497,6 +2377,7 @@ export default function App() {
     const newDriver: GuidanceDriverReference = {
       id: `drv-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       ...input,
+      origin: 'manual',
     };
 
     setGuidanceByTicker((prev) => {
@@ -1527,9 +2408,11 @@ export default function App() {
             isUserCustomized: true,
           };
 
+      const synced = syncGuidanceSummaryFromEntries(base);
+      persistGuidanceToServer(peer.ticker, synced);
       return {
         ...prev,
-        [peer.ticker]: syncGuidanceSummaryFromEntries(base),
+        [peer.ticker]: synced,
       };
     });
   };
@@ -1545,13 +2428,15 @@ export default function App() {
         derivedFromDriverIds: entry.derivedFromDriverIds.filter((id) => id !== driverId),
       }));
 
+      const synced = syncGuidanceSummaryFromEntries({
+        ...existing,
+        drivers: nextDrivers,
+        entries: nextEntries,
+      });
+      persistGuidanceToServer(ticker, synced);
       return {
         ...prev,
-        [ticker]: syncGuidanceSummaryFromEntries({
-          ...existing,
-          drivers: nextDrivers,
-          entries: nextEntries,
-        }),
+        [ticker]: synced,
       };
     });
   };
@@ -1746,15 +2631,35 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
+  const handleExportGuidancePdf = async (
+    peer: CompanyPeerData,
+  ): Promise<{ filename: string; snapshotCount: number }> => {
+    const freshSnapshots = await handleLoadGuidanceSnapshots(peer.ticker);
+    const archivedSnapshots = freshSnapshots ?? snapshotsByTicker[peer.ticker] ?? [];
+    const filename = exportGuidanceToPdf({
+      peer,
+      guidance: guidanceByTicker[peer.ticker] ?? null,
+      credibility: credibilityByTicker[peer.ticker] ?? null,
+      archivedSnapshots,
+    });
+    return { filename, snapshotCount: archivedSnapshots.length };
+  };
+
   const applyParsedGuidanceImport = (result: ParsedExternalGuidanceResult) => {
     setGuidanceByTicker((prev) => {
       const next = { ...prev };
       for (const [ticker, incoming] of Object.entries(result.guidanceByTicker)) {
-        next[ticker] = mergeManagementGuidance(prev[ticker], incoming);
+        const taggedIncoming: ManagementGuidance = {
+          ...incoming,
+          entries: incoming.entries.map((e) => ({ ...e, origin: e.origin ?? 'document' })),
+          drivers: incoming.drivers.map((d) => ({ ...d, origin: d.origin ?? 'document' })),
+        };
+        const merged = mergeManagementGuidance(prev[ticker], taggedIncoming);
+        next[ticker] = merged;
+        persistGuidanceToServer(ticker, merged);
       }
       return next;
     });
-    // Clear any stale API errors for tickers that were just imported
     setGuidanceErrors((prev) => {
       const next = { ...prev };
       for (const ticker of Object.keys(result.guidanceByTicker)) {
@@ -1763,7 +2668,6 @@ export default function App() {
       return next;
     });
     const tickersImported = Object.keys(result.guidanceByTicker);
-    // Focus the first imported ticker if it belongs to the currently loaded peer basket
     const firstMatched = tickersImported.find((t) => peers.some((p) => p.ticker === t));
     if (firstMatched) {
       handleFocusPeer(firstMatched);
@@ -1786,7 +2690,7 @@ export default function App() {
       kind: 'success',
       message: `Imported guidance for ${result.importedCount} ${
         result.importedCount === 1 ? 'stock' : 'stocks'
-      } (${tickerList}) into local storage and charts.`,
+      } (${tickerList}) into shared database (protected as document entries on AI refetch).`,
     });
   };
 
@@ -1816,11 +2720,25 @@ export default function App() {
     return { peer, guidance, entry, linkedDrivers };
   }, [activeTrailSelection, peers, guidanceByTicker]);
 
+  const activeGuidanceTicker = focalTicker ?? peers[0]?.ticker ?? '';
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col overflow-x-clip transition-colors">
       <TopBar
         onExtractAllGuidance={() => void handleExtractAllGuidance()}
         onOpenDocs={() => setIsDocsOpen(true)}
+        onOpenFeedback={() =>
+          setFeedbackModal({
+            open: true,
+            tab: 'submit',
+            category: 'feature_request',
+            ticker: null,
+          })
+        }
+        onOpenAdminModal={() =>
+          setAdminModal({ open: true, reason: null, pendingAction: null })
+        }
+        adminStatus={adminStatus}
         isExtractingAny={isExtractingAny}
         peerCount={peers.length}
       />
@@ -1829,13 +2747,17 @@ export default function App() {
         tickers={tickers}
         peers={peers}
         cachedPeersByTicker={cachedPeersByTicker}
-        savedPeerLists={savedPeerLists}
+        guidanceByTicker={guidanceByTicker}
+        savedPeerLists={effectivePeerLists}
         activeListId={activeListId}
         isLauncherOpen={isLauncherOpen}
         fetchErrors={fetchErrors}
         validationError={validationError}
         importNotice={peerImportNotice}
         isLoading={isLoadingPeers}
+        refetchingScope={refetchingScope}
+        adminStatus={adminStatus}
+        unsyncedLocalCount={unsyncedLocalCount}
         timeframe={timeframe}
         fairComparison={fairComparison}
         multiYAxis={multiYAxis}
@@ -1853,7 +2775,8 @@ export default function App() {
         }
         onSaveCurrentBasketAsList={handleSaveCurrentBasketAsList}
         onFetchMissingTickers={handleFetchMissingTickers}
-        onRefreshLive={handleRefreshLive}
+        onGranularRefetch={handleGranularRefetch}
+        onSyncLocalToDb={handleSyncLocalToDb}
         onOpenImportHtml={handleOpenImportHtml}
         onOpenImportPriceCsv={handleOpenImportPriceCsv}
         onRetryTicker={handleRetryTicker}
@@ -1866,9 +2789,33 @@ export default function App() {
         onSaveWorkspaceJson={handleSaveWorkspaceJson}
         onLoadWorkspaceJson={handleLoadWorkspaceJson}
         onExportHtmlSnapshot={handleExportHtmlSnapshot}
+        onRequestStockFetch={(requestedTicker) =>
+          setFeedbackModal({
+            open: true,
+            tab: 'submit',
+            category: 'stock_request',
+            ticker: requestedTicker ?? null,
+          })
+        }
       />
 
       <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 space-y-8">
+        {authError && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 rounded-md"
+          >
+            <span>{authError}</span>
+            <button
+              type="button"
+              onClick={clearAuthError}
+              className="text-xs font-semibold underline cursor-pointer shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         <FetchProgressBanner progress={fetchProgress} onStop={handleStopFetching} />
 
         {isLoadingPeers && peers.length === 0 ? (
@@ -1889,7 +2836,14 @@ export default function App() {
           </div>
         ) : isLauncherOpen || peers.length === 0 ? (
           <PeerStudyLauncher
-            savedPeerLists={savedPeerLists}
+            savedPeerLists={effectivePeerLists}
+            publicPeerLists={publicPeerLists}
+            publicGalleryLoaded={publicGalleryLoaded}
+            isSignedIn={Boolean(user)}
+            currentUserId={user?.uid ?? null}
+            currentUserName={user?.displayName || user?.email?.split('@')[0] || null}
+            isSigningIn={isSigningIn}
+            localOnlyListCount={localOnlyLists.length}
             cachedPeersByTicker={cachedPeersByTicker}
             guidanceByTicker={guidanceByTicker}
             activeStudyPeerCount={peers.length}
@@ -1903,6 +2857,9 @@ export default function App() {
             onDeletePeerList={handleDeletePeerList}
             onDuplicatePeerList={handleDuplicatePeerList}
             onTogglePinPeerList={handleTogglePinPeerList}
+            onClonePublicPeerList={handleClonePublicPeerList}
+            onSignInWithGoogle={() => void signInWithGoogle()}
+            onSyncLocalListsToCloud={handleSyncLocalListsToCloud}
             onLoadWorkspaceJson={handleLoadWorkspaceJson}
             onOpenImportHtml={() => handleOpenImportHtml()}
           />
@@ -1959,12 +2916,17 @@ export default function App() {
                 setActiveTrailSelection({ ticker, entryId })
               }
               onExportGuidanceJson={handleExportGuidanceJson}
+              onExportGuidancePdf={handleExportGuidancePdf}
               onImportGuidanceJson={handleImportGuidanceJson}
               onOpenExternalPrompt={(ticker, reason) =>
                 handleOpenExternalPrompt(ticker, reason, 'single')
               }
               externalNotice={externalImportNotice}
               onDismissExternalNotice={() => setExternalImportNotice(null)}
+              archivedSnapshots={snapshotsByTicker[activeGuidanceTicker] ?? []}
+              onLoadSnapshots={(ticker) => void handleLoadGuidanceSnapshots(ticker)}
+              onRestoreSnapshot={handleRestoreGuidanceSnapshot}
+              isAdmin={adminStatus.authenticated}
             />
 
             <ScreenerTables
@@ -2026,8 +2988,95 @@ export default function App() {
         isOpen={marketExplorerModal.open}
         cachedPeersByTicker={cachedPeersByTicker}
         initialTickers={marketExplorerModal.initialTickers}
+        adminToken={adminToken}
+        onRequireAdmin={(reason) =>
+          setAdminModal({ open: true, reason, pendingAction: null })
+        }
         onClose={() => setMarketExplorerModal({ open: false })}
         onSavePeerList={handleSaveFromMarketExplorer}
+      />
+
+      <AdminAccessModal
+        open={adminModal.open}
+        adminStatus={adminStatus}
+        adminToken={adminToken}
+        reason={adminModal.reason}
+        onClose={() => setAdminModal({ open: false, reason: null, pendingAction: null })}
+        onAuthenticated={(token, nextStatus) => {
+          setAdminTokenState(token);
+          setAdminStatus(nextStatus);
+          const pending = adminModal.pendingAction;
+          setAdminModal({ open: false, reason: null, pendingAction: null });
+          if (pending) {
+            pending(token);
+          }
+        }}
+        onLogout={() => {
+          setAdminTokenState(null);
+          setAdminStatus((prev) => ({
+            ...prev,
+            authenticated: false,
+            unreadInboxCount: undefined,
+            pendingStockRequestCount: undefined,
+          }));
+        }}
+        onInboxCountsChange={(counts) => {
+          setAdminStatus((prev) => ({
+            ...prev,
+            unreadInboxCount: counts.unreadInboxCount,
+            pendingStockRequestCount: counts.pendingStockRequestCount,
+          }));
+        }}
+        onStockFetchedFromInbox={(fetchedPeer) => {
+          const nextCache = {
+            ...localCacheByTickerRef.current,
+            [fetchedPeer.ticker]: fetchedPeer,
+          };
+          localCacheByTickerRef.current = nextCache;
+          setCachedPeersByTicker(nextCache);
+          void savePeersToLocalDb([fetchedPeer]);
+          setLocalCacheStatus((prev) => ({
+            ...prev,
+            cachedPeerCount: Object.keys(nextCache).length,
+            lastSavedAt: fetchedPeer.fetchedAt,
+          }));
+          if (tickers.includes(fetchedPeer.ticker)) {
+            const nextList = orderPeersByTickers(
+              [...peersRef.current.filter((p) => p.ticker !== fetchedPeer.ticker), fetchedPeer],
+              tickers,
+            );
+            peersRef.current = nextList;
+            setPeers(nextList);
+          }
+        }}
+      />
+
+      <CommunityFeedbackModal
+        isOpen={feedbackModal.open}
+        initialTab={feedbackModal.tab}
+        initialCategory={feedbackModal.category}
+        initialTicker={feedbackModal.ticker}
+        activeTickers={tickers}
+        focalTicker={focalTicker}
+        peerCount={peers.length}
+        cachedPeersByTicker={cachedPeersByTicker}
+        onClose={() => setFeedbackModal((prev) => ({ ...prev, open: false }))}
+        onOpenTickerInStudy={(selectedTicker) => {
+          const nextTickers = [
+            selectedTicker,
+            ...tickers.filter((t) => t !== selectedTicker),
+          ].slice(0, 15);
+          handleOpenStudyList({
+            tickers: nextTickers,
+            listId: null,
+            mode: 'cached-only',
+          });
+        }}
+        onFeedbackSubmitted={() => {
+          if (adminStatus.authenticated) {
+            void refreshAdminStatusFromServer();
+          }
+        }}
       />
 
       <DocumentationModal
@@ -2038,13 +3087,30 @@ export default function App() {
       <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 mt-12 transition-colors">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
           <span>
-            EquityPeerPace · Stocks &amp; guidance saved locally in browser IndexedDB (portable JSON
-            backup supported)
+            EquityPeerPace · Shared {adminStatus.driver === 'turso' ? 'Turso Cloud' : 'SQLite'} DB
+            + Firebase Auth &amp; Firestore · Admin-only upstream refetches
           </span>
-          <span>
-            Data sources: Yahoo Finance (Moneycontrol / Groww backup) · Screener.in (1st-level
-            financials)
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() =>
+                setFeedbackModal({
+                  open: true,
+                  tab: 'roadmap',
+                  category: 'feature_request',
+                  ticker: null,
+                })
+              }
+              className="text-blue-700 dark:text-blue-400 hover:underline font-medium cursor-pointer"
+            >
+              Feedback &amp; Roadmap
+            </button>
+            <span aria-hidden="true">·</span>
+            <span>
+              Data sources: Yahoo Finance (Moneycontrol / Groww backup) · Screener.in (1st-level
+              financials)
+            </span>
+          </div>
         </div>
       </footer>
     </div>

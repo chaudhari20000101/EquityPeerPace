@@ -1,180 +1,172 @@
 # EquityPeerPace — Design Specification (DS)
 
 **Document ID:** EPP-DS-001  
-**Version:** 1.4  
+**Version:** 2.1  
 **Product:** EquityPeerPace  
-**Stack:** React 19, TypeScript, Vite, Tailwind CSS v4, Recharts 3, jsPDF, Express.js, Cheerio
+**Stack:** React 19, TypeScript, Vite, Tailwind CSS v4, Recharts 3, D3.js 7, jsPDF, Express.js, Drizzle ORM + libSQL (SQLite / Turso), Firebase Auth & Firestore, Cheerio
 
 ---
 
 ## 1. System Architecture
 
-EquityPeerPace follows a lightweight **Local-First SPA + Stateless Proxy** architecture. No hosted database is required: the Express server acts solely as a stateless CORS/scraping/AI proxy with a short-lived in-memory response cache, while all durable user state lives locally in Browser IndexedDB and `localStorage` (with portable `.json`, offline `.html`, and vector `.pdf` exports).
+EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant client-side IndexedDB caching, multi-user **Firebase Auth & Cloud Firestore** peer list synchronization, and a persistent **Express + Drizzle ORM (SQLite / Turso libSQL)** backend that gates live upstream market/Screener/Gemini scraping behind **Admin RBAC** while allowing fast zero-scrape reads for all visitors.
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────┐
 │                        EquityPeerPace Browser SPA                          │
 │                                                                            │
-│  TopBar ──► ThemeContext (Light/Dark) + DocumentationModal (/docs/*.md)    │
+│  TopBar ──► AuthContext (Google Sign-In) + AdminAccessModal (Session & Inbox)│
+│             + CommunityFeedbackModal (Submit / Roadmap / Stock Queue)      │
+│             + ThemeContext + DocumentationModal (/docs/*.md via React AST) │
 │                                                                            │
-│  PeerBasketBar ◄──► Local Persistence & Offline Export Layer               │
-│                       ├── IndexedDB (equitypeerpace-local-db + migration)  │
-│                       ├── localStorage (equitypeerpace:guidance:v2)        │
-│                       ├── Portable Workspace .json Save / Load             │
-│                       ├── Read-Only Interactive HTML Snapshot (Share HTML) │
-│                       └── Vector Multi-Page PDF Report (Export PDF / jsPDF)│
+│  PeerStudyLauncher ◄──► Cloud & Local Persistence Layer                    │
+│  & PeerBasketBar        ├── Shared Server Hydration (/api/workspace/bootstrap)
+│                         ├── Firebase Auth + Firestore (/users, /userSettings,│
+│                         │   /peerLists public & private galleries, /admins) │
+│                         ├── IndexedDB v2 (equitypeerpace-local-db)         │
+│                         ├── localStorage (equitypeerpace:guidance:v2)      │
+│                         ├── Portable Workspace .json (schemaVersion: 2)    │
+│                         ├── Read-Only HTML Snapshot (Share HTML)           │
+│                         └── Vector PDF Reports (Charts & Guidance / jsPDF) │
 │                                                                            │
-│  Analytical Views (Pure Derived Models in src/utils/*.ts)                  │
-│   ├── MultiPaneCharts (24 Sector-Adaptive Defaults + MetricSelectorDropdown│
-│   │                    + 13Q→4Q Default Zoom + Derivation Banners + PDF)   │
-│   ├── PeerComparisonMatrix (Metrics Table + Side-by-Side PeerRadarChart)   │
-│   ├── GuidanceSection (Reliability Heatmap + GuidanceDriftChart + Trails)  │
+│  Analytical Views (Pure Derived Logic in src/utils/*.ts)                   │
+│   ├── MultiPaneCharts (24 Sector-Adaptive Defaults + 13Q→4Q Zoom + PDF)    │
+│   ├── PeerComparisonMatrix (Tabbed View: Metrics & Radar | Correlation)    │
+│   │    ├── Metrics Table + Percentile Heatmap + Bulk RFC 4180 CSV Export   │
+│   │    ├── PeerRadarChart (5-Axis Recharts: Focal vs. Peer Avg / All Peers)│
+│   │    └── PriceCorrelationMatrix (D3 v7 SVG Matrix + Clustering + 1Y..ALL)│
+│   ├── GuidanceSection (10-Metric Heatmap + Drift + Trails + Snapshots + PDF)
+│   ├── ScreenerMarketExplorerModal (~188 Industries + Range Filters)        │
 │   └── ScreenerTables (1st-Level Tables + Up to 3Y Projected P&L)           │
 └───────────────────────────────┬────────────────────────────────────────────┘
-                                │ Only on IndexedDB Cache Miss or Refresh
+                                │ REST JSON + Admin Bearer Token
                                 ▼
 ┌────────────────────────────────────────────────────────────────────────────┐
-│                   Express Proxy Server (Port 3000)                         │
-│  • POST /api/peer              (Screener + Yahoo→Moneycontrol→Groww)       │
-│  • POST /api/peer/import-html  (Offline Screener.in HTML parser)           │
-│  • POST /api/peer/import-price-csv (Historical OHLC/Close CSV parser)      │
-│  • POST /api/guidance          (Server-side Gemini Search Grounding)       │
+│                  Express Server + Drizzle ORM (Port 3000)                  │
+│  • Shared DB (server/db/): Local SQLite (./data/equitypeerpace.db)         │
+│    or Turso Cloud (TURSO_DATABASE_URL + TURSO_AUTH_TOKEN)                  │
+│  • Admin Auth (server/adminAuth.ts): Firebase Google JWKS + Scrypt Token   │
+│  • Upstream Engines: Screener Parser · Yahoo→Moneycontrol→Groww · Gemini   │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 2. Data Model & Persistence Design
+## 2. Data Models, Databases & Persistence Design
 
-### 2.1 IndexedDB Schema (`equitypeerpace-local-db`, Version 1)
+### 2.1 Shared Server SQLite / Turso Schema (`server/db/schema.ts`)
+
+| Table | Primary Key | Purpose & Key Columns |
+| :--- | :--- | :--- |
+| `stocks` | `ticker` | Shared stock payload (`screener_json`, `weekly_prices_json`, `latest_price`, `data_source`, `price_source`) + independent domain timestamps (`fundamentals_fetched_at`, `prices_fetched_at`, `fetched_at`) |
+| `stock_guidance` | `ticker` | Per-stock `guidance_json` (entries & drivers tagged with `origin: 'ai_web' \| 'manual' \| 'document'`) + `ai_fetched_at` + `updated_at` |
+| `guidance_snapshots` | `id` | Automatic pre-refetch AI guidance archives (`ticker`, `snapshot_json`, `ai_fetched_at`, `archived_at`, `entry_count`, `reason`), indexed by `(ticker, archived_at DESC)` |
+| `screener_market_cache` | `cache_key` | Cached Screener.in `/market/` directory (`kind: 'directory'`) and industry company lists (`kind: 'industry'`) |
+| `peer_lists` | `id` | Shared fallback peer lists (`owner_id`, `owner_label`, `name`, `tickers_json`, `visibility`, `pinned`, `source_industry_path`, timestamps) |
+| `user_chart_settings` | `user_id` | Default workspace chart preferences for unauthenticated / server-only usage |
+| `app_config` | `key` | Server metadata & first-run claimed admin `scrypt` credential hash (`admin_credential_scrypt_v1`) |
+| `feedback_items` | `id` | Community bug reports, feature requests, missing stock requests, guidance corrections, & admin messages (`admin_status`, `roadmap_status`, `is_public_roadmap`, `upvote_count`, `request_count`, `admin_reply_note`, optional `diagnostics_json`) |
+| `feature_upvotes` | `id` | Per-voter upvote dedup table (`${itemId}:${voterKey}` composite PK preventing duplicate upvotes) |
+
+### 2.2 Multi-User Cloud Firestore Schema (`firebase-blueprint.json` & `firestore.rules`)
+
+| Collection Path | Access Boundary | Document Shape |
+| :--- | :--- | :--- |
+| `/users/{userId}` | Strictly Owner or verified Admin (`list: false`, PII-isolated) | `{ uid, displayName, email, photoURL?, createdAt, updatedAt }` |
+| `/userSettings/{userId}` | Strictly Owner-only (`ownerId == userId == request.auth.uid`) | `{ ownerId, timeframe, fairComparison, multiYAxis, reportingLagEnabled, showGuidanceOverlay, paneMetrics (1..48), updatedAt }` |
+| `/peerLists/{listId}` | `public` readable by all; `private` strictly Owner/Admin; `cloneCount == 0` on create; owner edit OR public `+1 cloneCount` increment on update | `{ id, ownerId, ownerName, name, tickers (1..15), sectorTag?, notes?, sourceIndustryPath?, sourceIndustryName?, visibility ('public' \| 'private'), pinned, cloneCount, createdAt, updatedAt }` |
+| `/admins/{userId}` | Admin-managed (`create/delete: isAdmin()`, `list: false`, prevents self-escalation) | `{ uid, grantedAt }` |
+
+### 2.3 Browser IndexedDB Schema (`equitypeerpace-local-db`, Version 2)
 
 | Object Store | Key Path | Stored Record Structure | Purpose |
 | :--- | :--- | :--- | :--- |
-| `peers` | `ticker` | `{ ticker: string, peer: CompanyPeerData, savedAt: string }` | Stores full 5Y weekly prices and 6 Screener financial tables per stock |
-| `workspaceMeta` | `id` | `{ id: "active-workspace", activeTickers: string[], lastSavedAt: string, schemaVersion: 1 }` | Restores exact active peer basket ordering on restart |
+| `peers` | `ticker` | `{ ticker, peer: CompanyPeerData, savedAt }` | Local offline mirror of 5Y weekly prices & 6 Screener tables |
+| `workspaceMeta` | `id` | `{ id: "active-workspace", activeTickers: string[], lastSavedAt, schemaVersion: 2 }` | Restores active peer basket ordering on restart |
+| `savedPeerLists` | `id` | `SavedPeerList` | Local peer study lists with legacy merge & cloud sync support |
+| `marketCache` | `id` | `{ id: 'directory' \| 'industry:...', payload, savedAt }` | Local cache of Screener.in `/market/` directory & industry company lists |
 
-- **Legacy Migration:** On `loadLocalWorkspaceFromDb()`, if `equitypeerpace-local-db` is empty and a legacy `peerpace-local-db` exists, EquityPeerPace copies stored peers and `activeTickers` forward automatically.
-
-### 2.2 Guidance Storage, Enhanced Schema & Legacy Key Migration
-- **Primary Key:** `equitypeerpace:guidance:v2` in `window.localStorage`.
-- **Legacy Migration:** On `loadStoredGuidanceMap()`, if `equitypeerpace:guidance:v2` is absent, EquityPeerPace checks legacy keys in order (`peerpace:guidance:v2`, then `peerlens:guidance:v2`), parses, normalizes, and writes the records forward into `equitypeerpace:guidance:v2` seamlessly.
-- **Expanded Guidance Types (`src/types/financial.ts`):**
-  - `GuidanceMetric` (10 metrics): `'sales' | 'opm' | 'ebitda' | 'net_profit' | 'eps' | 'capex' | 'borrowings' | 'gross_npa' | 'net_npa' | 'inventory_days'`
-  - `GuidanceValueType`: `'growth_pct' | 'margin_pct' | 'absolute_cr' | 'eps_inr' | 'days'`
-  - `GuidanceBasis`: `'direct' | 'estimated'` (paired with optional `derivationBasis?: string` on entries, revisions, chart markers, heatmap cells, and drift details)
-  - `GuidanceSourceType` (7 types): `'concall' | 'presentation' | 'business_update' | 'quarterly_report' | 'annual_report' | 'exchange_filing' | 'other'`
-  - **Structured Speaker Attribution:** Optional `speakerName?: string` and `speakerDesignation?: string` alongside backward-compatible `speaker: string` (`parseSpeakerAttribution` handles `"Name (Designation)"`, `"Name, Designation"`, `"Name - Designation"`, `"Name · Designation"`, and role-only strings).
-- **Non-Destructive Merge (`mergeManagementGuidance`):** Combines incoming AI-extracted or LLM-imported records with existing local records per ticker by matching `(metric, frequency, periodEndDate)` entries, deduplicating revisions by `(asOfQuarter, reportedDate, low, high)`, recomputing chronological revision directions (`recomputeRevisionDirections`), preserving manual entries and `derivationBasis` rationales, and unioning drivers/sources.
-
-### 2.3 Portable Workspace Snapshot (`EquityPeerPaceWorkspaceSnapshot`, v1)
-
-```json
-{
-  "app": "EquityPeerPace",
-  "schemaVersion": 1,
-  "exportedAt": "2026-11-26T08:00:00.000Z",
-  "activeTickers": ["TRENT", "V2RETAIL", "VMART", "STYLEBAAZA"],
-  "peers": { "TRENT": { "ticker": "TRENT", "weeklyPrices": [], "screener": {} } },
-  "guidanceByTicker": { "TRENT": { "ticker": "TRENT", "entries": [], "drivers": [] } }
-}
-```
-
-Import validation (`parseWorkspaceImportJson`) enforces:
-1. Top-level non-array JSON object (accepts both `"EquityPeerPace"` and legacy `"PeerPace"` snapshots).
-2. Regex validation for NSE/BSE ticker identifiers (`/^[A-Z0-9&-]{1,20}$/`).
-3. Structural validation of `weeklyPrices` array and `screener.{quarters, profitLoss, topRatios}`.
-4. Safe normalization of `guidanceByTicker` via `parseImportedGuidancePayload`.
-5. Rejection of empty or corrupted snapshots without mutating existing state.
-
-### 2.4 Self-Contained Read-Only HTML Snapshot (`src/utils/htmlSnapshotExport.ts`)
-- **Pre-Aligned Payload (`ReadOnlySnapshotPayload`, `schemaVersion: 1`):** Compiles the exact master weekly timeline (5Y historical + up to 3Y forward guidance horizon), raw aligned series for every active chart pane, inline derivation notes, Low/Mid/High guidance overlays, Peer Matrix & Radar summaries, evaluated 4Q Reliability Heatmap & Guidance Drift series, sanitized revision trails/drivers, and full Screener tables + projected P&L columns.
-- **Zero-Dependency Inline Viewer:** Embeds the payload inside `<script id="equitypeerpace-snapshot-data" type="application/json">` alongside inline institutional CSS and a vanilla JavaScript DOM/SVG renderer (`createElement` / `createElementNS` / `textContent`). Because raw weekly values are embedded, the recipient can dynamically slice timeframe/zoom windows (defaulting to the last 13 quarters through next 4 quarters), rebase **Fair Comparison (0% Indexed)**, compute per-peer **Multi Y-Axis** domains, toggle peers/solo, scrub synchronized cross-pane hover crosshairs, toggle Drift curves, open the read-only Revision Trail drawer, and switch Financial Statement tabs completely offline (`file://`, 0 network requests).
-- **Filename Convention:** `equitypeerpace-snapshot-<UP_TO_4_TICKERS>-<YYYY-MM-DD>.html` (generated via `getSnapshotExportFilename`).
-
-### 2.5 High-Resolution Vector PDF Chart Report (`src/utils/pdfChartExport.ts`)
-- **Pure Vector Rendering (`jsPDF`):** Draws every chart directly with vector primitives (polylines, dashed/dotted guidance paths, verdict circles, multi-rail Y-axes, X-axis ticks, shaded forward guidance zone, and crisp Helvetica/Courier typography) on **A4 Landscape** pages (`297×210 mm`, **2 chart panes per page**). Avoids DOM raster capture (`html2canvas` Tailwind v4 `oklch` incompatibilities and DPI blur) and avoids `window.open` popups (downloads cleanly via Blob save).
-- **Text Sanitization (`sanitizePdfText`):** Normalizes Unicode currency/math glyphs (`₹` → `Rs.`, `÷` → `/`, `×` → `x`, `≤`/`≥`, em/en-dashes, arrows) into WinAnsi-safe text so built-in Helvetica and Courier PDF fonts never render garbled glyphs.
-- **Filter & Overlay Fidelity:** Page 1 renders an executive report banner capturing generation date, chart count, exact zoomed date span & week count, timeframe, scale mode (`0% Indexed` / `Multi Y-Axis` / `Shared Y-Axis`), reporting lag, guidance overlay state, hidden/solo peer filters, color-coded peer legend, and guidance legend. Each chart card renders its derivation note (when applicable), latest peer value ribbon, actual reported dots, and Low/Mid/High guidance overlays (`getPeerGuidanceDataKeys`).
-- **Filename Convention:** `EquityPeerPace_Charts_<UP_TO_4_TICKERS>_<YYYY-MM-DD>.pdf` (`getPdfExportFilename`).
+- **Legacy Migrations:** Automatically migrates `peerpace-local-db` → `equitypeerpace-local-db` and `peerpace:guidance:v2` / `peerlens:guidance:v2` → `equitypeerpace:guidance:v2`.
+- **Portable Workspace Snapshot (`schemaVersion: 2`):** `{ app: "EquityPeerPace", schemaVersion: 2, exportedAt, activeTickers, peers, guidanceByTicker, savedPeerLists }`, maintaining full backward compatibility with v1 and legacy `PeerPace` exports.
 
 ---
 
-## 3. Core Analytical Algorithms
+## 3. Backend API & Admin Authentication (`server.ts`, `server/adminAuth.ts`)
 
-### 3.1 Guidance Evaluation, H1/H2 Mapping & Direction-Aware Drift (`src/utils/guidance.ts`)
-- **Screener Table Routing (`getScreenerTableForGuidanceMetric`):** Routes actual lookups across `quarters` (`sales`, `opm`, `ebitda`, `net_profit`, `eps`, `gross_npa`, `net_npa`), `profitLoss` (yearly P&L), `balanceSheet` (`borrowings`, `capex`/CWIP), and `ratios` (`inventory_days`), and maps chart overlays across all matching panes (`getGuidanceMappingForChartMetric`, including yearly NPA onto quarterly NPA panes).
-- **H1/H2 Ending-Quarter Normalization (`normalizeHalfYearPeriodLabel` & `resolveGuidancePeriodDate`):** Maps `H1 FYxx → Sep 20(xx-1) (YYYY-09-30)` and `H2 FYxx → Mar 20xx (YYYY-03-31)` as `frequency: 'quarterly'` and `guidanceBasis: 'estimated'` with an automatic derivation note, aligning with the +45-day chart reporting lag.
-- **Direction-Aware Verdicts (`isLowerBetterMetric` & `evaluateEntryPromiseVsDelivery`):**
-  - Higher-is-better (`sales`, `opm`, `ebitda`, `net_profit`, `eps`, `capex`): `actual > high` → **Beat**, `actual < low` → **Missed**, otherwise **In-Range**.
-  - Lower-is-better (`borrowings`, `gross_npa`, `net_npa`, `inventory_days`): `actual < low` → **Beat**, `actual > high` → **Missed**, otherwise **In-Range**.
-- **Guidance Drift Formula (`computeGuidanceDriftSeries`):** For each of the company's last 4 reported quarterly columns in Screener.in (`quarters`), EquityPeerPace aligns quarterly guidance entries (within `±20` days of quarter-end) and resolves growth/margin/absolute/days targets into chart-native units (`Low`, `Mid`, `High`):
+### 3.1 Dual Admin Verification Strategy
+1. **Firebase Google ID Token:** Verified via `firebase-admin/auth` using Google public JWKS certificates (zero privileged IAM keys required; checks `email_verified === true` and `ADMIN_EMAIL` / bootstrapped owner email).
+2. **Scrypt Passcode Token:** Compares against `ADMIN_PASSCODE` env var or first-run claimed scrypt hash stored in `app_config`, issuing an HMAC-SHA256 signed `12h` Bearer token (`role: 'admin'`).
 
-$$\text{Drift \%} = \text{round}_1\left(\frac{\text{Actual} - \text{Mid}}{|\text{Mid}|} \times 100\right)$$
+### 3.2 Key Express Endpoints
 
-- **Zero-Midpoint Guard:** If `Mid === 0`, `driftPct` returns `null` (prevents `Infinity` / `NaN`).
-- **Direction-Aware Bias Classification:** Let `signedFavorableDrift = isLowerBetterMetric(metric) ? -avgDriftPct : avgDriftPct`:
-  - `signedFavorableDrift > +1.0%` → **Conservative** (actuals consistently beat guidance)
-  - `signedFavorableDrift < -1.0%` → **Aggressive** (actuals consistently miss guidance)
-  - `-1.0% <= signedFavorableDrift <= +1.0%` → **Aligned**
-  - `evaluatedQuarters === 0` → **Unrated**
-- **Dynamic Active Metrics (`activeMetrics`):** Both `computeGuidanceReliabilityHeatmap` and `computeGuidanceDriftSeries` always emit the 4 core P&L metrics (`CORE_GUIDANCE_METRICS`) and dynamically append any of the 6 expanded metrics that have entries for that peer.
-
-### 3.2 Peer Radar Normalization (`computePeerRadarMetrics`)
-1. **Metric Extraction per Peer:**
-   - **Revenue Growth (YoY %):** Sum of latest 4 dated quarters vs. prior 4 dated quarters when `>= 8` quarterly columns exist; otherwise latest dated FY vs. prior dated FY.
-   - **OPM (%):** Latest TTM Operating Profit Margin % from `getLatestTtmBaseline`.
-   - **Net Profit Margin (%):** `(TTM Net Profit / TTM Sales) × 100` (requires `TTM Sales > 0`).
-   - **EPS Growth (YoY %):** Trailing 4Q EPS sum vs. prior 4Q EPS sum when `>= 8` quarters exist; otherwise latest FY EPS vs. prior FY EPS.
-2. **Peer-Relative 0–100 Min-Max Scaling:**
-   For each axis across finite peer values $V$:
-   - Let $v_{\min} = \min(V)$, $v_{\max} = \max(V)$.
-   - If $|v_{\max} - v_{\min}| < 10^{-9}$ (single peer or tied peers): `score = 50`.
-   - Otherwise: `score = round_1(((v - v_min) / (v_max - v_min)) * 100)`.
-   - Raw percentages are preserved in `rawByTicker` alongside normalized scores in `scoresByTicker` so tooltips always display exact figures.
-
-### 3.3 Weekly Price Fallback Waterfall
-1. **Yahoo Finance** (`v8/finance/chart`, 5Y weekly) — primary source.
-2. **Moneycontrol** (price history API) — automatic backup 1, resampled onto canonical IST week-Friday slots.
-3. **Groww** (charting API) — automatic backup 2, resampled onto canonical IST week-Friday slots.
-4. **User CSV Upload** (`/api/peer/import-price-csv`) — manual override supporting NSE/BSE/Yahoo/TradingView/Screener CSV date/close headers.
-
-### 3.4 Sector-Adaptive 24-Metric Default Stack (`DEFAULT_CHART_METRIC_KEYS`)
-EquityPeerPace initializes a single-column full-width stack from 24 ordered default keys across 7 categories (`buildDefaultChartPanes` + `reconcileChartPanesForAvailable`), automatically filtering unavailable sector-specific keys without creating duplicate `stock_price` panes:
-
-| Category | Default Metric Keys (`DEFAULT_CHART_METRIC_KEYS`) | Sector Adaptation |
+| Method & Route | Auth | Purpose |
 | :--- | :--- | :--- |
-| **Stock Price (1)** | `stock_price` | Always included |
-| **Quarterly Results (7)** | `q_sales`, `q_op`, `q_opm`, `q_pbt`, `q_eps`, `q_gross_npa`, `q_net_npa` | `q_gross_npa` & `q_net_npa` load automatically for banks/mixed baskets and are omitted for non-bank baskets |
-| **Balance Sheet (4)** | `bs_borrowings`, `bs_other_liabilities`, `bs_cwip`, `bs_other_assets` | `bs_cwip` loads for non-banks/mixed baskets |
-| **Cash Flows (2)** | `cf_operating`, `cf_net` | Always included when reported |
-| **Ratios (1)** | `ratio_inventory_days` | Loads for non-banks/mixed baskets |
-| **Shareholding Pattern (5)** | `shp_promoters`, `shp_fii`, `shp_dii`, `shp_public`, `shp_shareholders` | Always included when reported |
-| **Quarterly Valuation (4)** | `val_q_pe`, `val_q_pb`, `val_q_ev_ebitda`, `val_q_mcap_sales` | `val_q_ev_ebitda` loads for non-banks/mixed baskets; yearly valuation items removed |
-
-- **Default Zoom Window (`getInitialZoomWindowForTimeframe`):** Automatically slices the initial zoom selection to the **last 13 quarters (~3.25Y historical) through the next 4 quarters (~1Y forward)** while keeping the entire multi-year timeline track available via Timeline Zoom Bar dragging, **Reset**, or `5Y`.
-- **Derivation Banners (`getMetricDerivationNote`):** Returns concise formula explanations strictly for derived **TTM** and **Valuation** metrics (excluding `stock_price` and direct Screener.in rows), rendered inline on each pane and embedded into PDF and HTML exports.
-- **Searchable Metric Guides & Keyboard Navigation (`src/utils/metricGuides.ts`, `MetricSelectorDropdown.tsx`):** Every `MetricKey` maps to a structured `{ what, peerCheck, direction }` guide with universal plus bank vs. non-bank guidance. `filterMetricCategories` powers live category-preserving search and `getNextMetricOptionKey` drives deterministic `ArrowDown`/`ArrowUp`/`PageDown`/`PageUp`/`Home`/`End` navigation.
-- When panes deviate from the sector default layout, **Reset Defaults** restores `buildDefaultChartPanes(availableMetrics)`. Panes with zero finite points across all visible peers render a compact `112px` inline empty-state notice.
+| `GET /api/health` | Public | Server & database driver health check (`local_sqlite` \| `turso`) |
+| `GET /api/workspace/bootstrap` | Public | Zero-scrape hydration of cached stocks, guidance, lists, settings, and admin status |
+| `GET /api/admin/status` · `POST /api/admin/bootstrap` · `POST /api/admin/login` | Public / Claim | Admin auth status check, first-run passcode claim, or passcode login |
+| `POST /api/db/import-local` | **Admin** | One-click migration of Browser IndexedDB stocks, guidance & lists into shared SQLite/Turso |
+| `POST /api/stock/refetch` | **Admin** | Granular refetch (`scope: 'fundamentals' \| 'prices' \| 'guidance' \| 'all'`) preserving other domains & archiving prior AI guidance |
+| `POST /api/peer` · `POST /api/peers` · `POST /api/guidance` | **Admin** *(live)* | Live Screener/price/Gemini fetching (cached reads bypass upstream calls) |
+| `GET /api/stocks/:ticker/guidance/snapshots` · `POST .../restore` | Public / **Admin** | Inspect archived AI guidance snapshots and restore any previous version |
+| `PUT /api/stocks/:ticker/guidance/manual` | Public | Save manual/document guidance entries & drivers non-destructively |
+| `POST /api/peers/import-html` · `POST /api/peer/import-price-csv` | Public | Offline Screener.in HTML parser and multi-format historical price CSV parser |
+| `GET /api/screener/market` · `GET /api/screener/market/industry` · `POST .../import-html` | Public *(cached)* | Screener.in `/market/` directory & industry constituent tables (respects `refresh` gating) |
+| `GET/POST/DELETE /api/peer-lists` · `GET/PUT /api/settings` | Public | Shared DB fallback endpoints for peer lists and default chart settings |
+| `GET /api/roadmap` · `POST /api/roadmap/:id/upvote` | Public *(voter key)* | PII-stripped public feature roadmap list & atomic upvote toggle |
+| `GET /api/stock-requests` · `POST /api/feedback` | Public | Deduplicated missing stock queue list & validated multi-category feedback submission |
+| `GET/PATCH/DELETE /api/admin/inbox` · `POST .../fetch-stock` | **Admin** | Triage inbox submissions, update roadmap stage/replies, & 1-click fetch queued stocks |
 
 ---
 
-## 4. Visual Design System
+## 4. Core Analytical Algorithms
 
-| Token / Rule | Specification |
-| :--- | :--- |
-| **Typography** | Display: `Plus Jakarta Sans` · Body: `Public Sans` · Numerals/Code: `IBM Plex Mono` (`tabular-nums`) |
-| **Surface Palette (Light / Dark)** | Light: Canvas `#F8FAFC` (`bg-slate-50`), Card `#FFFFFF` (`bg-white`), Border `#E2E8F0` · Dark: Canvas `#020617` (`bg-slate-950`), Card `#0F172A` (`bg-slate-900`), Border `#1E293B` |
-| **Semantic Accents** | Cobalt `#2563EB` (primary CTA / Sales), Emerald `#059669` (beat / OPM), Amber `#D97706` (warning / PAT), Crimson `#DC2626` (miss / error), Violet `#7C3AED` (EPS) |
-| **Elevation** | Single-elevation flat cards (`1px` border); no nested cards-within-cards, no decorative `border-l-4` stripes, no pulsing status dots |
-| **Top Bar Contract** | Single row, 3 zones (`EquityPeerPace` — 5 single-line nav controls — Light/Dark toggle + 1 primary CTA) |
+### 4.1 D3 Price Correlation Matrix (`src/utils/priceCorrelationMatrix.ts`, `PriceCorrelationMatrix.tsx`)
+1. **ISO-Week Alignment (`toIsoWeekMondayKey`):** Maps every weekly close timestamp onto its UTC ISO-week Monday date (`YYYY-MM-DD`), deduplicating multiple points within the same week by keeping the latest close so Yahoo Finance, Moneycontrol, Groww, and CSV price feeds align across slight weekday offsets.
+2. **Weekly Return Series:** Computes week-over-week simple returns $r_t = (P_t - P_{t-1}) / P_{t-1}$ filtered by lookback cutoff (`1Y`: 365d, `3Y`: 1095d, `5Y`: 1825d, `ALL`: unrestricted).
+3. **Exact Pearson Correlation (`computePearsonCorrelation`):** For each pair $(i, j)$ sharing $n \ge 4$ overlapping return weeks (`MIN_CORRELATION_OVERLAP_WEEKS = 4`) and positive return variance ($\sigma_x^2, \sigma_y^2 \ge 10^{-15}$):
+   $$r_{ij} = \text{clamp}_{[-1, 1]}\left(\frac{\sum (x_k - \bar{x})(y_k - \bar{y})}{\sqrt{\sum (x_k - \bar{x})^2 \sum (y_k - \bar{y})^2}}\right)$$
+4. **D3 SVG Matrix Rendering & Transitions:**
+   - Uses `d3.scaleBand` for rows/columns with `300ms` `d3.easeCubicOut` transitions triggered strictly when `orderedTickers` changes (`prevOrderKeyRef`).
+   - Uses a continuous 5-stop `d3.scaleLinear` diverging palette (`[-1, -0.45, 0, 0.45, 1]`) tuned separately for Light and Dark modes, plus luminance contrast (`pickContrastTextColor`: `0.299R + 0.587G + 0.114B > 0.58 → #0F172A`, else `#FFFFFF`/`#F8FAFC`).
+   - Automatically rotates top column labels `-38°` (`margin.top = 74`, `margin.right = 58`) when $N > 6$ peers so up to 15 tickers fit with zero edge clipping.
+   - Hovering applies crosshair focus (`opacity: 1` for active row/column, `0.45` elsewhere) and updates live hover pair metrics.
+5. **Ordering Modes (`computeCorrelationTickerOrder`):**
+   - `basket`: Original basket order.
+   - `clustered`: Greedy nearest-neighbor similarity chain seeded by the highest-correlation pair (deterministic tie-break via average correlation), clustering co-moving stocks into diagonal blocks.
+   - `avg_corr`: Sorted descending by average pairwise correlation across valid pairs.
+
+### 4.2 5-Axis Focal vs. Peer Group Radar (`src/utils/focalPeerRadar.ts`, `PeerRadarChart.tsx`)
+1. **Extracted Metrics:** `OPM %` (TTM), `Sales Growth (YoY %)` (4Q vs. prior 4Q / annual FY / TTM fallback), `EPS Growth (YoY %)` (4Q vs. prior 4Q / annual FY / TTM fallback), `RoCE %`, and `ROE %`.
+2. **Focal vs. Peer Average Benchmarking:** Computes the arithmetic mean of all *non-focal* peers (`peerAvgRaw`) per axis alongside raw axis deltas (`focalRaw - peerAvgRaw`) and `beatsPeerAvgCount`.
+3. **0–100 Peer-Relative Min-Max Scaling:** Normalizes both the focal company, the Peer Average synthetic polygon, and individual peers onto `[0, 100]` (`50` neutral fallback when $|v_{\max} - v_{\min}| < 10^{-9}$), preserving raw percentages in tooltips.
+
+### 4.3 Basket Percentile Heatmap (`src/utils/peerMatrixHeatmap.ts`)
+- Computes mid-rank basket percentiles `(worseCount + 0.5 * (equalCount - 1)) / (n - 1) * 100` (returning `null` when $n < 2$, `50` when all valid peers tie).
+- **Directionality:** Higher-is-better for `Market Cap`, `TTM Sales`, `TTM OPM`, `TTM PAT`, `ROCE`, `ROE`, `Guided Sales Mid`, and `Credibility Hit Rate`; **inverted (`direction: 'lower', positiveOnly: true`)** for `P/E` (cheaper positive P/E ranks higher). `ROCE / ROE` averages available ROCE and ROE percentiles; `CMP (₹)` remains unshaded.
+- Maps percentiles onto 5 accessible light/dark Tailwind tiers (`0–19th`, `20–39th`, `40–59th`, `60–79th`, `80–100th`).
+
+### 4.4 Bulk Peer Matrix CSV Export (`src/utils/peerMatrixCsvExport.ts`)
+- Exports 28 columns per peer in RFC 4180 CRLF format prefixed with UTF-8 BOM (`\uFEFF`) for clean Microsoft Excel / Google Sheets opening.
+- Neutralizes spreadsheet formula injection on string cells beginning with `=`, `+`, `-`, `@`, `\t`, or `\r` while keeping legitimate negative numbers numeric.
+
+### 4.5 Guidance Evaluation, H1/H2 Mapping & Direction-Aware Drift (`src/utils/guidance.ts`)
+- **Direction-Aware Verdicts:** Higher-is-better (`sales`, `opm`, `ebitda`, `net_profit`, `eps`, `capex`) vs. Lower-is-better (`borrowings`, `gross_npa`, `net_npa`, `inventory_days`).
+- **H1/H2 Normalization:** Maps `H1 FYxx → Sep 20(xx-1)` and `H2 FYxx → Mar 20xx` as `frequency: 'quarterly'`, `guidanceBasis: 'estimated'`.
+- **Guidance Drift Formula:**
+  $$\text{Drift \%} = \text{round}_1\left(\frac{\text{Actual} - \text{Mid}}{|\text{Mid}|} \times 100\right)$$
+  with zero-midpoint null guard and inverted sign for lower-is-better bias (`Conservative` vs. `Aggressive`).
+- **Non-Destructive Merge (`mergeManagementGuidance`):** Preserves `manual` and `document` entries across AI refetches and external LLM imports while deduplicating chronological revisions.
+
+### 4.6 Sector-Adaptive Charts, Screener Filters, PDF & HTML Snapshot Exports
+- **24-Metric Default Stack (`src/utils/valuation.ts`):** Sector-adaptive defaults filtering bank NPA panes vs. non-bank CWIP/Inventory Days/EV-EBITDA panes, with **13Q → Next 4Q** default zoom, **How it's derived** banners, and searchable **Metric Guide Popups** (`src/utils/metricGuides.ts`).
+- **Screener Market Filtering (`src/utils/screenerMarketFilter.ts`):** Multi-column Min/Max numeric range filtering and nulls-last sorting across Screener.in industry & company tables.
+- **Read-Only HTML Snapshot (`src/utils/htmlSnapshotExport.ts`) & Vector PDFs (`src/utils/pdfChartExport.ts`, `src/utils/guidancePdfExport.ts`):** Pure `jsPDF` vector multi-page exports (`pdfChartExport.ts` A4 landscape charts; `guidancePdfExport.ts` A4 portrait company guidance, Q1→Q4 revision trails, drivers, & archived AI snapshots with `sanitizePdfText` WinAnsi safety) and zero-CDN, XSS-hardened `<script type="application/json">` HTML snapshot (`serializeJsonForScriptTag`, `sanitizeHttpUrl`).
 
 ---
 
 ## 5. Security & Safety Boundaries
 
-- **Server-Side Secrets Only:** `GEMINI_API_KEY` stays strictly in server `process.env` and is never shipped to the client bundle.
-- **No Raw HTML Injection:** Both the in-app Documentation Modal (typed React AST renderer) and the standalone Read-Only HTML Snapshot viewer (pure `createElement` / `createElementNS` / `textContent` DOM builders) avoid `dangerouslySetInnerHTML` and untrusted `innerHTML` concatenation.
-- **Snapshot Script-Tag Escaping (`serializeJsonForScriptTag`):** Embedded JSON escapes `<`, `>`, `&`, `U+2028`, and `U+2029` so company names, notes, or quotes containing `</script>` or `<!--` can never break out of `<script type="application/json">`.
-- **Input Validation:** Ticker symbols, Screener URLs, CSV uploads, and Workspace JSON files are validated against strict schemas/regexes before processing.
-- **Safe External Links (`sanitizeHttpUrl`):** All user-entered or extracted source URLs are validated strictly to `http://` or `https://` schemes (blocking `javascript:` and `data:` links) both during export and at render time, and opened with `rel="noopener noreferrer"`.
-- **Zero-Network Snapshot Boundary:** Exported `.html` snapshots contain zero `/api/*` endpoints, zero `fetch()` / `XMLHttpRequest` calls, zero external CDN/font requests, and zero data-mutation or export UI controls.
+- **Server-Side Secrets Only:** `GEMINI_API_KEY`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and `ADMIN_PASSCODE` remain strictly in server `process.env`.
+- **PII Stripping on Public Feedback Endpoints (`src/utils/feedback.ts`):** `stripFeedbackItemForPublicRoadmap` and `stripFeedbackItemForStockQueue` strip `contactEmail`, `authorUid`, and raw `diagnostics` before serving `/api/roadmap` or `/api/stock-requests`.
+- **Firestore RBAC (`firestore.rules` & `security_spec.md`):** Enforces default-deny global catch-all, strict field whitelists (`hasOnly`), server timestamp verification (`request.time`), PII isolation on `/users`, owner isolation on `/userSettings`, public/private boundaries on `/peerLists`, and admin escalation prevention.
+- **No Raw HTML Injection:** Documentation Modal (pure React AST) and offline HTML Snapshot viewer (`createElement` / `createElementNS` / `textContent`) never use `dangerouslySetInnerHTML`.

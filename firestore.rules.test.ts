@@ -1,0 +1,170 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  PEER_LIST_UPDATE_ALLOWED_KEYS,
+  buildFirestoreChartSettingsPayload,
+  buildFirestorePeerListCreatePayload,
+  buildFirestorePeerListUpdatePayload,
+  buildFirestoreUserProfilePayload,
+  hydrateChartSettingsFromFirestore,
+  hydratePeerListFromFirestore,
+  isValidFirestoreId,
+  sanitizeFirestoreId,
+} from './src/lib/firebasePayloads.ts';
+
+const ROOT = process.cwd();
+const rulesText = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
+const blueprint = JSON.parse(
+  fs.readFileSync(path.join(ROOT, 'firebase-blueprint.json'), 'utf8'),
+) as {
+  entities: Record<string, { required: string[]; properties: Record<string, unknown> }>;
+  firestore: Record<string, { schema: { $ref: string }; description: string }>;
+};
+
+test('Phase 0 Blueprint Sync: defines all 4 collections and required entity schemas', () => {
+  assert.ok(blueprint.entities.UserProfile);
+  assert.ok(blueprint.entities.UserChartSetting);
+  assert.ok(blueprint.entities.PeerList);
+  assert.ok(blueprint.entities.AdminRecord);
+
+  assert.equal(blueprint.firestore['/users/{userId}'].schema.$ref, '#/entities/UserProfile');
+  assert.equal(
+    blueprint.firestore['/userSettings/{userId}'].schema.$ref,
+    '#/entities/UserChartSetting',
+  );
+  assert.equal(blueprint.firestore['/peerLists/{listId}'].schema.$ref, '#/entities/PeerList');
+  assert.equal(blueprint.firestore['/admins/{userId}'].schema.$ref, '#/entities/AdminRecord');
+});
+
+test('Phase 0 Eight Pillars & Dirty Dozen: firestore.rules enforces strict security invariants', () => {
+  // Pillar 0: Global default-deny safety net
+  assert.match(rulesText, /match \/\{document=\*\*\}\s*\{\s*allow read, write: if false;/);
+
+  // Pillar 2: Strict ID validation regex
+  assert.match(rulesText, /function isValidId\(id\)/);
+  assert.match(rulesText, /\^\[a-zA-Z0-9_\\\\-\]\+\$/);
+
+  // Pillar 3: Bootstrapped admin requires verified email
+  assert.match(rulesText, /function isVerifiedUser\(\)[\s\S]*request\.auth\.token\.email_verified == true/);
+  assert.ok(
+    rulesText.includes(`request.auth.token.email == '${BOOTSTRAPPED_ADMIN_EMAIL}'`),
+    'Bootstrapped admin must match workspace owner email',
+  );
+
+  // Pillar 4 & 5: Anti-update-gap schema validators + affectedKeys().hasOnly(...)
+  assert.match(rulesText, /function isValidUserProfile\(data, userId\)/);
+  assert.match(rulesText, /function isValidChartSettings\(data, userId\)/);
+  assert.match(rulesText, /function isValidPeerList\(data, listId\)/);
+  assert.match(rulesText, /incoming\(\)\.diff\(existing\(\)\)\.affectedKeys\(\)\.hasOnly\(/);
+
+  // Pillar 6: Server-side timestamps via request.time
+  assert.match(rulesText, /incoming\(\)\.createdAt == request\.time/);
+  assert.match(rulesText, /incoming\(\)\.updatedAt == request\.time/);
+
+  // Pillar 7: PII isolation on /users (allow list: if false)
+  assert.match(rulesText, /match \/users\/\{userId\}[\s\S]*allow list: if false;/);
+
+  // Pillar 8: /peerLists allow list has zero get()/exists() calls
+  const peerListsBlock = rulesText.slice(rulesText.indexOf('match /peerLists/{listId}'));
+  const allowListLine = peerListsBlock.match(/allow list:[\s\S]*?;/)?.[0] ?? '';
+  assert.ok(allowListLine.length > 0, 'peerLists allow list rule must exist');
+  assert.doesNotMatch(allowListLine, /\b(get|exists)\s*\(/);
+  assert.match(allowListLine, /existing\(\)\.visibility == 'public'/);
+
+  // Dirty Dozen #12: Admin self-promotion blocked (no non-admin create, no update)
+  const adminsBlock = rulesText.slice(rulesText.indexOf('match /admins/{userId}'));
+  assert.match(adminsBlock, /allow create: if isAdmin\(\)/);
+  assert.match(adminsBlock, /allow update: if false;/);
+});
+
+test('Client payload sanitizers enforce exact Firestore blueprint bounds & allowed update keys', () => {
+  // ID sanitization against path traversal / invalid chars
+  assert.equal(isValidFirestoreId('../etc/passwd'), false);
+  assert.equal(isValidFirestoreId('list_123-abc'), true);
+  const safeId = sanitizeFirestoreId('../../bad id!!');
+  assert.equal(isValidFirestoreId(safeId), true);
+
+  // User profile payload enforces max lengths
+  const profile = buildFirestoreUserProfilePayload({
+    uid: 'user_abc123',
+    displayName: 'A'.repeat(120),
+    email: 'investor@example.com',
+    photoURL: 'https://example.com/' + 'x'.repeat(600),
+  });
+  assert.equal(profile.displayName.length, 80);
+  assert.equal(profile.photoURL?.length, 500);
+
+  // Peer list create payload enforces 1..15 tickers, maxLengths, cloneCount=0, default visibility='public'
+  const created = buildFirestorePeerListCreatePayload({
+    ownerId: 'user_abc123',
+    ownerName: 'N'.repeat(100),
+    name: 'M'.repeat(120),
+    tickers: Array.from({ length: 20 }, (_, i) => `stock${i}.ns`),
+    sectorTag: 'S'.repeat(90),
+    notes: 'T'.repeat(500),
+    sourceIndustryPath: '/market/' + 'p'.repeat(200),
+    sourceIndustryName: 'I'.repeat(150),
+  });
+  assert.equal(created.name.length, 80);
+  assert.equal(created.ownerName.length, 80);
+  assert.equal(created.tickers.length, 15);
+  assert.equal(created.tickers[0], 'STOCK0');
+  assert.equal(created.sectorTag?.length, 60);
+  assert.equal(created.notes?.length, 400);
+  assert.equal(created.sourceIndustryPath?.length, 160);
+  assert.equal(created.sourceIndustryName?.length, 100);
+  assert.equal(created.visibility, 'public');
+  assert.equal(created.cloneCount, 0);
+
+  // Peer list update payload keys must be a strict subset of firestore.rules affectedKeys().hasOnly(...)
+  const updated = buildFirestorePeerListUpdatePayload({
+    name: 'Retail Leaders',
+    tickers: ['TRENT', 'DMART'],
+    visibility: 'private',
+    pinned: true,
+    ownerName: 'Analyst',
+  });
+  const allowedSet = new Set<string>(PEER_LIST_UPDATE_ALLOWED_KEYS);
+  for (const key of Object.keys(updated)) {
+    assert.ok(allowedSet.has(key), `Unexpected update key not whitelisted in firestore.rules: ${key}`);
+  }
+  assert.equal(updated.visibility, 'private');
+
+  // Chart settings payload + round-trip hydration
+  const chartPayload = buildFirestoreChartSettingsPayload('user_abc123', {
+    panes: Array.from({ length: 60 }, (_, idx) => ({
+      id: `p-${idx}`,
+      metric: 'q_sales',
+    })),
+    timeframe: '5y',
+    fairComparison: false,
+    multiYAxis: true,
+    reportingLagEnabled: true,
+    showGuidanceOverlay: false,
+  });
+  assert.equal(chartPayload.paneMetrics.length, 48);
+  assert.equal(chartPayload.timeframe, '5y');
+
+  const hydratedSettings = hydrateChartSettingsFromFirestore(
+    chartPayload as unknown as Record<string, unknown>,
+  );
+  assert.ok(hydratedSettings);
+  assert.equal(hydratedSettings.panes.length, 48);
+  assert.equal(hydratedSettings.multiYAxis, true);
+  assert.equal(hydratedSettings.showGuidanceOverlay, false);
+
+  // Hydrate peer list from Firestore snapshot
+  const hydratedList = hydratePeerListFromFirestore('list_99', {
+    ...created,
+    id: 'list_99',
+    cloneCount: 7,
+    createdAt: '2026-11-29T00:00:00.000Z',
+    updatedAt: '2026-11-29T01:00:00.000Z',
+  });
+  assert.ok(hydratedList);
+  assert.equal(hydratedList.cloneCount, 7);
+  assert.equal(hydratedList.source, 'firestore');
+});

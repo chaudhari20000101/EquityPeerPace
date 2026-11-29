@@ -1,0 +1,236 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile containing PII (email) restricted strictly to the owner or admin.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Authentication user UID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "User display name shown on authored public peer lists."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "User email address (private PII)."
+        },
+        "photoURL": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Optional Google avatar URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "UserChartSetting": {
+      "title": "UserChartSetting",
+      "description": "Per-user chart panes, timeframe, fair comparison, reporting lag, and guidance overlay preferences.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the settings owner."
+        },
+        "timeframe": {
+          "type": "string",
+          "enum": ["1y", "3y", "5y"],
+          "description": "Preferred chart timeframe."
+        },
+        "fairComparison": {
+          "type": "boolean",
+          "description": "Whether 0% indexed fair comparison mode is enabled."
+        },
+        "multiYAxis": {
+          "type": "boolean",
+          "description": "Whether multi Y-axis mode is enabled."
+        },
+        "reportingLagEnabled": {
+          "type": "boolean",
+          "description": "Whether +45d quarterly reporting lag alignment is enabled."
+        },
+        "showGuidanceOverlay": {
+          "type": "boolean",
+          "description": "Whether management guidance overlays are shown on charts."
+        },
+        "paneMetrics": {
+          "type": "array",
+          "description": "Ordered list of chart pane MetricKeys (1 to 48 entries)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when settings were last saved."
+        }
+      },
+      "required": [
+        "ownerId",
+        "timeframe",
+        "fairComparison",
+        "multiYAxis",
+        "reportingLagEnabled",
+        "showGuidanceOverlay",
+        "paneMetrics",
+        "updatedAt"
+      ]
+    },
+    "PeerList": {
+      "title": "PeerList",
+      "description": "User-owned saved peer list with public/private gallery visibility (defaults to public).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique peer list identifier."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the list owner."
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Public author display name (non-PII)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Human-readable peer list title."
+        },
+        "tickers": {
+          "type": "array",
+          "description": "Bounded list of 1 to 15 NSE/BSE stock ticker symbols."
+        },
+        "sectorTag": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60,
+          "description": "Optional sector or industry tag."
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 400,
+          "description": "Optional study thesis or notes."
+        },
+        "sourceIndustryPath": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Optional Screener.in /market/ path origin."
+        },
+        "sourceIndustryName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100,
+          "description": "Optional Screener.in industry name."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public", "private"],
+          "description": "Visibility of the peer list in the shared gallery (defaults to public)."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the owner pinned this list to the top."
+        },
+        "cloneCount": {
+          "type": "number",
+          "description": "Number of times other users cloned this public list."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when list was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when list was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "ownerName",
+        "name",
+        "tickers",
+        "visibility",
+        "pinned",
+        "cloneCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted admin registry document for RBAC verification.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Admin user UID."
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["uid", "grantedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles (PII isolated to owner or admin)."
+    },
+    "/userSettings/{userId}": {
+      "schema": { "$ref": "#/entities/UserChartSetting" },
+      "description": "Per-user chart settings synchronized across devices."
+    },
+    "/peerLists/{listId}": {
+      "schema": { "$ref": "#/entities/PeerList" },
+      "description": "User-owned peer lists supporting My Lists and Public Community Gallery."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin role membership documents."
+    }
+  }
+}

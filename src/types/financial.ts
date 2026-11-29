@@ -56,6 +56,10 @@ export interface CompanyPeerData {
   weeklyPrices: WeeklyPricePoint[];
   screener: ScreenerData;
   fetchedAt: string;
+  fundamentalsFetchedAt?: string | null;
+  pricesFetchedAt?: string | null;
+  lastFetchError?: string | null;
+  lastFetchAttemptAt?: string | null;
   dataSource?: 'live' | 'screener_html';
   priceHistoryStatus?: 'live' | 'unavailable';
   priceSource?: PriceDataSource;
@@ -214,6 +218,8 @@ export interface GuidanceRevisionSnapshot {
   direction: GuidanceRevisionDirection;
 }
 
+export type GuidanceOrigin = 'ai_web' | 'manual' | 'document';
+
 export interface GuidanceDriverReference {
   id: string;
   sectorType: GuidanceDriverSector;
@@ -228,6 +234,7 @@ export interface GuidanceDriverReference {
   sourceDate: string;
   sourceTitle: string;
   sourceUrl?: string;
+  origin?: GuidanceOrigin;
 }
 
 export interface GuidancePeriodEntry {
@@ -243,6 +250,7 @@ export interface GuidancePeriodEntry {
   isHistorical: boolean;
   derivedFromDriverIds: string[];
   revisions: GuidanceRevisionSnapshot[];
+  origin?: GuidanceOrigin;
 }
 
 export interface ManagementGuidance {
@@ -256,7 +264,23 @@ export interface ManagementGuidance {
   sources: GuidanceSourceCitation[];
   sourceSummary: string;
   extractedAt: string;
+  aiFetchedAt?: string | null;
   isUserCustomized?: boolean;
+}
+
+export interface GuidanceArchiveSnapshot {
+  id: string;
+  ticker: string;
+  aiFetchedAt: string | null;
+  archivedAt: string;
+  entryCount: number;
+  reason: string;
+  horizonLabel?: string;
+  sourceSummary?: string;
+  entries: GuidancePeriodEntry[];
+  drivers: GuidanceDriverReference[];
+  statements: string[];
+  sources: GuidanceSourceCitation[];
 }
 
 export interface GuidanceCredibilitySummary {
@@ -604,12 +628,20 @@ export interface PeerRadarChartData {
   hasAnyMetricData: boolean;
 }
 
+export type PeerListVisibility = 'public' | 'private';
+
 export interface SavedPeerList {
   id: string;
   name: string;
   tickers: string[];
   sectorTag?: string;
   notes?: string;
+  visibility?: PeerListVisibility;
+  ownerId?: string;
+  ownerName?: string;
+  ownerLabel?: string;
+  cloneCount?: number;
+  source?: 'firestore' | 'local';
   pinned?: boolean;
   sourceIndustryPath?: string;
   sourceIndustryName?: string;
@@ -687,6 +719,130 @@ export interface LocalCacheStatusSummary {
   cachedPeerCount: number;
   savedListCount?: number;
   lastSavedAt: string | null;
-  source: 'indexeddb' | 'memory' | 'imported';
+  source: 'turso' | 'sqlite' | 'indexeddb' | 'memory' | 'imported';
 }
+
+export type RefetchScope = 'fundamentals' | 'prices' | 'guidance' | 'all';
+
+export interface UserChartSettings {
+  panes: ChartPaneConfig[];
+  timeframe: TimeframeRange;
+  fairComparison: boolean;
+  multiYAxis: boolean;
+  reportingLagEnabled: boolean;
+  showGuidanceOverlay: boolean;
+}
+
+export type FeedbackCategory =
+  | 'bug_report'
+  | 'feature_request'
+  | 'stock_request'
+  | 'guidance_correction'
+  | 'general_message';
+
+export type FeedbackAdminStatus =
+  | 'new'
+  | 'reviewed'
+  | 'in_progress'
+  | 'resolved'
+  | 'archived';
+
+export type RoadmapStatus =
+  | 'under_review'
+  | 'planned'
+  | 'in_progress'
+  | 'shipped';
+
+export interface FeedbackDiagnostics {
+  activeTickers?: string[];
+  focalTicker?: string | null;
+  theme?: 'light' | 'dark';
+  activeSection?: string;
+  peerCount?: number;
+}
+
+export interface FeedbackInboxItem {
+  id: string;
+  category: FeedbackCategory;
+  title: string;
+  description: string;
+  requestedTicker: string | null;
+  contactEmail: string | null;
+  authorName: string | null;
+  authorUid: string | null;
+  diagnostics: FeedbackDiagnostics | null;
+  adminStatus: FeedbackAdminStatus;
+  roadmapStatus: RoadmapStatus;
+  isPublicRoadmap: boolean;
+  adminReplyNote: string | null;
+  upvoteCount: number;
+  requestCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicRoadmapItem {
+  id: string;
+  title: string;
+  description: string;
+  roadmapStatus: RoadmapStatus;
+  upvoteCount: number;
+  hasUpvoted: boolean;
+  adminReplyNote: string | null;
+  authorLabel: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PublicStockQueueStatus = 'pending' | 'fetched' | 'declined';
+
+export interface PublicStockRequestItem {
+  id: string;
+  ticker: string;
+  title: string;
+  note: string | null;
+  status: PublicStockQueueStatus;
+  requestCount: number;
+  isCachedInDb: boolean;
+  companyName: string | null;
+  adminReplyNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminAuthStatus {
+  authenticated: boolean;
+  authMethod?: 'firebase_google' | 'passcode' | 'none';
+  adminEmail?: string;
+  mode: 'env_passcode' | 'claimed' | 'needs_bootstrap';
+  driver: 'turso' | 'local_sqlite';
+  cachedStockCount: number;
+  savedListCount: number;
+  guidanceCount: number;
+  marketCacheCount: number;
+  unreadInboxCount?: number;
+  pendingStockRequestCount?: number;
+}
+
+export interface WorkspaceBootstrapResponse {
+  driver: 'turso' | 'local_sqlite';
+  peersByTicker: Record<string, CompanyPeerData>;
+  guidanceByTicker: Record<string, ManagementGuidance>;
+  savedPeerLists: SavedPeerList[];
+  chartSettings: UserChartSettings | null;
+  adminStatus: AdminAuthStatus;
+  lastUpdatedAt: string | null;
+}
+
+export interface StockRefetchResponse {
+  ticker: string;
+  scope: RefetchScope;
+  peer?: CompanyPeerData;
+  guidance?: ManagementGuidance;
+  archivedSnapshot?: GuidanceArchiveSnapshot | null;
+  warning?: string;
+  skippedCooldown?: boolean;
+  fetchedAt: string;
+}
+
 

@@ -621,6 +621,7 @@ Strict rules:
         isHistorical: Boolean(rawEntry.isHistorical),
         derivedFromDriverIds: linkedDriverIds,
         revisions: recomputeRevisionDirections(sanitizedRevs),
+        origin: 'ai_web',
       });
     });
   }
@@ -632,6 +633,7 @@ Strict rules:
         .slice(0, 5)
     : [];
 
+  const extractedAt = new Date().toISOString();
   return normalizeManagementGuidance({
     ticker,
     companyName: safeName,
@@ -646,7 +648,7 @@ Strict rules:
       epsTarget: toFiniteNumberOrNull(parsed?.epsTarget),
     },
     entries,
-    drivers,
+    drivers: drivers.map((d) => ({ ...d, origin: 'ai_web' as const })),
     statements:
       statements.length > 0
         ? statements
@@ -658,6 +660,7 @@ Strict rules:
       typeof parsed?.sourceSummary === 'string' && parsed.sourceSummary.trim()
         ? parsed.sourceSummary.trim().slice(0, 220)
         : 'Recent earnings call commentary & public investor updates',
-    extractedAt: new Date().toISOString(),
+    extractedAt,
+    aiFetchedAt: extractedAt,
   });
 }

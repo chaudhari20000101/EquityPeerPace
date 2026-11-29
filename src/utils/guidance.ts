@@ -1,6 +1,7 @@
 import type {
   ChartGuidanceMarkerMeta,
   CompanyPeerData,
+  GuidanceArchiveSnapshot,
   GuidanceBasis,
   GuidanceCredibilitySummary,
   GuidanceDriftMetricDetail,
@@ -13,6 +14,7 @@ import type {
   GuidanceHeatmapMetricRow,
   GuidanceHeatmapQuarterSummary,
   GuidanceMetric,
+  GuidanceOrigin,
   GuidancePeriodEntry,
   GuidanceRange,
   GuidanceReliabilityHeatmapData,
@@ -2428,6 +2430,147 @@ export function mergeManagementGuidance(
     statements,
     sources,
   });
+}
+
+function resolveGuidanceOrigin(
+  origin: GuidanceOrigin | undefined,
+  fallback: GuidanceOrigin,
+): GuidanceOrigin {
+  if (origin === 'ai_web' || origin === 'manual' || origin === 'document') {
+    return origin;
+  }
+  return fallback;
+}
+
+/**
+ * Replaces only prior AI web-fetched guidance (`origin === 'ai_web'`), while preserving
+ * all `manual` and `document` entries/drivers intact. Also returns the replaced prior AI
+ * snapshot so the database can archive it before overwriting.
+ */
+export function replaceAiGuidancePreservingManual(
+  existing: ManagementGuidance | null | undefined,
+  incomingAi: ManagementGuidance,
+  nowIso = new Date().toISOString(),
+): {
+  merged: ManagementGuidance;
+  archivedAiSnapshot: GuidanceArchiveSnapshot | null;
+} {
+  const normalizedIncoming = normalizeManagementGuidance(incomingAi);
+  const incomingEntries: GuidancePeriodEntry[] = normalizedIncoming.entries.map((entry) => ({
+    ...entry,
+    origin: 'ai_web',
+  }));
+  const incomingDrivers: GuidanceDriverReference[] = normalizedIncoming.drivers.map((driver) => ({
+    ...driver,
+    origin: 'ai_web',
+  }));
+
+  if (!existing) {
+    return {
+      merged: syncGuidanceSummaryFromEntries({
+        ...normalizedIncoming,
+        entries: incomingEntries,
+        drivers: incomingDrivers,
+        aiFetchedAt: normalizedIncoming.extractedAt || nowIso,
+        extractedAt: normalizedIncoming.extractedAt || nowIso,
+        isUserCustomized: false,
+      }),
+      archivedAiSnapshot: null,
+    };
+  }
+
+  const normalizedExisting = normalizeManagementGuidance(existing);
+  const defaultExistingOrigin: GuidanceOrigin = normalizedExisting.isUserCustomized
+    ? 'manual'
+    : 'ai_web';
+
+  const priorAiEntries: GuidancePeriodEntry[] = [];
+  const preservedManualEntries: GuidancePeriodEntry[] = [];
+  for (const entry of normalizedExisting.entries) {
+    const origin = resolveGuidanceOrigin(entry.origin, defaultExistingOrigin);
+    if (origin === 'manual' || origin === 'document') {
+      preservedManualEntries.push({ ...entry, origin });
+    } else {
+      priorAiEntries.push({ ...entry, origin: 'ai_web' });
+    }
+  }
+
+  const priorAiDrivers: GuidanceDriverReference[] = [];
+  const preservedManualDrivers: GuidanceDriverReference[] = [];
+  for (const driver of normalizedExisting.drivers) {
+    const origin = resolveGuidanceOrigin(driver.origin, defaultExistingOrigin);
+    if (origin === 'manual' || origin === 'document') {
+      preservedManualDrivers.push({ ...driver, origin });
+    } else {
+      priorAiDrivers.push({ ...driver, origin: 'ai_web' });
+    }
+  }
+
+  const hasPriorAiContent =
+    priorAiEntries.length > 0 ||
+    priorAiDrivers.length > 0 ||
+    normalizedExisting.statements.length > 0 ||
+    normalizedExisting.sources.length > 0;
+
+  const archivedAiSnapshot: GuidanceArchiveSnapshot | null = hasPriorAiContent
+    ? {
+        id: `gsnap-${normalizedExisting.ticker}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        ticker: normalizedExisting.ticker,
+        aiFetchedAt: normalizedExisting.aiFetchedAt ?? normalizedExisting.extractedAt ?? null,
+        archivedAt: nowIso,
+        entryCount: priorAiEntries.length,
+        reason: 'pre_refetch_archive',
+        horizonLabel: normalizedExisting.horizonLabel,
+        sourceSummary: normalizedExisting.sourceSummary,
+        entries: priorAiEntries,
+        drivers: priorAiDrivers,
+        statements: normalizedExisting.statements,
+        sources: normalizedExisting.sources,
+      }
+    : null;
+
+  const merged = syncGuidanceSummaryFromEntries({
+    ...normalizedIncoming,
+    ticker: normalizedExisting.ticker || normalizedIncoming.ticker,
+    companyName: normalizedIncoming.companyName || normalizedExisting.companyName,
+    entries: [...incomingEntries, ...preservedManualEntries],
+    drivers: [...incomingDrivers, ...preservedManualDrivers],
+    aiFetchedAt: normalizedIncoming.extractedAt || nowIso,
+    extractedAt: normalizedIncoming.extractedAt || nowIso,
+    isUserCustomized: preservedManualEntries.length > 0 || preservedManualDrivers.length > 0,
+  });
+
+  return { merged, archivedAiSnapshot };
+}
+
+/**
+ * Restores an archived AI guidance snapshot while keeping all current manual and document entries.
+ */
+export function restoreAiGuidanceSnapshot(
+  current: ManagementGuidance | null | undefined,
+  snapshot: GuidanceArchiveSnapshot,
+  nowIso = new Date().toISOString(),
+): ManagementGuidance {
+  const restoredAsAi: ManagementGuidance = {
+    ticker: snapshot.ticker,
+    companyName: current?.companyName || snapshot.ticker,
+    horizonLabel: snapshot.horizonLabel || current?.horizonLabel || 'FY27E',
+    targets: {
+      salesGrowthPct: null,
+      opmPct: null,
+      netProfitGrowthPct: null,
+      epsTarget: null,
+    },
+    entries: snapshot.entries.map((e) => ({ ...e, origin: 'ai_web' as const })),
+    drivers: snapshot.drivers.map((d) => ({ ...d, origin: 'ai_web' as const })),
+    statements: snapshot.statements ?? [],
+    sources: snapshot.sources ?? [],
+    sourceSummary: snapshot.sourceSummary || current?.sourceSummary || 'Restored AI guidance snapshot',
+    extractedAt: snapshot.aiFetchedAt || nowIso,
+    aiFetchedAt: snapshot.aiFetchedAt || nowIso,
+  };
+
+  return replaceAiGuidancePreservingManual(current, restoredAsAi, nowIso).merged;
 }
 
 export interface GuidanceExportBundle {

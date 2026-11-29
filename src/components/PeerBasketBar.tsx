@@ -18,12 +18,24 @@ import {
   Layers,
   DownloadCloud,
   LayoutGrid,
+  Lock,
+  Database,
+  TrendingUp,
+  FileBarChart2,
+  Sparkles,
+  Globe,
+  EyeOff,
+  MessageSquarePlus,
 } from 'lucide-react';
 import type {
+  AdminAuthStatus,
   CompanyPeerData,
   LocalCacheStatusSummary,
+  ManagementGuidance,
   PeerFetchError,
+  PeerListVisibility,
   PriceDataSource,
+  RefetchScope,
   SavedPeerList,
   TimeframeRange,
 } from '../types/financial.ts';
@@ -77,6 +89,7 @@ interface PeerBasketBarProps {
   tickers: string[];
   peers: CompanyPeerData[];
   cachedPeersByTicker: Record<string, CompanyPeerData>;
+  guidanceByTicker: Record<string, ManagementGuidance>;
   savedPeerLists: SavedPeerList[];
   activeListId: string | null;
   isLauncherOpen: boolean;
@@ -84,6 +97,9 @@ interface PeerBasketBarProps {
   validationError: string | null;
   importNotice: { kind: 'success' | 'warning'; message: string } | null;
   isLoading: boolean;
+  refetchingScope: RefetchScope | null;
+  adminStatus: AdminAuthStatus;
+  unsyncedLocalCount: number;
   timeframe: TimeframeRange;
   fairComparison: boolean;
   multiYAxis: boolean;
@@ -100,9 +116,14 @@ interface PeerBasketBarProps {
   }) => void;
   onToggleLauncher: () => void;
   onOpenScreenerMarket: (initialTickers?: string[]) => void;
-  onSaveCurrentBasketAsList: (name: string, sectorTag?: string) => SavedPeerList | null;
+  onSaveCurrentBasketAsList: (
+    name: string,
+    sectorTag?: string,
+    visibility?: PeerListVisibility,
+  ) => SavedPeerList | null;
   onFetchMissingTickers: (missingTickers: string[]) => void;
-  onRefreshLive: () => void;
+  onGranularRefetch: (scope: RefetchScope) => void;
+  onSyncLocalToDb: () => void;
   onOpenImportHtml: (targetTicker?: string) => void;
   onOpenImportPriceCsv: (targetTicker?: string) => void;
   onRetryTicker: (ticker: string) => void;
@@ -116,12 +137,14 @@ interface PeerBasketBarProps {
   onSaveWorkspaceJson: () => void;
   onLoadWorkspaceJson: (rawJsonText: string) => void;
   onExportHtmlSnapshot: () => void;
+  onRequestStockFetch: (ticker?: string) => void;
 }
 
 export function PeerBasketBar({
   tickers,
   peers,
   cachedPeersByTicker,
+  guidanceByTicker,
   savedPeerLists,
   activeListId,
   isLauncherOpen,
@@ -129,6 +152,9 @@ export function PeerBasketBar({
   validationError,
   importNotice,
   isLoading,
+  refetchingScope,
+  adminStatus,
+  unsyncedLocalCount,
   timeframe,
   fairComparison,
   multiYAxis,
@@ -143,7 +169,8 @@ export function PeerBasketBar({
   onOpenScreenerMarket,
   onSaveCurrentBasketAsList,
   onFetchMissingTickers,
-  onRefreshLive,
+  onGranularRefetch,
+  onSyncLocalToDb,
   onOpenImportHtml,
   onOpenImportPriceCsv,
   onRetryTicker,
@@ -157,12 +184,14 @@ export function PeerBasketBar({
   onSaveWorkspaceJson,
   onLoadWorkspaceJson,
   onExportHtmlSnapshot,
+  onRequestStockFetch,
 }: PeerBasketBarProps) {
   const [inputVal, setInputVal] = useState('');
   const [isSwitcherOpen, setIsSwitcherOpen] = useState(false);
   const [isSaveListOpen, setIsSaveListOpen] = useState(false);
   const [saveListName, setSaveListName] = useState('');
   const [saveListSector, setSaveListSector] = useState('');
+  const [saveListVisibility, setSaveListVisibility] = useState<PeerListVisibility>('public');
   const switcherRef = useRef<HTMLDivElement | null>(null);
   const workspaceFileInputRef = useRef<HTMLInputElement | null>(null);
   const { isDark } = useTheme();
@@ -189,11 +218,16 @@ export function PeerBasketBar({
     e.preventDefault();
     const trimmed = saveListName.trim();
     if (!trimmed) return;
-    const saved = onSaveCurrentBasketAsList(trimmed, saveListSector.trim() || undefined);
+    const saved = onSaveCurrentBasketAsList(
+      trimmed,
+      saveListSector.trim() || undefined,
+      saveListVisibility,
+    );
     if (saved) {
       setIsSaveListOpen(false);
       setSaveListName('');
       setSaveListSector('');
+      setSaveListVisibility('public');
     }
   };
 
@@ -271,21 +305,6 @@ export function PeerBasketBar({
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Price CSV</span>
-              </button>
-            )}
-            {tickers.length > 0 && (
-              <button
-                type="button"
-                onClick={onRefreshLive}
-                disabled={isLoading}
-                aria-label="Refresh live prices and Screener data"
-                className="inline-flex items-center gap-1.5 h-9 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`}
-                  aria-hidden="true"
-                />
-                <span className="hidden sm:inline">Refresh</span>
               </button>
             )}
           </form>
@@ -472,7 +491,19 @@ export function PeerBasketBar({
                         className="inline-flex items-center gap-1.5 font-medium cursor-pointer focus-visible:outline-none focus-visible:underline"
                         title={
                           peer
-                            ? `${peer.companyName} · Last fetched ${formatFetchDateShort(peer.fetchedAt)}${peer.sourceNote ? ` · ${peer.sourceNote}` : ''}`
+                            ? `${peer.companyName} · Fundamentals: ${formatFetchDateShort(
+                                peer.fundamentalsFetchedAt ?? peer.fetchedAt,
+                              )} · Prices: ${
+                                peer.pricesFetchedAt
+                                  ? formatFetchDateShort(peer.pricesFetchedAt)
+                                  : 'None'
+                              }${
+                                guidanceByTicker[ticker]?.aiFetchedAt
+                                  ? ` · Guidance: ${formatFetchDateShort(
+                                      guidanceByTicker[ticker].aiFetchedAt,
+                                    )}`
+                                  : ''
+                              }`
                             : `${ticker} · Not fetched yet`
                         }
                       >
@@ -558,21 +589,36 @@ export function PeerBasketBar({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-500 dark:text-slate-400">
-            <span className="tabular-nums whitespace-nowrap" data-testid="local-cache-status">
-              {localCacheStatus.cachedPeerCount > 0 || (localCacheStatus.savedListCount ?? 0) > 0
-                ? `Local DB: ${localCacheStatus.cachedPeerCount} ${
-                    localCacheStatus.cachedPeerCount === 1 ? 'stock' : 'stocks'
-                  } · ${localCacheStatus.savedListCount ?? savedPeerLists.length} ${
-                    (localCacheStatus.savedListCount ?? savedPeerLists.length) === 1
-                      ? 'list'
-                      : 'lists'
-                  }${
-                    localCacheStatus.lastSavedAt
-                      ? ` · ${formatLocalSaveTimestamp(localCacheStatus.lastSavedAt)}`
-                      : ''
-                  }`
-                : 'Local IndexedDB ready'}
+            <span
+              className="inline-flex items-center gap-1.5 tabular-nums whitespace-nowrap"
+              data-testid="local-cache-status"
+            >
+              <Database className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400 shrink-0" aria-hidden="true" />
+              <span>
+                {adminStatus.driver === 'turso' ? 'Turso DB' : 'SQLite DB'}:{' '}
+                {localCacheStatus.cachedPeerCount}{' '}
+                {localCacheStatus.cachedPeerCount === 1 ? 'stock' : 'stocks'} ·{' '}
+                {localCacheStatus.savedListCount ?? savedPeerLists.length}{' '}
+                {(localCacheStatus.savedListCount ?? savedPeerLists.length) === 1
+                  ? 'list'
+                  : 'lists'}
+                {localCacheStatus.lastSavedAt
+                  ? ` · ${formatLocalSaveTimestamp(localCacheStatus.lastSavedAt)}`
+                  : ''}
+              </span>
             </span>
+            {unsyncedLocalCount > 0 && (
+              <button
+                type="button"
+                onClick={onSyncLocalToDb}
+                data-testid="sync-local-to-db-btn"
+                title="Copy existing browser-cached stocks & peer lists into the shared Turso/SQLite database without re-fetching from Screener"
+                className="inline-flex items-center gap-1 h-7 px-2.5 text-xs font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-950 rounded-md whitespace-nowrap cursor-pointer"
+              >
+                <Database className="w-3 h-3" aria-hidden="true" />
+                <span>Sync Local ({unsyncedLocalCount}) → DB</span>
+              </button>
+            )}
             <div className="inline-flex items-center rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 divide-x divide-slate-200 dark:divide-slate-700 shrink-0">
               <button
                 type="button"
@@ -648,12 +694,42 @@ export function PeerBasketBar({
               placeholder="Optional sector tag"
               className="h-8 w-44 px-2.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
+            <div
+              className="inline-flex items-center rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden"
+              role="group"
+              aria-label="Peer list visibility"
+            >
+              <button
+                type="button"
+                onClick={() => setSaveListVisibility('public')}
+                className={`inline-flex items-center gap-1 h-8 px-2.5 text-[11px] font-semibold cursor-pointer ${
+                  saveListVisibility === 'public'
+                    ? 'bg-blue-700 text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Globe className="w-3 h-3" aria-hidden="true" />
+                <span>Public</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSaveListVisibility('private')}
+                className={`inline-flex items-center gap-1 h-8 px-2.5 text-[11px] font-semibold cursor-pointer ${
+                  saveListVisibility === 'private'
+                    ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <EyeOff className="w-3 h-3" aria-hidden="true" />
+                <span>Private</span>
+              </button>
+            </div>
             <button
               type="submit"
               disabled={!saveListName.trim()}
               className="h-8 px-3 font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded cursor-pointer"
             >
-              Save to IndexedDB
+              Save to DB
             </button>
             <button
               type="button"
@@ -683,15 +759,28 @@ export function PeerBasketBar({
                 <strong className="font-mono">{pendingTickers.join(', ')}</strong>.
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => onFetchMissingTickers(pendingTickers)}
-              data-testid="fetch-missing-tickers-btn"
-              className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <DownloadCloud className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Fetch Missing ({pendingTickers.length})</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {!adminStatus.authenticated && (
+                <button
+                  type="button"
+                  onClick={() => onRequestStockFetch(pendingTickers[0])}
+                  data-testid="request-missing-stock-btn"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-blue-800 dark:text-blue-200 bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-700 hover:bg-blue-100/60 dark:hover:bg-blue-950 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <MessageSquarePlus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Request Fetch</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onFetchMissingTickers(pendingTickers)}
+                data-testid="fetch-missing-tickers-btn"
+                className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <DownloadCloud className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Fetch Missing ({pendingTickers.length})</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -799,6 +888,15 @@ export function PeerBasketBar({
                   </span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0 pl-5 sm:pl-0">
+                  <button
+                    type="button"
+                    onClick={() => onRequestStockFetch(err.ticker)}
+                    data-testid={`request-stock-${err.ticker}`}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-blue-800 dark:text-blue-200 bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <MessageSquarePlus className="w-3 h-3" aria-hidden="true" />
+                    <span>Request Fetch</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => onRetryTicker(err.ticker)}
@@ -921,6 +1019,114 @@ export function PeerBasketBar({
                 </span>
               </button>
             </div>
+
+            {/* Separate Granular Admin-Only Refetch Controls + Per-Domain Timestamps */}
+            {(() => {
+              const focusedPeer =
+                (focalTicker ? peerMap.get(focalTicker) : null) ?? peers[0] ?? null;
+              const focusedGuidance = focusedPeer ? guidanceByTicker[focusedPeer.ticker] : null;
+              const busy = isLoading || refetchingScope !== null;
+              const locked = !adminStatus.authenticated;
+              return (
+                <div
+                  className="flex flex-wrap items-center gap-1.5"
+                  data-testid="granular-refetch-controls"
+                >
+                  {focusedPeer && (
+                    <span
+                      className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mr-1 whitespace-nowrap"
+                      data-testid="focused-domain-timestamps"
+                      title={`Per-domain fetch timestamps for ${focusedPeer.ticker}`}
+                    >
+                      {focusedPeer.ticker}: Fund{' '}
+                      {formatFetchDateShort(
+                        focusedPeer.fundamentalsFetchedAt ?? focusedPeer.fetchedAt,
+                      )}{' '}
+                      · Prices{' '}
+                      {focusedPeer.pricesFetchedAt
+                        ? formatFetchDateShort(focusedPeer.pricesFetchedAt)
+                        : '—'}{' '}
+                      · Guid{' '}
+                      {focusedGuidance?.aiFetchedAt
+                        ? formatFetchDateShort(focusedGuidance.aiFetchedAt)
+                        : '—'}
+                    </span>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => onGranularRefetch('fundamentals')}
+                    disabled={busy}
+                    data-testid="refetch-fundamentals-btn"
+                    title="Admin only: Refetch Screener.in financials & ratios (preserves cached weekly prices)"
+                    className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 rounded transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    {refetchingScope === 'fundamentals' ? (
+                      <RefreshCw className="w-3 h-3 animate-spin" aria-hidden="true" />
+                    ) : locked ? (
+                      <Lock className="w-3 h-3 text-slate-400" aria-hidden="true" />
+                    ) : (
+                      <FileBarChart2 className="w-3 h-3 text-blue-700 dark:text-blue-400" aria-hidden="true" />
+                    )}
+                    <span>Refetch Fundamentals</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onGranularRefetch('prices')}
+                    disabled={busy}
+                    data-testid="refetch-prices-btn"
+                    title="Admin only: Refetch weekly prices from Yahoo / Moneycontrol / Groww (preserves Screener fundamentals)"
+                    className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 rounded transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    {refetchingScope === 'prices' ? (
+                      <RefreshCw className="w-3 h-3 animate-spin" aria-hidden="true" />
+                    ) : locked ? (
+                      <Lock className="w-3 h-3 text-slate-400" aria-hidden="true" />
+                    ) : (
+                      <TrendingUp className="w-3 h-3 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                    )}
+                    <span>Refetch Prices</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onGranularRefetch('guidance')}
+                    disabled={busy}
+                    data-testid="refetch-guidance-btn"
+                    title="Admin only: Refetch AI guidance (archives previous AI snapshot & preserves manual entries)"
+                    className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 rounded transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    {refetchingScope === 'guidance' ? (
+                      <RefreshCw className="w-3 h-3 animate-spin" aria-hidden="true" />
+                    ) : locked ? (
+                      <Lock className="w-3 h-3 text-slate-400" aria-hidden="true" />
+                    ) : (
+                      <Sparkles className="w-3 h-3 text-indigo-700 dark:text-indigo-400" aria-hidden="true" />
+                    )}
+                    <span>Refetch Guidance</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onGranularRefetch('all')}
+                    disabled={busy}
+                    data-testid="refetch-all-btn"
+                    title="Admin only: Refetch both Screener fundamentals and weekly prices for all active peers"
+                    className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-blue-800 dark:text-blue-200 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/60 disabled:opacity-50 rounded transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    {refetchingScope === 'all' ? (
+                      <RefreshCw className="w-3 h-3 animate-spin" aria-hidden="true" />
+                    ) : locked ? (
+                      <Lock className="w-3 h-3" aria-hidden="true" />
+                    ) : (
+                      <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                    )}
+                    <span>Refetch All</span>
+                  </button>
+                </div>
+              );
+            })()}
           </div>
         )}
       </div>
