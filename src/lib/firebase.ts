@@ -3,6 +3,13 @@ import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
+const firebaseApiKey = import.meta.env.VITE_FIREBASE_API_KEY;
+if (!firebaseApiKey) {
+  throw new Error('Missing VITE_FIREBASE_API_KEY for Firebase client configuration.');
+}
+
+const firebaseClientConfig = { ...firebaseConfig, apiKey: firebaseApiKey };
+
 export {
   BOOTSTRAPPED_ADMIN_EMAIL,
   PEER_LIST_UPDATE_ALLOWED_KEYS,
@@ -46,7 +53,7 @@ export interface FirestoreErrorInfo {
   };
 }
 
-export const firebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+export const firebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseClientConfig);
 
 // CRITICAL: Pass firebaseConfig.firestoreDatabaseId so the SDK connects to the provisioned named database
 export const db = getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId);
