@@ -1,14 +1,10 @@
-import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
-
-const firebaseApiKey = import.meta.env.VITE_FIREBASE_API_KEY;
-if (!firebaseApiKey) {
-  throw new Error('Missing VITE_FIREBASE_API_KEY for Firebase client configuration.');
-}
-
-const firebaseClientConfig = { ...firebaseConfig, apiKey: firebaseApiKey };
+import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
+import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
+import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
+import {
+  resolveFirebaseClientConfig,
+  type FirebaseAppletConfig,
+} from './firebaseConfig.ts';
 
 export {
   BOOTSTRAPPED_ADMIN_EMAIL,
@@ -53,30 +49,57 @@ export interface FirestoreErrorInfo {
   };
 }
 
-export const firebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseClientConfig);
+const optionalConfigModules = import.meta.glob<{ default: Partial<FirebaseAppletConfig> }>(
+  '../../firebase-applet-config.json',
+  { eager: true },
+);
+const localFileConfig =
+  optionalConfigModules['../../firebase-applet-config.json']?.default ?? null;
 
-// CRITICAL: Pass firebaseConfig.firestoreDatabaseId so the SDK connects to the provisioned named database
-export const db = getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(firebaseApp);
+const resolvedFirebase = resolveFirebaseClientConfig(import.meta.env, localFileConfig);
 
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
+export const isFirebaseConfigured = resolvedFirebase.isConfigured;
+
+export const firebaseApp: FirebaseApp | null = resolvedFirebase.config
+  ? getApps().length > 0
+    ? getApp()
+    : initializeApp(resolvedFirebase.config)
+  : null;
+
+// CRITICAL: Pass firestoreDatabaseId when configured so the SDK connects to the provisioned named database
+export const db: Firestore | null =
+  firebaseApp && resolvedFirebase.config
+    ? resolvedFirebase.config.firestoreDatabaseId
+      ? getFirestore(firebaseApp, resolvedFirebase.config.firestoreDatabaseId)
+      : getFirestore(firebaseApp)
+    : null;
+
+export const auth: Auth | null = firebaseApp ? getAuth(firebaseApp) : null;
+
+export const googleProvider: GoogleAuthProvider | null = firebaseApp
+  ? (() => {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      return provider;
+    })()
+  : null;
 
 export function buildFirestoreErrorInfo(
   error: unknown,
   operationType: OperationType,
   path: string | null,
 ): FirestoreErrorInfo {
+  const currentUser = auth?.currentUser;
   return {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: currentUser?.uid,
+      email: currentUser?.email,
+      emailVerified: currentUser?.emailVerified,
+      isAnonymous: currentUser?.isAnonymous,
+      tenantId: currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData.map((provider) => ({
+        currentUser?.providerData.map((provider) => ({
           providerId: provider.providerId,
           displayName: provider.displayName,
           email: provider.email,
@@ -99,6 +122,7 @@ export function handleFirestoreError(
 }
 
 async function testConnection(): Promise<void> {
+  if (!db) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
@@ -110,3 +134,4 @@ async function testConnection(): Promise<void> {
 }
 
 void testConnection();
+

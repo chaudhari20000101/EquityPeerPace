@@ -47,6 +47,7 @@ function resolveFirebaseProjectId(): string | null {
 
   const envProjectId = (
     process.env.FIREBASE_PROJECT_ID ||
+    process.env.VITE_FIREBASE_PROJECT_ID ||
     process.env.GOOGLE_CLOUD_PROJECT ||
     ''
   ).trim();

@@ -57,13 +57,14 @@
 ### Install & Run Locally
 ```bash
 npm install
-cp .env.example .env   # Configure GEMINI_API_KEY; optional TURSO_DATABASE_URL / ADMIN_PASSCODE / ADMIN_EMAIL
-npm run dev            # Runs Express + Vite + Drizzle DB on http://localhost:3000
+cp .env.example .env                             # Configure GEMINI_API_KEY; optional TURSO_DATABASE_URL / ADMIN_PASSCODE / ADMIN_EMAIL
+cp firebase-applet-config.example.json firebase-applet-config.json   # Optional: populate Firebase Web SDK settings (gitignored)
+npm run dev                                      # Runs Express + Vite + Drizzle DB on http://localhost:3000
 ```
 
 ### Run Unit Tests, Lint & Production Build
 ```bash
-npx --yes tsx --test src/utils/*.test.ts server/*.test.ts server/db/*.test.ts firestore.rules.test.ts
+npx --yes tsx --test src/utils/*.test.ts src/lib/*.test.ts server/*.test.ts server/db/*.test.ts firestore.rules.test.ts
 npm run lint           # Runs tsc --noEmit
 npm run build          # Builds production SPA bundle via Vite
 npm start              # Starts production server (NODE_ENV=production node server.ts)
@@ -74,4 +75,5 @@ npm start              # Starts production server (NODE_ENV=production node serv
 ## Deployment & Hosting Notes
 
 - **Database Flexibility:** By default, EquityPeerPace creates `./data/equitypeerpace.db` automatically (zero external database setup). Set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in `.env` to scale seamlessly onto **Turso Cloud (libSQL)** across instances.
-- **Multi-User Cloud Features:** Firebase Client SDK (`firebase-applet-config.json`) powers Google Sign-In and Firestore `/peerLists`, `/users`, `/userSettings`, and `/admins` collections enforced by `firestore.rules`. Server-side Firebase Admin token verification uses public Google JWKS certificates without requiring privileged IAM service-account keys.
+- **Multi-User Cloud Features:** Firebase Client SDK reads configuration from `firebase-applet-config.json` (gitignored so literal web keys are never pushed to GitHub; see `firebase-applet-config.example.json` for external clones, or optionally supply `VITE_FIREBASE_*` env vars on external hosts). It powers Google Sign-In and Firestore `/peerLists`, `/users`, `/userSettings`, and `/admins` collections enforced by `firestore.rules`. Server-side Firebase Admin token verification uses public Google JWKS certificates without requiring privileged IAM service-account keys.
+- **Google Cloud API Key Hardening:** Restrict your browser `apiKey` in Google Cloud Console (**APIs & Services → Credentials**) by **HTTP Referrers** (your production domain(s) + `http://localhost:3000/*`) and **API Restrictions** (`Identity Toolkit API`, `Token Service API`, `Cloud Firestore API`).

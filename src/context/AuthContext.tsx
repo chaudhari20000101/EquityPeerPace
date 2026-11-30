@@ -39,6 +39,7 @@ import {
   handleFirestoreError,
   hydrateChartSettingsFromFirestore,
   hydratePeerListFromFirestore,
+  isFirebaseConfigured,
   OperationType,
   sanitizeDisplayName,
 } from '../lib/firebase.ts';
@@ -124,6 +125,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Listen to Firebase Auth state & upsert private user profile on sign-in
   useEffect(() => {
+    if (!isFirebaseConfigured || !auth || !db) {
+      setAuthReady(true);
+      setCloudListsLoaded(true);
+      setPublicGalleryLoaded(true);
+      return;
+    }
+
+    const activeDb = db;
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
@@ -138,7 +147,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       // Sync private profile document in /users/{uid} (strictly owner-isolated)
       if (nextUser.emailVerified && nextUser.email) {
-        const userRef = doc(db, 'users', nextUser.uid);
+        const userRef = doc(activeDb, 'users', nextUser.uid);
         void (async () => {
           try {
             const payload = buildFirestoreUserProfilePayload({
@@ -173,7 +182,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         })();
 
         // Check /admins/{uid} membership (in addition to bootstrapped owner email)
-        const adminRef = doc(db, 'admins', nextUser.uid);
+        const adminRef = doc(activeDb, 'admins', nextUser.uid);
         void getDoc(adminRef)
           .then((snap) => setIsAdminDocPresent(snap.exists()))
           .catch(() => setIsAdminDocPresent(false));
@@ -188,6 +197,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Real-time Public Community Peer Lists Gallery (readable even when signed out)
   useEffect(() => {
     if (!authReady) return;
+    if (!isFirebaseConfigured || !db) {
+      setPublicGalleryLoaded(true);
+      return;
+    }
     const publicQuery = query(
       collection(db, 'peerLists'),
       where('visibility', '==', 'public'),
@@ -224,7 +237,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Real-time "My Peer Lists" subscription (ONLY attached when authReady && user)
   useEffect(() => {
-    if (!authReady || !user) return;
+    if (!authReady || !user || !db) return;
     const myListsQuery = query(
       collection(db, 'peerLists'),
       where('ownerId', '==', user.uid),
@@ -256,7 +269,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Real-time Per-User Chart Settings subscription (ONLY attached when authReady && user)
   useEffect(() => {
-    if (!authReady || !user) return;
+    if (!authReady || !user || !db) return;
     const settingsRef = doc(db, 'userSettings', user.uid);
 
     const unsubscribe = onSnapshot(
@@ -286,6 +299,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInWithGoogle = useCallback(async (): Promise<User | null> => {
     setAuthError(null);
+    if (!auth || !googleProvider) {
+      setAuthError(
+        'Firebase sign-in is not configured in this environment. Add firebase-applet-config.json or VITE_FIREBASE_* variables.',
+      );
+      return null;
+    }
     setIsSigningIn(true);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
@@ -300,6 +319,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOutUser = useCallback(async (): Promise<void> => {
     setAuthError(null);
+    if (!auth) return;
     try {
       await signOut(auth);
     } catch (err) {
@@ -309,7 +329,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const getFreshIdToken = useCallback(
     async (forceRefresh = false): Promise<string | null> => {
-      const current = auth.currentUser;
+      const current = auth?.currentUser;
       if (!current) return null;
       try {
         return await current.getIdToken(forceRefresh);
@@ -322,8 +342,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const createPeerListInCloud = useCallback(
     async (input: CreateCloudPeerListInput): Promise<SavedPeerList> => {
-      const current = auth.currentUser;
-      if (!current) {
+      const current = auth?.currentUser;
+      if (!current || !db) {
         throw new Error('Sign in with Google to save cloud peer lists.');
       }
 
@@ -372,8 +392,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const updatePeerListInCloud = useCallback(async (list: SavedPeerList): Promise<void> => {
-    const current = auth.currentUser;
-    if (!current) {
+    const current = auth?.currentUser;
+    if (!current || !db) {
       throw new Error('Sign in with Google to update cloud peer lists.');
     }
 
@@ -405,8 +425,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const deletePeerListInCloud = useCallback(async (listId: string): Promise<void> => {
-    const current = auth.currentUser;
-    if (!current) {
+    const current = auth?.currentUser;
+    if (!current || !db) {
       throw new Error('Sign in with Google to delete cloud peer lists.');
     }
     const docPath = `peerLists/${listId}`;
@@ -419,8 +439,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clonePublicPeerList = useCallback(
     async (sourceList: SavedPeerList): Promise<SavedPeerList> => {
-      const current = auth.currentUser;
-      if (!current) {
+      const current = auth?.currentUser;
+      if (!current || !db) {
         throw new Error('Sign in with Google to clone public peer lists into My Lists.');
       }
 
@@ -463,8 +483,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const saveUserChartSettingsInCloud = useCallback(
     async (settings: UserChartSettings): Promise<void> => {
-      const current = auth.currentUser;
-      if (!current) return;
+      const current = auth?.currentUser;
+      if (!current || !db) return;
 
       const payload = buildFirestoreChartSettingsPayload(current.uid, settings);
       const docPath = `userSettings/${current.uid}`;
