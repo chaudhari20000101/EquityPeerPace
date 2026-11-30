@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_CHART_METRIC_KEYS,
   applyReportingLag,
   buildAlignedPaneData,
+  buildDefaultChartPanes,
   buildMasterWeeklyTimeline,
   clampZoomWindow,
   computeGuidanceProjection,
@@ -14,8 +16,10 @@ import {
   getAvailableMetricOptions,
   getInitialZoomWindowForTimeframe,
   getMetricDerivationNote,
+  isLegacyOrCanonicalDefaultPaneMetrics,
   panZoomWindow,
   parsePeriodEndMs,
+  shouldAdoptSavedChartPanes,
   zoomWindowAroundCenter,
 } from './valuation.ts';
 import type { CompanyPeerData, ManagementGuidance } from '../types/financial.ts';
@@ -764,6 +768,77 @@ test('computePeerRadarMetrics normalizes 4 metrics to peer-relative 0-100 scale 
     assert.equal(axis.scoresByTicker['FAST'], 50);
   }
 });
+
+test('shouldAdoptSavedChartPanes rejects legacy/canonical defaults and honors explicit customization', () => {
+  const legacySixPanes = [
+    { id: 'pane-0-stock_price', metric: 'stock_price' as const },
+    { id: 'pane-1-q_sales', metric: 'q_sales' as const },
+    { id: 'pane-2-q_opm', metric: 'q_opm' as const },
+    { id: 'pane-3-q_eps', metric: 'q_eps' as const },
+    { id: 'pane-4-val_q_pe', metric: 'val_q_pe' as const },
+    { id: 'pane-5-val_q_mcap_sales', metric: 'val_q_mcap_sales' as const },
+  ];
+
+  // Legacy 6-pane saved settings without explicit customization flag must fall back to 24-metric defaults
+  assert.equal(
+    isLegacyOrCanonicalDefaultPaneMetrics(legacySixPanes.map((p) => p.metric)),
+    true,
+  );
+  assert.equal(shouldAdoptSavedChartPanes({ panes: legacySixPanes }), false);
+
+  // Canonical 24-pane default layout must remain uncustomized so baskets adapt cleanly (Retail vs Banks)
+  const canonicalDefaults = buildDefaultChartPanes();
+  assert.equal(canonicalDefaults.length, 24);
+  assert.equal(
+    isLegacyOrCanonicalDefaultPaneMetrics(DEFAULT_CHART_METRIC_KEYS),
+    true,
+  );
+  assert.equal(shouldAdoptSavedChartPanes({ panes: canonicalDefaults }), false);
+
+  // Explicit hasCustomizedPanes=false overrides even non-default pane arrays (e.g. saved while viewing Retail)
+  assert.equal(
+    shouldAdoptSavedChartPanes({
+      panes: [
+        { id: 'p1', metric: 'stock_price' },
+        { id: 'p2', metric: 'q_sales' },
+        { id: 'p3', metric: 'ratio_roce' },
+      ],
+      hasCustomizedPanes: false,
+    }),
+    false,
+  );
+
+  // Explicit user customization is always preserved
+  assert.equal(
+    shouldAdoptSavedChartPanes({
+      panes: [
+        { id: 'p1', metric: 'stock_price' },
+        { id: 'p2', metric: 'q_sales' },
+        { id: 'p3', metric: 'ratio_roce' },
+      ],
+      hasCustomizedPanes: true,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAdoptSavedChartPanes({
+      panes: [
+        { id: 'p1', metric: 'stock_price' },
+        { id: 'p2', metric: 'q_sales' },
+        { id: 'p3', metric: 'ratio_roce' },
+      ],
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAdoptSavedChartPanes({
+      panes: legacySixPanes,
+      hasCustomizedPanes: true,
+    }),
+    true,
+  );
+});
+
 
 
 

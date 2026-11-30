@@ -18,6 +18,7 @@ interface TimelineZoomBarProps {
   onResetZoom: () => void;
 }
 
+const MIN_ZOOM_SPAN = 12;
 type DragMode = 'move' | 'left' | 'right' | null;
 
 export function TimelineZoomBar({
@@ -53,7 +54,7 @@ export function TimelineZoomBar({
   const isFullRange = zoomWindow.start === 0 && zoomWindow.end === total - 1;
   const canPanLeft = zoomWindow.start > 0;
   const canPanRight = zoomWindow.end < total - 1;
-  const canZoomIn = zoomWindow.end - zoomWindow.start > 12;
+  const canZoomIn = zoomWindow.end - zoomWindow.start > MIN_ZOOM_SPAN;
   const canZoomOut = !isFullRange;
 
   // Detect whether forward guided weekly slots are appended after the latest historical slot
@@ -119,11 +120,21 @@ export function TimelineZoomBar({
     if (state.mode === 'move') {
       onZoomChange(panZoomWindow(state.originWindow, total, deltaIdx));
     } else if (state.mode === 'left') {
-      const nextStart = Math.min(state.originWindow.end - 12, state.originWindow.start + deltaIdx);
-      onZoomChange(clampZoomWindow(nextStart, state.originWindow.end, total));
+      const nextStart = Math.min(
+        state.originWindow.end - MIN_ZOOM_SPAN,
+        state.originWindow.start + deltaIdx,
+      );
+      onZoomChange(
+        clampZoomWindow(nextStart, state.originWindow.end, total, MIN_ZOOM_SPAN),
+      );
     } else if (state.mode === 'right') {
-      const nextEnd = Math.max(state.originWindow.start + 12, state.originWindow.end + deltaIdx);
-      onZoomChange(clampZoomWindow(state.originWindow.start, nextEnd, total));
+      const nextEnd = Math.max(
+        state.originWindow.start + MIN_ZOOM_SPAN,
+        state.originWindow.end + deltaIdx,
+      );
+      onZoomChange(
+        clampZoomWindow(state.originWindow.start, nextEnd, total, MIN_ZOOM_SPAN),
+      );
     }
   };
 
@@ -177,7 +188,7 @@ export function TimelineZoomBar({
             {visibleWeeks} / {total} wks
           </span>
           <span className="hidden lg:inline text-slate-400 dark:text-slate-500">
-            (Applies to all chart panes · Drag handles to zoom, drag bar to scroll)
+            (Syncs all charts · Drag handles or Ctrl/Shift+Wheel over charts)
           </span>
         </div>
 
@@ -194,7 +205,9 @@ export function TimelineZoomBar({
           </button>
           <button
             type="button"
-            onClick={() => onZoomChange(zoomWindowAroundCenter(zoomWindow, total, 0.7))}
+            onClick={() =>
+              onZoomChange(zoomWindowAroundCenter(zoomWindow, total, 0.7))
+            }
             disabled={!canZoomIn}
             aria-label="Zoom in X-axis"
             title="Zoom in all panes"
@@ -205,7 +218,9 @@ export function TimelineZoomBar({
           </button>
           <button
             type="button"
-            onClick={() => onZoomChange(zoomWindowAroundCenter(zoomWindow, total, 1.4))}
+            onClick={() =>
+              onZoomChange(zoomWindowAroundCenter(zoomWindow, total, 1.4))
+            }
             disabled={!canZoomOut}
             aria-label="Zoom out X-axis"
             title="Zoom out all panes"
@@ -320,7 +335,7 @@ export function TimelineZoomBar({
             tabIndex={0}
             aria-label="Zoom window start date"
             aria-valuemin={0}
-            aria-valuemax={Math.max(0, zoomWindow.end - 12)}
+            aria-valuemax={Math.max(0, zoomWindow.end - MIN_ZOOM_SPAN)}
             aria-valuenow={zoomWindow.start}
             aria-valuetext={startDate}
             onPointerDown={(e) => startPointerDrag('left', e)}
@@ -330,10 +345,14 @@ export function TimelineZoomBar({
             onKeyDown={(e) => {
               if (e.key === 'ArrowLeft') {
                 e.preventDefault();
-                onZoomChange(clampZoomWindow(zoomWindow.start - 4, zoomWindow.end, total));
+                onZoomChange(
+                  clampZoomWindow(zoomWindow.start - 4, zoomWindow.end, total, MIN_ZOOM_SPAN),
+                );
               } else if (e.key === 'ArrowRight') {
                 e.preventDefault();
-                onZoomChange(clampZoomWindow(zoomWindow.start + 4, zoomWindow.end, total));
+                onZoomChange(
+                  clampZoomWindow(zoomWindow.start + 4, zoomWindow.end, total, MIN_ZOOM_SPAN),
+                );
               }
             }}
             className="absolute top-0 bottom-0 -left-1.5 w-3.5 bg-blue-700 dark:bg-blue-500 hover:bg-blue-800 dark:hover:bg-blue-400 rounded-l flex items-center justify-center cursor-ew-resize focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
@@ -346,7 +365,7 @@ export function TimelineZoomBar({
             role="slider"
             tabIndex={0}
             aria-label="Zoom window end date"
-            aria-valuemin={Math.min(maxIdx, zoomWindow.start + 12)}
+            aria-valuemin={Math.min(maxIdx, zoomWindow.start + MIN_ZOOM_SPAN)}
             aria-valuemax={maxIdx}
             aria-valuenow={zoomWindow.end}
             aria-valuetext={endDate}
@@ -357,10 +376,14 @@ export function TimelineZoomBar({
             onKeyDown={(e) => {
               if (e.key === 'ArrowLeft') {
                 e.preventDefault();
-                onZoomChange(clampZoomWindow(zoomWindow.start, zoomWindow.end - 4, total));
+                onZoomChange(
+                  clampZoomWindow(zoomWindow.start, zoomWindow.end - 4, total, MIN_ZOOM_SPAN),
+                );
               } else if (e.key === 'ArrowRight') {
                 e.preventDefault();
-                onZoomChange(clampZoomWindow(zoomWindow.start, zoomWindow.end + 4, total));
+                onZoomChange(
+                  clampZoomWindow(zoomWindow.start, zoomWindow.end + 4, total, MIN_ZOOM_SPAN),
+                );
               }
             }}
             className="absolute top-0 bottom-0 -right-1.5 w-3.5 bg-blue-700 dark:bg-blue-500 hover:bg-blue-800 dark:hover:bg-blue-400 rounded-r flex items-center justify-center cursor-ew-resize focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"

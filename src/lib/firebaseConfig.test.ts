@@ -1,11 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveFirebaseClientConfig } from './firebaseConfig.ts';
+import {
+  DEFAULT_FIREBASE_PUBLIC_CONFIG,
+  resolveFirebaseClientConfig,
+} from './firebaseConfig.ts';
 
 test('resolveFirebaseClientConfig returns unconfigured when both env and file are absent', () => {
-  const result = resolveFirebaseClientConfig({}, null);
+  const result = resolveFirebaseClientConfig({}, null, DEFAULT_FIREBASE_PUBLIC_CONFIG);
   assert.equal(result.isConfigured, false);
   assert.equal(result.config, null);
+});
+
+test('resolveFirebaseClientConfig works with ONLY VITE_FIREBASE_API_KEY + non-secret defaults', () => {
+  const result = resolveFirebaseClientConfig(
+    { VITE_FIREBASE_API_KEY: 'test-runtime-web-key' },
+    null,
+    DEFAULT_FIREBASE_PUBLIC_CONFIG,
+  );
+  assert.equal(result.isConfigured, true);
+  assert.equal(result.config?.apiKey, 'test-runtime-web-key');
+  assert.equal(result.config?.projectId, DEFAULT_FIREBASE_PUBLIC_CONFIG.projectId);
+  assert.equal(result.config?.firestoreDatabaseId, DEFAULT_FIREBASE_PUBLIC_CONFIG.firestoreDatabaseId);
 });
 
 test('resolveFirebaseClientConfig loads config from local file when env vars are unset', () => {

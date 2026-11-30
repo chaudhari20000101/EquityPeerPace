@@ -731,6 +731,7 @@ export interface UserChartSettings {
   multiYAxis: boolean;
   reportingLagEnabled: boolean;
   showGuidanceOverlay: boolean;
+  hasCustomizedPanes?: boolean;
 }
 
 export type FeedbackCategory =

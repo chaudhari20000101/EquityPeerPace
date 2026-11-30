@@ -6,10 +6,12 @@
 
 ## Key Capabilities
 
-- **Lazy-Load Peer Study Launcher & Multi-User Cloud Sync (Firebase Auth + Firestore):**
+- **Guest Browsing, Lazy-Load Launcher & Always-Available Home Navigation:**
   - Launches cleanly with **zero automatic upstream scraping on page load**. Studies hydrate immediately from shared database / Browser IndexedDB caches.
+  - **Guest Mode (`Guest · Sign In`):** Unauthenticated visitors can freely browse all already-fetched stocks (via the filterable **Shared Cached Stocks** table or cached starter templates), charts, peer comparison matrices, guidance reports, and public roadmap/stock-queue boards. Requesting new stock fetches (**Request Fetch**), sending Admin messages/bug reports/feature ideas, and upvoting roadmap items require **Google Sign-In** (or an unlocked Admin session).
+  - **Home Navigation & Clean Sign-Out:** A persistent **Home** button in the Top Bar (wordmark click, navbar **Home**, plus **Home** buttons inside Feedback, Market Explorer, and Docs modals) returns directly to the landing page from any view. Both **Google Sign-Out** and **Lock Admin Session** also return automatically to the landing page.
   - **Google Sign-In (Firebase Auth):** Synchronize **My Peer Lists** (`Private` or `Public`), persist per-user chart layouts & preferences across devices (`/userSettings/{uid}`), sync local lists to the cloud, and clone curated baskets from the **Public Community Gallery** (`cloneCount` tracking).
-  - **Curated Starter Sector Templates:** Launch or save `Value Retail`, `IT Services`, `Diagnostics`, or `QSR Chains` on demand.
+  - **Curated Starter Sector Templates:** Open `Value Retail`, `IT Services`, `Diagnostics`, or `QSR Chains` from cache (`Open Instant` / `Open Cached`) or route uncached baskets directly to `Request Fetch` / Admin fetch.
 - **Shared Database Cache, Role-Gated Admin Refetches & Portable Persistence:**
   - **Shared Backend Database (`server/db/`):** Uses Drizzle ORM + `@libsql/client` supporting **Local SQLite** (`./data/equitypeerpace.db` by default) or **Turso Cloud (libSQL)** (`TURSO_DATABASE_URL`), persisting `stocks`, `stock_guidance`, `guidance_snapshots`, `screener_market_cache`, `peer_lists`, `user_chart_settings`, `app_config`, `feedback_items`, and `feature_upvotes`.
   - **Granular Admin-Only Upstream Refetches:** Refetch **Fundamentals**, **Prices**, **Guidance**, or **All** independently per basket with per-domain timestamps (`fundamentalsFetchedAt`, `pricesFetchedAt`, `aiFetchedAt`) and automatic pre-refetch AI guidance snapshot archiving + restore. Admin access is unlocked via **Verified Google Admin Email** (Firebase ID Token) or **Scrypt Admin Passcode** (`ADMIN_PASSCODE` or first-run in-app setup).
@@ -29,7 +31,7 @@
   - Tracks **Higher-is-Better** (`Sales`, `OPM / NIM %`, `EBITDA`, `Net Profit`, `EPS`, `Capex`) and **Lower-is-Better** (`Borrowings`, `Gross NPA %`, `Net NPA %`, `Inventory Days`) metrics with direction-aware verdicts, **Direct vs. Estimated** basis + `Derivation Basis`, **H1/H2 ending-quarter normalization**, dynamic **4-Quarter Reliability Heatmap**, **Guidance Drift Trend**, chronological **Revision Trail Drawer**, pre-refetch **Snapshot History & Restore**, AI extraction, and non-destructive **LLM Prompt & Import**.
   - **Guidance & Revision History PDF Export (`PDF`):** Downloads a structured multi-page **A4 Portrait Vector PDF** (`EquityPeerPace_Guidance_<TICKER>_<YYYY-MM-DD>.pdf`) for the selected company—hydrating the latest archived AI snapshots before compiling Executive Credibility KPIs, Current Guidance Targets & Actual-vs-Promise Ledger, complete Q1→Q4 revision trails, operational drivers, archived snapshots, commentary, and source citations.
 - **Community Feedback, Feature Upvoting Roadmap, Stock Queue & Admin Inbox:**
-  - Built-in **Feedback** modal (Top Bar & Footer) enabling users to submit **Bug Reports**, **Feature Requests** (auto-published to the upvotable **Public Roadmap**), **Missing Stock Fetch Requests** (aggregated in the **Stock Request Queue**), **Guidance Corrections**, or **Messages to Admin** with optional session diagnostics.
+  - Built-in **Feedback** modal (Top Bar & Footer) enabling signed-in users to submit **Bug Reports**, **Feature Requests** (auto-published to the upvotable **Public Roadmap**), **Missing Stock Fetch Requests** (aggregated in the **Stock Request Queue**), **Guidance Corrections**, or **Messages to Admin** with optional session diagnostics, while guests can browse public boards and open already-cached stocks (`Load in Study`).
   - Role-gated **Admin Inbox** tab inside the Admin modal lets administrators filter/respond to submissions, promote items onto roadmap stages (`Under Review`, `Planned`, `In Progress`, `Shipped`), and **1-click Fetch Stock** to resolve queued ticker requests into the shared database.
 - **Light / Dark Theme & Built-In Engineering Documentation:**
   - Persistent Light and Dark themes in the Top Bar, plus live in-app **Docs** viewer rendering `RS`, `FS`, `DS`, `UM`, and `TP` directly from `/docs/*.md`.
@@ -40,11 +42,11 @@
 
 | Document | Scope | Path |
 | :--- | :--- | :--- |
-| **Requirements Specification (RS)** | Business goals, personas, multi-user & analytical requirements | [`docs/RS.md`](docs/RS.md) |
+| **Requirements Specification (RS)** | Business goals, personas, multi-user, Guest/Auth boundaries & analytical requirements | [`docs/RS.md`](docs/RS.md) |
 | **Functional Specification (FS)** | Interactive behavior across workspace views, Cloud galleries, Market Explorer, D3 Matrix & modals | [`docs/FS.md`](docs/FS.md) |
 | **Design Specification (DS)** | Architecture, SQLite/Turso & Firestore schemas, IndexedDB v2, math formulas, API endpoints | [`docs/DS.md`](docs/DS.md) |
-| **User Manual (UM)** | Operator guide, Google Sign-In, Screener Market, Admin refetch, Matrix/Radar/D3 Correlation & troubleshooting | [`docs/UM.md`](docs/UM.md) |
-| **Test Plan (TP)** | Full 20-suite automated unit test matrix (`96` tests), E2E test cases, and release gates | [`docs/TP.md`](docs/TP.md) |
+| **User Manual (UM)** | Operator guide, Guest Mode, Google Sign-In, Screener Market, Admin refetch, Matrix/Radar & troubleshooting | [`docs/UM.md`](docs/UM.md) |
+| **Test Plan (TP)** | Full 21-suite automated unit test matrix (`102` tests), E2E test cases, and release gates | [`docs/TP.md`](docs/TP.md) |
 | **Firestore Security Spec** | Adversarial "Dirty Dozen" invariants for `firestore.rules` | [`security_spec.md`](security_spec.md) |
 
 ---
@@ -57,8 +59,7 @@
 ### Install & Run Locally
 ```bash
 npm install
-cp .env.example .env                             # Configure GEMINI_API_KEY; optional TURSO_DATABASE_URL / ADMIN_PASSCODE / ADMIN_EMAIL
-cp firebase-applet-config.example.json firebase-applet-config.json   # Optional: populate Firebase Web SDK settings (gitignored)
+cp .env.example .env                             # Configure GEMINI_API_KEY and VITE_FIREBASE_API_KEY; optional TURSO_DATABASE_URL / ADMIN_PASSCODE / ADMIN_EMAIL
 npm run dev                                      # Runs Express + Vite + Drizzle DB on http://localhost:3000
 ```
 
@@ -75,5 +76,6 @@ npm start              # Starts production server (NODE_ENV=production node serv
 ## Deployment & Hosting Notes
 
 - **Database Flexibility:** By default, EquityPeerPace creates `./data/equitypeerpace.db` automatically (zero external database setup). Set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in `.env` to scale seamlessly onto **Turso Cloud (libSQL)** across instances.
-- **Multi-User Cloud Features:** Firebase Client SDK reads configuration from `firebase-applet-config.json` (gitignored so literal web keys are never pushed to GitHub; see `firebase-applet-config.example.json` for external clones, or optionally supply `VITE_FIREBASE_*` env vars on external hosts). It powers Google Sign-In and Firestore `/peerLists`, `/users`, `/userSettings`, and `/admins` collections enforced by `firestore.rules`. Server-side Firebase Admin token verification uses public Google JWKS certificates without requiring privileged IAM service-account keys.
+- **Secret-Free Firebase Configuration & Guest Mode:** Source control contains **no** Firebase API keys (`firebase-applet-config.json` is excluded via `.gitignore`, with an optional template at `firebase-applet-config.example.json`). Setting `VITE_FIREBASE_API_KEY` in `.env` / hosting secrets pairs automatically with non-secret project defaults in `src/lib/firebaseConfig.ts` to activate Google Sign-In and Firestore `/peerLists`, `/users`, `/userSettings`, and `/admins` (enforced by `firestore.rules`). When `VITE_FIREBASE_API_KEY` is unset, EquityPeerPace degrades cleanly to **Guest Mode** for browsing cached studies while Admin password sessions remain available. Server-side Firebase ID token verification uses public Google JWKS certificates without requiring privileged IAM service-account keys.
 - **Google Cloud API Key Hardening:** Restrict your browser `apiKey` in Google Cloud Console (**APIs & Services → Credentials**) by **HTTP Referrers** (your production domain(s) + `http://localhost:3000/*`) and **API Restrictions** (`Identity Toolkit API`, `Token Service API`, `Cloud Firestore API`).
+

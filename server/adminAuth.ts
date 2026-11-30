@@ -11,8 +11,17 @@ const ADMIN_CREDENTIAL_CONFIG_KEY = 'admin_credential_scrypt_v1';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const MIN_PASSCODE_LENGTH = 6;
 const DEFAULT_ADMIN_EMAIL = 'chaudhari20000101@gmail.com';
+const DEFAULT_FIREBASE_PROJECT_ID = 'herculian-ruler-8drm3';
 
 export type AdminAuthMode = 'env_passcode' | 'claimed' | 'needs_bootstrap';
+
+export interface AuthenticatedUserIdentity {
+  kind: 'firebase' | 'admin';
+  uid: string;
+  email: string | null;
+  name: string | null;
+  emailVerified: boolean;
+}
 
 export interface VerifiedFirebaseIdentity {
   uid: string;
@@ -67,10 +76,11 @@ function resolveFirebaseProjectId(): string | null {
       }
     }
   } catch {
-    // Non-fatal: fallback to passcode auth if config is absent
+    // Non-fatal: fallback to default public Firebase project ID below
   }
 
-  return null;
+  cachedFirebaseProjectId = DEFAULT_FIREBASE_PROJECT_ID;
+  return cachedFirebaseProjectId;
 }
 
 function getOrInitFirebaseAdminApp(): FirebaseAdminApp | null {
@@ -305,6 +315,36 @@ export class AdminAuthService {
       return null;
     }
     return this.firebaseTokenVerifier(token);
+  }
+
+  /**
+   * Verifies that the caller is an authenticated user (any signed-in Firebase Auth user
+   * or an unlocked Admin session). Returns null for unauthenticated guest visitors.
+   */
+  async verifyAuthenticatedUser(req: Request): Promise<AuthenticatedUserIdentity | null> {
+    const firebaseUser = await this.verifyOptionalFirebaseUser(req);
+    if (firebaseUser?.uid) {
+      return {
+        kind: 'firebase',
+        uid: firebaseUser.uid,
+        email: firebaseUser.email,
+        name: firebaseUser.name ?? null,
+        emailVerified: firebaseUser.emailVerified,
+      };
+    }
+
+    const adminCheck = await this.verifyRequestAdmin(req);
+    if (adminCheck.authenticated) {
+      return {
+        kind: 'admin',
+        uid: 'admin_session',
+        email: adminCheck.email ?? this.getAdminEmail(),
+        name: 'Admin',
+        emailVerified: true,
+      };
+    }
+
+    return null;
   }
 
   /**

@@ -14,6 +14,7 @@ import type {
   ProjectedFinancials,
   ScreenerSectionKey,
   TimeframeRange,
+  UserChartSettings,
   WeeklyPePoint,
 } from '../types/financial.ts';
 
@@ -1022,6 +1023,46 @@ export function reconcileChartPanesForAvailable(
   return buildDefaultChartPanes(availableMetrics);
 }
 
+const LEGACY_DEFAULT_PANE_SETS: readonly (readonly MetricKey[])[] = [
+  ['stock_price', 'q_sales', 'q_opm', 'q_eps', 'val_q_pe', 'val_q_mcap_sales'],
+  ['stock_price', 'q_sales', 'q_op', 'q_opm'],
+  ['stock_price', 'q_sales', 'q_opm', 'q_eps', 'val_q_pe'],
+  ['stock_price', 'q_sales'],
+];
+
+export function isLegacyOrCanonicalDefaultPaneMetrics(metrics: readonly string[]): boolean {
+  if (metrics.length === 0) return true;
+  if (
+    metrics.length === DEFAULT_CHART_METRIC_KEYS.length &&
+    metrics.every((m, idx) => m === DEFAULT_CHART_METRIC_KEYS[idx])
+  ) {
+    return true;
+  }
+  return LEGACY_DEFAULT_PANE_SETS.some(
+    (legacy) =>
+      metrics.length === legacy.length &&
+      metrics.every((m, idx) => m === legacy[idx]),
+  );
+}
+
+export function shouldAdoptSavedChartPanes(
+  settings: Pick<UserChartSettings, 'panes' | 'hasCustomizedPanes'> | null | undefined,
+): boolean {
+  if (!settings || !Array.isArray(settings.panes) || settings.panes.length < 2) {
+    return false;
+  }
+  if (settings.hasCustomizedPanes === false) {
+    return false;
+  }
+  if (settings.hasCustomizedPanes === true) {
+    return true;
+  }
+  const metrics = settings.panes
+    .map((p) => (typeof p?.metric === 'string' ? p.metric.trim() : ''))
+    .filter(Boolean);
+  return !isLegacyOrCanonicalDefaultPaneMetrics(metrics);
+}
+
 /**
  * Parses a Screener period label like "Sep 2026" or "Mar 2025" into its month-end UTC timestamp (ms).
  */
@@ -1871,13 +1912,13 @@ export interface ZoomWindow {
   end: number;
 }
 
-const DEFAULT_MIN_ZOOM_SPAN = 12; // Minimum 12 weeks visible when zoomed in
+const MIN_ZOOM_SPAN = 12; // Minimum ~1 quarter visible
 
 export function clampZoomWindow(
   start: number,
   end: number,
   totalLength: number,
-  minSpan = DEFAULT_MIN_ZOOM_SPAN,
+  minSpan = MIN_ZOOM_SPAN,
 ): ZoomWindow {
   if (totalLength <= 1) return { start: 0, end: 0 };
   const maxIdx = totalLength - 1;
@@ -1947,7 +1988,7 @@ export function zoomWindowAroundCenter(
   current: ZoomWindow,
   totalLength: number,
   factor: number,
-  minSpan = DEFAULT_MIN_ZOOM_SPAN,
+  minSpan = MIN_ZOOM_SPAN,
 ): ZoomWindow {
   if (totalLength <= 1) return { start: 0, end: 0 };
   const maxIdx = totalLength - 1;
@@ -2097,22 +2138,14 @@ export function buildAlignedPaneData(params: {
   fairComparison: boolean;
   reportingLagDays: number;
 }): AlignedChartRow[] {
-  const {
-    peers,
-    timeline,
-    zoomWindow,
-    metric,
-    fairComparison,
-    reportingLagDays,
-  } = params;
+  const { peers, timeline, zoomWindow, metric, fairComparison, reportingLagDays } = params;
 
-  const visibleTimeline =
-    zoomWindow && timeline.length > 0
-      ? timeline.slice(
-          Math.max(0, zoomWindow.start),
-          Math.min(timeline.length, zoomWindow.end + 1),
-        )
-      : timeline;
+  const visibleTimeline = zoomWindow
+    ? timeline.slice(
+        Math.max(0, zoomWindow.start),
+        Math.min(timeline.length, zoomWindow.end + 1),
+      )
+    : timeline;
 
   const historicalTimeline = timeline.filter((slot) => !slot.isFuture);
 
@@ -2147,7 +2180,7 @@ export function buildAlignedPaneData(params: {
     }
   }
 
-  // Raw historical values per visible row (future slots stay null for actuals)
+  // Raw historical values per row (future slots stay null for actuals)
   const rows: AlignedChartRow[] = visibleTimeline.map((slot) => {
     const row: AlignedChartRow = {
       date: slot.date,
@@ -2188,7 +2221,7 @@ export function buildAlignedPaneData(params: {
     return row;
   });
 
-  // Track first non-null base value per peer in the active visible (zoomed) window for Fair Comparison indexing
+  // Track first non-null base value per peer across the visible zoomed window
   const baseByTicker = new Map<string, number>();
   if (fairComparison) {
     for (const peer of peers) {

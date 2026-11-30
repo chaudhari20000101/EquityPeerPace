@@ -19,6 +19,7 @@ import {
   Compass,
   ExternalLink,
   Filter,
+  Home,
   Link2,
   Play,
   RefreshCw,
@@ -85,6 +86,7 @@ interface ScreenerMarketExplorerModalProps {
   adminToken?: string | null;
   onRequireAdmin?: (reason: string) => void;
   onClose: () => void;
+  onGoHome?: () => void;
   onSavePeerList: (payload: SaveMarketPeerListPayload) => SavedPeerList | null;
 }
 
@@ -129,6 +131,7 @@ export function ScreenerMarketExplorerModal({
   adminToken,
   onRequireAdmin,
   onClose,
+  onGoHome,
   onSavePeerList,
 }: ScreenerMarketExplorerModalProps) {
   const [directory, setDirectory] = useState<ScreenerMarketDirectoryResponse | null>(null);
@@ -629,6 +632,18 @@ export function ScreenerMarketExplorerModal({
               className="hidden"
               aria-label="Upload saved Screener.in market HTML file"
             />
+            {onGoHome && (
+              <button
+                type="button"
+                onClick={onGoHome}
+                data-testid="market-modal-home-btn"
+                title="Close and return to Home"
+                className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer"
+              >
+                <Home className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Home</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}

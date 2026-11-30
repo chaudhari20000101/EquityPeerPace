@@ -1,25 +1,27 @@
 # EquityPeerPace — User Manual (UM)
 
 **Document ID:** EPP-UM-001  
-**Version:** 2.1  
+**Version:** 2.2  
 **Product:** EquityPeerPace — Indian Equity Peer Comparison Workbench
 
 ---
 
-## 1. Quick Start
+## 1. Quick Start & Guest vs. Signed-In Access
 
-1. Open **EquityPeerPace** in your browser. Nothing is scraped automatically on load—instead, the **Peer Study Launcher** opens instantly using cached data from your shared **SQLite / Turso DB** and local **IndexedDB**.
-2. Choose any saved list under **My Peer Lists**, browse shared baskets in **Public Community Gallery**, launch a **Starter Sector Template** (`Value Retail`, `IT Services`, `Diagnostics`, `QSR Chains`), or click **Screener Market** to build a basket from ~188 Screener.in industries.
-3. Optional: Click **Sign In** in the Top Bar to sign in with Google, synchronize personal & private peer lists across devices, sync chart layouts, and clone community lists.
-4. Use the **Light / Dark** toggle anytime and click **Docs** in the Top Bar to reopen this manual or read the technical specifications.
+1. Open **EquityPeerPace** in your browser. Nothing is scraped automatically on load—instead, the **Peer Study Launcher** opens immediately as **Guest Mode (`Guest · Sign In`)** using already-fetched stocks from your shared **SQLite / Turso DB** and local **IndexedDB**.
+2. Choose any saved list under **My Peer Lists**, browse shared baskets in **Public Community Gallery**, pick combinations directly from the **Shared Cached Stocks** table (**Open Instant**), launch a cached **Starter Sector Template**, or click **Screener Market** to build a basket from ~188 Screener.in industries.
+3. Click **Home** in the Top Bar (or click the **EquityPeerPace** brand logo, or **Home** inside any modal header) at any time to close open modals and return directly to the Landing Page. The **Charts**, **Peer Matrix**, **Guidance**, and **Financials** links appear in the Top Bar once a study is open; clicking any of them from **Home** returns straight to the active study and scrolls to that section.
+4. Click **Guest · Sign In** (or **Sign in with Google**) whenever you want to request new uncached stock fetches, send bug reports/feature requests/messages to Admin, upvote roadmap items, sync personal peer lists across devices, or clone community lists. Clicking **Sign Out** (or **Lock Admin Session**) automatically signs you out and returns you to the Landing Page.
+5. Use the **Light / Dark** toggle anytime and click **Docs** in the Top Bar to reopen this manual or read the technical specifications.
 
 ---
 
 ## 2. Study Launcher, Google Sign-In & Screener Market Discovery
 
-### My Peer Lists & Public Community Gallery
+### My Peer Lists, Public Gallery & Shared Cached Stocks
 - **My Peer Lists:** Create custom lists via **New Custom List** or click **Save List** next to your active basket. Choose **Public** (visible in the Community Gallery under your display name) or **Private** (visible strictly to your signed-in Google account). Pin favorite lists to the top, edit tickers/notes inline, or click **Sync Local Lists to Cloud** after signing in.
 - **Public Community Gallery:** Search curated lists published by other users, check how many tickers are already cached (`X/Y cached`), click **Clone** to copy a list to your workspace, or open it immediately in study mode.
+- **Shared Cached Stocks:** Search any stock already stored in the shared DB, check `1–15` tickers, and click **Open Instant** as a Guest or signed-in user with zero external scraping.
 
 ### Discovering Peers via Screener Market
 1. Click **Screener Market** in the toolbar or launcher to view ~188 Screener.in industries sorted by Total Market Cap, ROCE %, Sales Growth %, Median P/E, 1Y Return, or Company Count.
@@ -95,9 +97,9 @@ The **Side-by-Side Peer Matrix** section (`#comparison`) provides two synchroniz
 
 ## 7. Community Feedback, Feature Roadmap, Stock Queue & Admin Inbox
 
-- **Submitting Feedback or Bug Reports (`Feedback`):** Click **Feedback** in the Top Bar (or **Feedback & Roadmap** in the footer) to submit a **Bug Report**, **Feature Request**, **Guidance Issue**, **Stock Fetch Request**, or **Message Admin**, with optional contact email and session diagnostics.
-- **Upvoting the Public Roadmap:** Switch to the **Public Roadmap** tab inside the Feedback modal to browse planned and shipped features, read admin status notes, and upvote items (`Top` / `Newest` sorting).
-- **Requesting Missing Stocks (Non-Admin Users):** If you search for an uncached NSE/BSE ticker while Admin fetches are locked, use the **Request Fetch** queue button (or the **Stock Request Queue** tab) to request the ticker—once an Admin fetches it, click **Load in Study** to open it immediately.
+- **Submitting Feedback, Admin Messages & Stock Fetch Requests (`Feedback`):** Click **Feedback** in the Top Bar (or **Feedback & Roadmap** in the footer) to submit a **Bug Report**, **Feature Request**, **Guidance Issue**, **Stock Fetch Request**, or **Message Admin**, with optional contact email and session diagnostics. Guests see a prompt to **Sign in with Google** (or **Or unlock Admin**) before submitting.
+- **Browsing & Upvoting the Feature Roadmap:** Switch to the **Feature Roadmap** tab inside the Feedback modal to browse planned and shipped features and read Admin notes (open to Guests). Sign in with Google to cast or toggle upvotes (`Top` / `Newest` sorting).
+- **Requesting Missing Stocks (Non-Admin Users):** If a starter template or open study contains uncached NSE/BSE tickers, click **Request Fetch** (available on Starter Templates, the pending-tickers banner, and the **Stock Request Queue** tab) after signing in with Google so an Admin can fetch and cache the stock once for everyone. Once cached, guests and signed-in users alike can click **Load in Study** directly from the queue.
 - **Admin Inbox & 1-Click Stock Fetch (`Admin` → `Inbox`):** Signed-in administrators see unread/pending badge counts on the **Admin** button and can filter submissions, promote feature requests onto the Public Roadmap, post replies, or click **Fetch Stock** to resolve pending ticker requests into the shared database.
 
 ---
@@ -106,7 +108,9 @@ The **Side-by-Side Peer Matrix** section (`#comparison`) provides two synchroniz
 
 | Symptom | Cause | Resolution |
 | :--- | :--- | :--- |
-| Upstream fetch buttons show a Lock icon | Upstream refetches require Admin authentication | Click **Admin / Setup Admin** in the Top Bar and sign in via verified Google Admin email/passcode—or click **Feedback → Stock Queue** to request the ticker for Admin fetch |
+| Feedback or Request Fetch asks you to Sign In | Browsing is open in **Guest Mode**, while submissions & upvotes require an authenticated user | Click **Sign in with Google** inside the prompt (or Top Bar **Guest · Sign In**) to submit requests, upvotes, or Admin messages |
+| Google Sign-In reports Firebase auth is not configured | `VITE_FIREBASE_API_KEY` is not set in `.env` or AI Studio Secrets | Paste your Firebase Web API key into `VITE_FIREBASE_API_KEY` in Secrets / `.env` and restart; Guest browsing & Admin password sessions continue to work either way |
+| Upstream fetch buttons show a Lock icon | Upstream refetches require Admin authentication | Click **Admin / Setup Admin** in the Top Bar and sign in via verified Google Admin email/passcode—or sign in and click **Request Fetch** to queue the ticker |
 | Existing browser-cached stocks aren't visible to other users | Stocks currently live only in your local Browser IndexedDB | Unlock Admin and click **Sync Local (N) → DB** in the toolbar to upload them with zero scraping |
 | Signed-in user sees `Guest` or cannot sync cloud peer lists | Popup blocked or email not verified | Allow browser popups for Google Sign-In; ensure you sign in with a verified Google account |
 | Correlation Matrix shows `—` for a pair | Fewer than 4 overlapping weekly price points in that lookback window | Switch Lookback from `1Y` to `3Y`/`All` or upload missing weekly closes via **Price CSV** |

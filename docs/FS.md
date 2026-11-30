@@ -1,7 +1,7 @@
 # EquityPeerPace — Functional Specification (FS)
 
 **Document ID:** EPP-FS-001  
-**Version:** 2.1  
+**Version:** 2.2  
 **Product:** EquityPeerPace  
 **Audience:** Product Owners, Engineers, QA Reviewers
 
@@ -13,9 +13,9 @@ EquityPeerPace operates as a single-page analytical workbench structured around 
 
 | Top Bar Zone | Elements | Behavior |
 | :--- | :--- | :--- |
-| **Left (Brand)** | `EquityPeerPace` wordmark | Scrolls cleanly back to workspace top (`#top`) |
-| **Center (Navigation)** | `Charts` · `Peer Matrix` · `Guidance` · `Financials` · `Docs` | Smooth anchor navigation to each section; `Docs` opens the in-app Documentation Viewer Modal |
-| **Right (Auth, Feedback, Admin, Theme & CTA)** | `Sign In` / User Avatar Chip · `Feedback` · `Admin` *(with Inbox badge)* / `Setup Admin` · `Light / Dark` · `Extract Guidance` | Google Sign-In & sign-out; Community Feedback / Roadmap / Stock Queue modal; Admin DB/refetch & Inbox modal; Light/Dark toggle; server-side AI guidance extraction across loaded peers |
+| **Left (Brand)** | `EquityPeerPace` wordmark | Returns directly to Landing Page (`Home`), closes open modals/drawers, and scrolls to `#top` |
+| **Center (Navigation)** | `Home` · `Charts` · `Peer Matrix` · `Guidance` · `Financials` · `Docs` | `Home` (always visible on mobile & desktop) returns to `PeerStudyLauncher`; `Charts`, `Peer Matrix`, `Guidance`, and `Financials` remain hidden until a peer study is loaded (`peerCount > 0`), and clicking any of them from `Home` exits the launcher and smooth-scrolls to that section; `Docs` opens the in-app Documentation Viewer Modal |
+| **Right (Auth, Feedback, Admin, Theme & CTA)** | `Guest · Sign In` / User Avatar Chip (`Sign Out`) · `Feedback` · `Admin` *(with Inbox badge)* / `Setup Admin` · `Light / Dark` · `Extract Guidance` | Google Sign-In & Sign-Out (sign-out returns automatically to `Home`); Community Feedback / Roadmap / Stock Queue modal; Admin DB/refetch & Inbox modal; Light/Dark toggle; server-side AI guidance extraction across loaded peers |
 
 ---
 
@@ -27,17 +27,20 @@ EquityPeerPace operates as a single-page analytical workbench structured around 
 3. If an Admin has locally cached stocks or peer lists in Browser IndexedDB not yet in the shared database, **Sync Local (N) → DB** copies them to `/api/db/import-local` without re-scraping upstream sources.
 4. Legacy storage (`peerpace-local-db`, `peerpace:guidance:v2`, `peerlens:guidance:v2`) migrates automatically on first load.
 
-### 2.2 Peer Study Launcher (`PeerStudyLauncher`)
-- Displayed initially when no active basket is loaded, or toggled anytime via **All Peer Lists / Back to Study**:
+### 2.2 Peer Study Launcher (`PeerStudyLauncher`) & `PeerBasketBar`
+- Displayed initially on the landing page when no active basket is loaded, or opened anytime via the header **Home** button / **All Peer Lists / Back to Study**:
+  - **Guest Mode Read-Only Banner:** Unauthenticated visitors can browse all cached stocks, launch studies, view charts, and read community lists freely; signing in unlocks cloud sync, submitting fetch requests, messaging the admin, and roadmap upvoting.
+  - **Shared Cached Stocks Table:** Filterable workspace table of all stocks already cached in the shared DB showing **Ticker & Company**, **CMP**, **MCap**, **Latest Quarter**, **Guidance** snapshot availability, and **Last Fetched** timestamp, with `1–15` multi-select checkboxes to **Open Instant** in a new comparison study.
   - **My Peer Lists:** Displays local and Firebase-synced personal lists with `Public` / `Private` visibility toggles, pin/unpin, inline edit, duplicate, delete, and **Sync Local Lists to Cloud** after Google Sign-In.
   - **Public Community Gallery:** Searchable catalog of `public` Firestore peer lists shared across users, showing author name, sector tag, thesis notes, ticker cache badge (`X/Y cached`), `cloneCount`, and 1-click **Clone to My Lists** or **Open Cached / Fetch & Study**.
-  - **Starter Sector Templates:** Curated presets (`Value Retail`, `IT Services`, `Diagnostics`, `QSR Chains`) with explicit **Fetch & Study** and **Save List** actions.
+  - **Starter Sector Templates:** Curated presets (`Value Retail`, `IT Services`, `Diagnostics`, `QSR Chains`) showing cache coverage and contextual actions: **Open Instant** when all tickers are cached, **Open Cached (N)** + **Request** when partially cached, or **Request Fetch** / **Fetch & Study** (Admin) alongside **Save List**.
+  - **Pending Unfetched Tickers Banner (`PeerBasketBar`):** When a basket contains uncached tickers and the user is not an authenticated Admin, displays **Request Fetch (N)** (routes to Feedback/Requests or prompts Google Sign-In if in Guest Mode) as the primary action with a secondary **Admin Fetch** option.
   - **New Custom List / Load JSON / Import HTML / Explore Screener Market:** Direct creation and offline import actions.
 
-### 2.3 Granular Admin-Gated Refetches (`RefetchScope`)
+### 2.3 Granular Admin-Gated Refetches (`RefetchScope`) & Session Return
 - **Admin Authentication (`AdminAccessModal`):** Supports two verification paths:
-  1. **Google Sign-In (Workspace Owner / `/admins/{uid}`):** Verified server-side via Firebase Admin ID token (`Authorization: Bearer <idToken>`).
-  2. **Admin Passcode:** Verified against `ADMIN_PASSCODE` env var or first-run claimed scrypt hash stored in `app_config` (12-hour signed Bearer session token held in memory).
+  1. **Google Sign-In (Workspace Owner / `/admins/{uid}`):** Verified server-side via Firebase Admin ID token (`Authorization: Bearer <idToken>`). Clicking **Sign Out of Google** clears Admin session state and automatically returns the user to the Landing Page (**Home**).
+  2. **Admin Passcode:** Verified against `ADMIN_PASSCODE` env var or first-run claimed scrypt hash stored in `app_config` (12-hour signed Bearer session token held in memory). Clicking **Lock Admin Session** locks elevated controls and automatically returns the user to **Home**.
 - **Independent Refetch Scopes (`POST /api/stock/refetch`):**
   - `Refetch Fundamentals`: Refreshes Screener.in financials & ratios while preserving cached weekly prices.
   - `Refetch Prices`: Refreshes weekly prices (**Yahoo Finance → Moneycontrol → Groww**) while preserving Screener fundamentals.
@@ -135,13 +138,14 @@ EquityPeerPace operates as a single-page analytical workbench structured around 
 
 - Triggered via **Docs** in the Top Bar.
 - Renders all five `/docs/*.md` specifications (`RS`, `FS`, `DS`, `UM`, `TP`) via a safe pure-React Markdown AST renderer (zero raw HTML injection).
-- Provides document tabs, live keyword search with hit count, clickable section outline sidebar (desktop), **Copy MD**, **Download `.md`**, and `Escape`/backdrop close.
+- Provides document tabs, live keyword search with hit count, clickable section outline sidebar (desktop), **Copy MD**, **Download `.md`**, **Home** button (returns directly to landing page), and `Escape`/backdrop close.
 
 ---
 
 ## 8. Community Feedback, Feature Roadmap & Stock Queue (`CommunityFeedbackModal`)
 
-- Accessible from **Feedback** in the Top Bar or **Feedback & Roadmap** in the footer across three tabs:
-  1. **Submit Feedback:** Structured form supporting **Bug Report**, **Feature Request**, **Stock Fetch Request**, **Guidance Issue**, and **Message Admin**, with optional contact email and toggleable workspace diagnostics (`activeTickers`, `focalTicker`, `theme`, `activeSection`, `peerCount`). Feature requests auto-seed onto the Public Roadmap with an initial creator upvote.
-  2. **Public Roadmap:** Displays non-PII feature items filtered by status (`All`, `Under Review`, `Planned`, `In Progress`, `Shipped`) and sorted by `Top Voted` or `Newest`, supporting instant toggleable upvotes (`x-voter-id` / authenticated identity) and inline **Admin Note** replies.
-  3. **Stock Request Queue:** Displays requested NSE/BSE tickers with aggregated request counts (`×N requests`) and current fulfillment status (`Pending Admin Fetch`, `Fetched & Cached`, `Declined`). Includes a quick ticker request bar and a 1-click **Load in Study** button once cached in the shared database.
+- Accessible from **Feedback** in the Top Bar or **Feedback & Roadmap** in the footer across three tabs (includes a **Home** button in its modal header, as does `ScreenerMarketExplorerModal`):
+  1. **Send Feedback / Bug *(Login Required)*:** Structured form supporting **Bug Report**, **Feature Request**, **Stock Fetch Request**, **Guidance Issue**, and **Message Admin**, with optional contact email and toggleable workspace diagnostics (`activeTickers`, `focalTicker`, `theme`, `peerCount`). Unauthenticated guests see an inline sign-in prompt (**Sign in with Google** / **Or unlock Admin**) with the submit button disabled (`Sign in to Submit`). Feature requests auto-seed onto the Public Roadmap with an initial creator upvote.
+  2. **Feature Roadmap *(Guest Readable · Login Required to Upvote)*:** Displays non-PII feature items filtered by status (`All`, `Under Review`, `Planned`, `In Progress`, `Shipped`) and sorted by `Top Voted` or `Newest` with inline **Admin Note** replies. Clicking the upvote counter while unauthenticated triggers an inline **Sign in with Google** prompt; signed-in votes toggle atomically on the server.
+  3. **Stock Request Queue *(Guest Readable · Login Required to Request)*:** Displays requested NSE/BSE tickers with aggregated request counts (`×N requests`) and current fulfillment status (`Pending Admin Fetch`, `Fetched & Cached`, `Declined`). Guests can browse the queue and click **Load in Study** on any already-cached stock, while submitting a new ticker via the quick request bar requires sign-in.
+

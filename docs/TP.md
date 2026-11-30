@@ -1,7 +1,7 @@
 # EquityPeerPace — Test Plan (TP)
 
 **Document ID:** EPP-TP-001  
-**Version:** 2.1  
+**Version:** 2.2  
 **Product:** EquityPeerPace  
 **Verification Strategy:** Deterministic Unit Tests (`node:test`) + Static Build/Lint + Headless Browser E2E Verification
 
@@ -10,18 +10,18 @@
 ## 1. Test Objectives & Quality Gates
 
 Every EquityPeerPace release must satisfy four mandatory gates prior to sign-off:
-1. **Unit Test Gate (`npx --yes tsx --test`):** 100% pass rate (`96/96` tests across `20` test files) covering financial math, guidance, drift, radar normalization, CSV export, percentile heatmap, D3 correlation math & clustering, market filtering, chart & guidance PDF exports, HTML snapshot, feedback/PII sanitization, database repository, Admin Auth, Screener/price parsers, and Firestore security rules.
+1. **Unit Test Gate (`npx --yes tsx --test`):** 100% pass rate (`103/103` tests across `21` test files) covering financial math, guidance, drift, radar normalization, CSV export, percentile heatmap, D3 correlation math & clustering, market filtering, chart & guidance PDF exports, HTML snapshot, Firebase config resolution, feedback/PII sanitization, database repository, User & Admin Auth RBAC, Screener/price parsers, and Firestore security rules.
 2. **TypeScript & Production Build Gate (`npm run build`):** Zero compilation or bundling errors.
 3. **Static Lint Gate (`npm run lint`):** Zero TypeScript errors (`tsc --noEmit`).
 4. **Headless Browser Verification (Playwright):** Live end-to-end validation across desktop (`1440×900`) and mobile (`390×844`) viewports with zero uncaught console errors and zero horizontal overflow.
 
 ---
 
-## 2. Automated Unit Test Matrix (20 Test Files · 96 Tests)
+## 2. Automated Unit Test Matrix (21 Test Files · 103 Tests)
 
 | Suite | Module Covered | Key Test Cases |
 | :--- | :--- | :--- |
-| **Valuation, Zoom & Base Radar** | `src/utils/valuation.test.ts` | Reporting lag offsets, period-end parsing, rolling TTM P/E, quarterly valuation multiples, `getMetricDerivationNote` (TTM & Valuation only), `getInitialZoomWindowForTimeframe` (13Q→4Q default), linear interpolation vs. actual dots, zoom/pan bounds, Peer Radar normalization |
+| **Valuation, Zoom & Base Radar** | `src/utils/valuation.test.ts` | Reporting lag offsets, period-end parsing, rolling TTM P/E, quarterly valuation multiples, `getMetricDerivationNote` (TTM & Valuation only), `getInitialZoomWindowForTimeframe` (13Q→4Q default), linear interpolation vs. actual dots, zoom/pan bounds, Peer Radar normalization, `shouldAdoptSavedChartPanes` (legacy/canonical defaults vs. explicit custom panes) |
 | **Focal vs. Peer Avg Radar (5-Axis)** | `src/utils/focalPeerRadar.test.ts` | 5-axis extraction (`OPM %`, `Sales Growth`, `EPS Growth`, `RoCE %`, `ROE %`), focal vs. peer-group average calculation, `0–100` normalization, single-stock & tie guards, YoY 4Q/FY/TTM fallback |
 | **Peer Matrix Bulk CSV Export** | `src/utils/peerMatrixCsvExport.test.ts` | `escapeCsvCell` RFC 4180 quoting & formula-injection neutralization (preserving signed numbers), 28-column `generatePeerMatrixCsv` UTF-8 BOM grid, `getPeerMatrixCsvFilename` deterministic naming |
 | **Peer Matrix Percentile Heatmap** | `src/utils/peerMatrixHeatmap.test.ts` | `computeMetricPercentiles` mid-rank tie handling, `P/E` direction inversion (`lower = greener`, `positiveOnly`), `ROCE/ROE` blended score, 5-tier style mapping & ordinal labels |
@@ -33,10 +33,11 @@ Every EquityPeerPace release must satisfy four mandatory gates prior to sign-off
 | **Workspace Persistence (v2)** | `src/utils/localWorkspaceDb.test.ts` | `createWorkspaceExportJson` round-trip serialization (with `savedPeerLists`), `parseWorkspaceImportJson` v1/v2 & legacy `PeerPace` import, invalid/empty snapshot rejection, timestamp formatting |
 | **Read-Only HTML Snapshot** | `src/utils/htmlSnapshotExport.test.ts` | `buildReadOnlySnapshotPayload`, `sanitizeHttpUrl` (`http:`/`https:`-only), `serializeJsonForScriptTag` XSS escaping, zero-CDN, zero-API, zero-mutation HTML invariants |
 | **Screener Market Filtering** | `src/utils/screenerMarketFilter.test.ts` | Nulls-last column sorting, multi-column Min/Max numeric range filtering, sort direction cycling, industry search & sort |
+| **Firebase Client Config Resolution** | `src/lib/firebaseConfig.test.ts` | `VITE_FIREBASE_API_KEY` resolution paired with non-secret `DEFAULT_FIREBASE_PUBLIC_CONFIG`, explicit `VITE_FIREBASE_*` overrides, optional local file merge, clean unconfigured Guest Mode fallback (`isConfigured: false`) |
 | **Feedback Validation & PII Stripping** | `src/utils/feedback.test.ts` | Multi-category submission validation, ticker & voter-key normalization, diagnostics clamping, `stripFeedbackItemForPublicRoadmap` & `stripFeedbackItemForStockQueue` PII exclusion |
 | **Server Parsers & Market Scraper** | `server/yahooFinance.test.ts`, `server/screenerParser.test.ts`, `server/screenerMarket.test.ts` | Yahoo/backup weekly grid alignment, CSV upload parsing, 1st-level Screener table extraction, `/market/` industry & company HTML parsing |
 | **Shared DB Repository & Feedback Store** | `server/db/repository.test.ts`, `server/db/feedback.test.ts` | Drizzle SQLite/libSQL CRUD for all 9 tables (`stocks`, `stock_guidance`, pre-refetch `guidance_snapshots`, `screener_market_cache`, `peer_lists`, `user_chart_settings`, `app_config`, `feedback_items`, `feature_upvotes`), atomic upvote toggle dedup, and stock queue resolution |
-| **Admin RBAC Auth** | `server/adminAuth.test.ts` | First-run scrypt claim, `ADMIN_PASSCODE` login, invalid passcode rejection, 12h Bearer token verification, Firebase Admin Google ID token & `email_verified` enforcement |
+| **User & Admin Auth RBAC** | `server/adminAuth.test.ts` | First-run scrypt claim, `ADMIN_PASSCODE` login, invalid passcode rejection, 12h Bearer token verification, Firebase Admin Google ID token & `email_verified` enforcement, and `verifyAuthenticatedUser` gating for signed-in Google users/Admins vs. anonymous guests |
 | **Firestore Security Rules** | `firestore.rules.test.ts` | Structural & "Dirty Dozen" adversarial static/rule validations covering `/users`, `/userSettings`, `/peerLists` (`public`/`private` + `+1 cloneCount`), and `/admins` |
 
 ---
@@ -108,10 +109,18 @@ Every EquityPeerPace release must satisfy four mandatory gates prior to sign-off
 
 ### TC-13: Community Feedback, Public Feature Roadmap, Stock Queue & Admin Inbox
 - **Steps:**
-  1. Open **Feedback** (`CommunityFeedbackModal`), submit a **Feature Request** and a **Stock Request** (`DMART`).
-  2. Switch to **Public Roadmap** and upvote the feature request; verify **Stock Request Queue** shows `Pending Admin Fetch`.
+  1. Sign in with Google (or unlock Admin), open **Feedback** (`CommunityFeedbackModal`), submit a **Feature Request** and a **Stock Request** (`DMART`).
+  2. Switch to **Feature Roadmap** and upvote the feature request; verify **Stock Request Queue** shows `Pending Admin Fetch`.
   3. Unlock **Admin** and switch to **Inbox**, filter submissions, post an **Admin Note**, and click **Fetch Stock** for `DMART`.
 - **Expected:** Public endpoints never expose submitter emails or UIDs; duplicate upvotes toggle cleanly via `feature_upvotes`; once fetched by Admin, the Stock Queue updates to **Fetched & Cached** with a working **Load in Study** action.
+
+### TC-14: Guest Read-Only Mode, Login-Gated Mutations & Global Home / Logout Navigation
+- **Steps:**
+  1. Open EquityPeerPace without signing in; verify Top Bar shows `Guest · Sign In`, **Home**, and **Docs** (with **Charts**, **Peer Matrix**, **Guidance**, and **Financials** hidden until a study opens), then launch a cached study from **Starter Sector Templates** (`Open Instant`) or **Shared Cached Stocks**.
+  2. Verify all four section links now appear in the Top Bar, Guest can inspect charts, Peer Matrix, Guidance, Financial Statements, Public Roadmap, and Stock Request Queue, and clicking **Peer Matrix** / **Financials** from **Home** (`topbar-home-btn`) exits the launcher and smooth-scrolls to that section.
+  3. Attempt unauthenticated `POST /api/feedback` and `POST /api/roadmap/:id/upvote` via API, and open **Feedback** -> **Send Feedback / Bug** and **Stock Request Queue** in the UI.
+  4. Click **Home** in modal headers (`feedback-modal-home-btn`, `market-modal-home-btn`, `docs-modal-home-btn`), click **Home** (`topbar-home-btn`) from Study View, and test **Sign Out** / **Lock Admin Session**.
+- **Expected:** On initial load (`peerCount === 0`), study section links stay hidden with zero dead anchors; once a study loads, cached reads return HTTP `200` and section links smoothly exit **Home** when clicked; unauthenticated feedback/stock-request/upvote API calls return HTTP `401` (`requiresLogin: true`) with inline **Sign in with Google** prompts in UI; clicking **Home** or signing out/locking Admin closes open modals and returns cleanly to `PeerStudyLauncher` with zero console errors.
 
 ---
 

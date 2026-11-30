@@ -16,6 +16,7 @@ import {
   Globe,
   Loader2,
   LogIn,
+  MessageSquarePlus,
   Pencil,
   Pin,
   PinOff,
@@ -42,6 +43,7 @@ interface PeerStudyLauncherProps {
   publicPeerLists: SavedPeerList[];
   publicGalleryLoaded: boolean;
   isSignedIn: boolean;
+  isAdminAuthenticated?: boolean;
   currentUserId: string | null;
   currentUserName: string | null;
   isSigningIn: boolean;
@@ -51,6 +53,7 @@ interface PeerStudyLauncherProps {
   activeStudyPeerCount: number;
   onReturnToActiveStudy?: () => void;
   onOpenScreenerMarket: (initialTickers?: string[]) => void;
+  onRequestStockFetch?: (ticker?: string) => void;
   onOpenStudyList: (params: {
     tickers: string[];
     listId?: string | null;
@@ -95,6 +98,7 @@ export function PeerStudyLauncher({
   publicPeerLists,
   publicGalleryLoaded,
   isSignedIn,
+  isAdminAuthenticated = false,
   currentUserId,
   currentUserName,
   isSigningIn,
@@ -104,6 +108,7 @@ export function PeerStudyLauncher({
   activeStudyPeerCount,
   onReturnToActiveStudy,
   onOpenScreenerMarket,
+  onRequestStockFetch,
   onOpenStudyList,
   onCreatePeerList,
   onUpdatePeerList,
@@ -601,10 +606,11 @@ export function PeerStudyLauncher({
           >
             <div className="text-slate-700 dark:text-slate-300">
               <span className="font-semibold text-slate-900 dark:text-slate-100">
-                Guest Workspace:
+                Guest Mode:
               </span>{' '}
-              Sign in with Google to sync personal peer lists &amp; chart layouts across devices,
-              keep Private lists, and publish to the Public Community Gallery.
+              Browse all already-fetched stocks, charts, peer matrices, and guidance reports right
+              away. Sign in with Google to request new stock fetches, message Admin, or sync
+              personal peer lists.
             </div>
             <button
               type="button"
@@ -1356,29 +1362,88 @@ export function PeerStudyLauncher({
                 </div>
 
                 <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onOpenStudyList({
-                        tickers: preset.tickers,
-                        listId: null,
-                        mode: missingCount === 0 ? 'cached-only' : 'fetch-missing',
-                      })
-                    }
-                    className="flex-1 inline-flex items-center justify-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-white rounded cursor-pointer"
-                  >
-                    {missingCount === 0 ? (
-                      <>
+                  {missingCount === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenStudyList({
+                          tickers: preset.tickers,
+                          listId: null,
+                          mode: 'cached-only',
+                        })
+                      }
+                      className="flex-1 inline-flex items-center justify-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 rounded cursor-pointer"
+                    >
+                      <Play className="w-3 h-3" />
+                      <span>Open Instant</span>
+                    </button>
+                  ) : isAdminAuthenticated ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenStudyList({
+                          tickers: preset.tickers,
+                          listId: null,
+                          mode: 'fetch-missing',
+                        })
+                      }
+                      className="flex-1 inline-flex items-center justify-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-white rounded cursor-pointer"
+                    >
+                      <DownloadCloud className="w-3 h-3" />
+                      <span>Fetch &amp; Study</span>
+                    </button>
+                  ) : cachedCount > 0 ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenStudyList({
+                            tickers: preset.tickers,
+                            listId: null,
+                            mode: 'cached-only',
+                          })
+                        }
+                        className="flex-1 inline-flex items-center justify-center gap-1 h-7 px-2 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded cursor-pointer"
+                      >
                         <Play className="w-3 h-3" />
-                        <span>Open Instant</span>
-                      </>
-                    ) : (
-                      <>
-                        <DownloadCloud className="w-3 h-3" />
-                        <span>Fetch &amp; Study</span>
-                      </>
-                    )}
-                  </button>
+                        <span>Open Cached ({cachedCount})</span>
+                      </button>
+                      {onRequestStockFetch && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const firstMissing = preset.tickers.find((t) => !cachedPeersByTicker[t]);
+                            onRequestStockFetch(firstMissing);
+                          }}
+                          title="Sign in to request Admin fetch for missing stocks in this template"
+                          className="inline-flex items-center justify-center gap-1 h-7 px-2 text-[11px] font-medium text-blue-800 dark:text-blue-200 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-950 rounded cursor-pointer"
+                        >
+                          <MessageSquarePlus className="w-3 h-3" />
+                          <span>Request</span>
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onRequestStockFetch) {
+                          onRequestStockFetch(preset.tickers[0]);
+                        } else {
+                          onOpenStudyList({
+                            tickers: preset.tickers,
+                            listId: null,
+                            mode: 'fetch-missing',
+                          });
+                        }
+                      }}
+                      title="Request Admin to fetch these stocks (sign-in required)"
+                      className="flex-1 inline-flex items-center justify-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded cursor-pointer"
+                    >
+                      <MessageSquarePlus className="w-3 h-3" />
+                      <span>Request Fetch</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={alreadySaved}

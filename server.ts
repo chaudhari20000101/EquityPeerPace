@@ -1138,6 +1138,9 @@ async function startServer(): Promise<void> {
         multiYAxis: Boolean(raw.multiYAxis),
         reportingLagEnabled: raw.reportingLagEnabled !== false,
         showGuidanceOverlay: raw.showGuidanceOverlay !== false,
+        ...(typeof raw.hasCustomizedPanes === 'boolean'
+          ? { hasCustomizedPanes: raw.hasCustomizedPanes }
+          : {}),
       };
       const saved = await repo.saveChartSettings(sanitized, 'default');
       res.json({ chartSettings: saved });
@@ -1152,9 +1155,9 @@ async function startServer(): Promise<void> {
   // ---------------------------------------------------------------------------
 
   const resolveVoterKey = async (req: Request): Promise<string | null> => {
-    const firebaseUser = await adminAuth.verifyOptionalFirebaseUser(req);
-    if (firebaseUser?.uid) {
-      return normalizeVoterKey(`uid_${firebaseUser.uid}`);
+    const authedUser = await adminAuth.verifyAuthenticatedUser(req);
+    if (authedUser?.uid) {
+      return normalizeVoterKey(`uid_${authedUser.uid}`);
     }
     const headerVoter = req.headers['x-voter-id'];
     return normalizeVoterKey(typeof headerVoter === 'string' ? headerVoter : null);
@@ -1174,12 +1177,21 @@ async function startServer(): Promise<void> {
 
   app.post('/api/roadmap/:id/upvote', async (req: Request, res: Response) => {
     try {
+      const authedUser = await adminAuth.verifyAuthenticatedUser(req);
+      if (!authedUser) {
+        res.status(401).json({
+          error: 'Please sign in with Google to upvote feature requests.',
+          requiresLogin: true,
+        });
+        return;
+      }
+
       const id = String(req.params.id || '').trim();
       if (!id || id.length > 64) {
         res.status(400).json({ error: 'Valid feature request ID is required.' });
         return;
       }
-      const voterKey = await resolveVoterKey(req);
+      const voterKey = normalizeVoterKey(`uid_${authedUser.uid}`);
       if (!voterKey) {
         res.status(400).json({ error: 'Missing valid voter identifier.' });
         return;
@@ -1208,27 +1220,30 @@ async function startServer(): Promise<void> {
 
   app.post('/api/feedback', async (req: Request, res: Response) => {
     try {
+      const authedUser = await adminAuth.verifyAuthenticatedUser(req);
+      if (!authedUser) {
+        res.status(401).json({
+          error: 'Please sign in with Google to request a new stock fetch or send a message to Admin.',
+          requiresLogin: true,
+        });
+        return;
+      }
+
       const validated = validateFeedbackSubmission(req.body);
       if (!validated.ok) {
         res.status(400).json({ error: validated.error });
         return;
       }
 
-      const [firebaseUser, voterKey] = await Promise.all([
-        adminAuth.verifyOptionalFirebaseUser(req),
-        resolveVoterKey(req),
-      ]);
-
+      const voterKey = normalizeVoterKey(`uid_${authedUser.uid}`);
       const rawAuthorName =
-        firebaseUser?.name?.trim() ||
-        firebaseUser?.email?.split('@')[0] ||
-        (typeof (req.body as { authorName?: unknown })?.authorName === 'string'
-          ? (req.body as { authorName?: string }).authorName!.trim().slice(0, 40)
-          : null);
+        authedUser.name?.trim() ||
+        authedUser.email?.split('@')[0] ||
+        null;
 
       const { item, mergedExistingRequest } = await repo.createFeedbackItem(validated.value, {
-        authorName: rawAuthorName || null,
-        authorUid: firebaseUser?.uid ?? null,
+        authorName: rawAuthorName,
+        authorUid: authedUser.uid,
         voterKey,
       });
 

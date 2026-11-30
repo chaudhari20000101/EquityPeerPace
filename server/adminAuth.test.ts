@@ -70,3 +70,47 @@ test('AdminAuthService accepts verified Firebase owner ID token and rejects unve
   assert.equal(passcodeRes.authenticated, true);
   assert.equal(passcodeRes.method, 'passcode');
 });
+
+test('AdminAuthService.verifyAuthenticatedUser rejects guests and accepts any verified user or admin session', async () => {
+  const repo = createMockRepo();
+  const service = new AdminAuthService(repo, {
+    sessionSecret: 'test-secret',
+    envPasscodeProvider: () => '',
+    adminEmailProvider: () => 'owner@example.com',
+    firebaseTokenVerifier: async (token: string) => {
+      if (token === 'hdr.member_user.sig') {
+        return {
+          uid: 'member-uid-1',
+          email: 'investor@example.com',
+          emailVerified: true,
+          name: 'Aarav Investor',
+        };
+      }
+      return null;
+    },
+  });
+
+  // Guest visitor (no Authorization header) is rejected
+  const guest = await service.verifyAuthenticatedUser(makeReq());
+  assert.equal(guest, null);
+
+  // Invalid / forged bearer token is rejected
+  const invalid = await service.verifyAuthenticatedUser(makeReq('Bearer bad.token.here'));
+  assert.equal(invalid, null);
+
+  // Regular signed-in Google user is accepted for feedback / fetch requests
+  const member = await service.verifyAuthenticatedUser(makeReq('Bearer hdr.member_user.sig'));
+  assert.ok(member);
+  assert.equal(member.kind, 'firebase');
+  assert.equal(member.uid, 'member-uid-1');
+  assert.equal(member.email, 'investor@example.com');
+  assert.equal(member.name, 'Aarav Investor');
+
+  // Admin passcode session is also accepted
+  const boot = await service.bootstrapAdmin('AdminPass999');
+  assert.equal(boot.ok, true);
+  const admin = await service.verifyAuthenticatedUser(makeReq(`Bearer ${boot.token}`));
+  assert.ok(admin);
+  assert.equal(admin.kind, 'admin');
+  assert.equal(admin.uid, 'admin_session');
+});

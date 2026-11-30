@@ -8,6 +8,7 @@ import {
   LogIn,
   LogOut,
   MessageSquarePlus,
+  Home,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
@@ -18,22 +19,40 @@ interface TopBarProps {
   onOpenDocs: () => void;
   onOpenFeedback: () => void;
   onOpenAdminModal: () => void;
+  onGoHome: () => void;
+  onNavigateSection: (sectionId: 'charts' | 'comparison' | 'guidance' | 'financials') => void;
+  onSignOut: () => void;
+  isLauncherOpen: boolean;
   adminStatus: AdminAuthStatus;
   isExtractingAny: boolean;
   peerCount: number;
 }
+
+const STUDY_SECTION_LINKS: {
+  id: 'charts' | 'comparison' | 'guidance' | 'financials';
+  label: string;
+}[] = [
+  { id: 'charts', label: 'Charts' },
+  { id: 'comparison', label: 'Peer Matrix' },
+  { id: 'guidance', label: 'Guidance' },
+  { id: 'financials', label: 'Financials' },
+];
 
 export function TopBar({
   onExtractAllGuidance,
   onOpenDocs,
   onOpenFeedback,
   onOpenAdminModal,
+  onGoHome,
+  onNavigateSection,
+  onSignOut,
+  isLauncherOpen,
   adminStatus,
   isExtractingAny,
   peerCount,
 }: TopBarProps) {
   const { isDark, toggleTheme } = useTheme();
-  const { user, authReady, isSigningIn, signInWithGoogle, signOutUser } = useAuth();
+  const { user, authReady, isSigningIn, signInWithGoogle } = useAuth();
 
   const displayName = user?.displayName?.trim() || user?.email?.split('@')[0] || 'Account';
   const shortName = displayName.split(/\s+/)[0] || displayName;
@@ -45,40 +64,52 @@ export function TopBar({
         {/* Zone 1: Single text element wordmark */}
         <a
           href="#top"
+          onClick={(e) => {
+            e.preventDefault();
+            onGoHome();
+          }}
+          data-testid="topbar-brand-home"
+          title="Go to EquityPeerPace Home / Landing Page"
           className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 rounded"
         >
           EquityPeerPace
         </a>
 
-        {/* Zone 2: 5 clean single-line navigation links */}
+        {/* Zone 2: Clean single-line navigation links */}
         <nav
           aria-label="Primary sections"
-          className="flex items-center gap-4 sm:gap-6 text-sm font-medium text-slate-600 dark:text-slate-400 overflow-x-auto"
+          className="flex items-center gap-3 sm:gap-5 text-sm font-medium text-slate-600 dark:text-slate-400 overflow-x-auto"
         >
-          <a
-            href="#charts"
-            className="hidden md:inline hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:border-slate-300 dark:hover:border-slate-600"
+          <button
+            type="button"
+            onClick={onGoHome}
+            data-testid="topbar-home-btn"
+            aria-current={isLauncherOpen ? 'page' : undefined}
+            title="Go to Home / Landing Page"
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 rounded-xs ${
+              isLauncherOpen
+                ? 'text-blue-700 dark:text-blue-400 border-blue-700 dark:border-blue-400 font-semibold'
+                : 'border-transparent hover:text-slate-900 dark:hover:text-slate-100 hover:border-slate-300 dark:hover:border-slate-600'
+            }`}
           >
-            Charts
-          </a>
-          <a
-            href="#comparison"
-            className="hidden md:inline hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:border-slate-300 dark:hover:border-slate-600"
-          >
-            Peer Matrix
-          </a>
-          <a
-            href="#guidance"
-            className="hidden md:inline hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:border-slate-300 dark:hover:border-slate-600"
-          >
-            Guidance
-          </a>
-          <a
-            href="#financials"
-            className="hidden md:inline hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:border-slate-300 dark:hover:border-slate-600"
-          >
-            Financials
-          </a>
+            <Home className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Home</span>
+          </button>
+          {peerCount > 0 &&
+            STUDY_SECTION_LINKS.map((sec) => (
+              <a
+                key={sec.id}
+                href={`#${sec.id}`}
+                data-testid={`topbar-nav-${sec.id}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  onNavigateSection(sec.id);
+                }}
+                className="hidden md:inline hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:border-slate-300 dark:hover:border-slate-600"
+              >
+                {sec.label}
+              </a>
+            ))}
           <button
             type="button"
             onClick={onOpenDocs}
@@ -116,9 +147,9 @@ export function TopBar({
               </span>
               <button
                 type="button"
-                onClick={() => void signOutUser()}
+                onClick={onSignOut}
                 data-testid="topbar-signout-btn"
-                title="Sign out of Google account"
+                title="Sign out of Google account & go to Home"
                 aria-label="Sign out"
                 className="p-1.5 text-slate-500 hover:text-red-700 dark:text-slate-400 dark:hover:text-red-400 rounded cursor-pointer transition-colors"
               >
@@ -131,7 +162,7 @@ export function TopBar({
               onClick={() => void signInWithGoogle()}
               disabled={isSigningIn}
               data-testid="topbar-signin-btn"
-              title="Sign in with Google to sync personal peer lists, chart settings, and clone public lists"
+              title="Browsing as Guest — sign in with Google to request new stock fetches, message Admin, or sync personal peer lists"
               className="inline-flex items-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
             >
               {isSigningIn ? (
@@ -139,7 +170,7 @@ export function TopBar({
               ) : (
                 <LogIn className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
               )}
-              <span>{isSigningIn ? 'Signing in…' : 'Sign In'}</span>
+              <span>{isSigningIn ? 'Signing in…' : 'Guest · Sign In'}</span>
             </button>
           )}
 

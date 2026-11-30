@@ -1,7 +1,7 @@
 # EquityPeerPace — Design Specification (DS)
 
 **Document ID:** EPP-DS-001  
-**Version:** 2.1  
+**Version:** 2.2  
 **Product:** EquityPeerPace  
 **Stack:** React 19, TypeScript, Vite, Tailwind CSS v4, Recharts 3, D3.js 7, jsPDF, Express.js, Drizzle ORM + libSQL (SQLite / Turso), Firebase Auth & Firestore, Cheerio
 
@@ -9,14 +9,16 @@
 
 ## 1. System Architecture
 
-EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant client-side IndexedDB caching, multi-user **Firebase Auth & Cloud Firestore** peer list synchronization, and a persistent **Express + Drizzle ORM (SQLite / Turso libSQL)** backend that gates live upstream market/Screener/Gemini scraping behind **Admin RBAC** while allowing fast zero-scrape reads for all visitors.
+EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant client-side IndexedDB caching, multi-user **Firebase Auth & Cloud Firestore** peer list synchronization, and a persistent **Express + Drizzle ORM (SQLite / Turso libSQL)** backend that gates live upstream market/Screener/Gemini scraping behind **Admin RBAC** and gates user submissions/upvotes behind **Authenticated User verification** while allowing fast zero-scrape Guest reads for all visitors.
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────┐
 │                        EquityPeerPace Browser SPA                          │
 │                                                                            │
-│  TopBar ──► AuthContext (Google Sign-In) + AdminAccessModal (Session & Inbox)│
-│             + CommunityFeedbackModal (Submit / Roadmap / Stock Queue)      │
+│  TopBar ──► Home Nav / Wordmark ──► handleGoHome & handleSignOutAndGoHome  │
+│             + AuthContext (firebaseConfig.ts env + public defaults)        │
+│             + AdminAccessModal (Session, Passcode/Google Owner, Inbox)     │
+│             + CommunityFeedbackModal (Login-gated Submit / Roadmap / Queue)│
 │             + ThemeContext + DocumentationModal (/docs/*.md via React AST) │
 │                                                                            │
 │  PeerStudyLauncher ◄──► Cloud & Local Persistence Layer                    │
@@ -91,29 +93,35 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 
 ---
 
-## 3. Backend API & Admin Authentication (`server.ts`, `server/adminAuth.ts`)
+## 3. Backend API & Role Verification (`server.ts`, `server/adminAuth.ts`)
 
-### 3.1 Dual Admin Verification Strategy
-1. **Firebase Google ID Token:** Verified via `firebase-admin/auth` using Google public JWKS certificates (zero privileged IAM keys required; checks `email_verified === true` and `ADMIN_EMAIL` / bootstrapped owner email).
-2. **Scrypt Passcode Token:** Compares against `ADMIN_PASSCODE` env var or first-run claimed scrypt hash stored in `app_config`, issuing an HMAC-SHA256 signed `12h` Bearer token (`role: 'admin'`).
+### 3.1 Admin & Authenticated User Verification Strategy
+1. **Admin Verification (`verifyAdminRequest`):**
+   - **Firebase Google Admin ID Token:** Verified via `firebase-admin/auth` using Google public JWKS certificates (project ID resolved via `FIREBASE_PROJECT_ID` / `VITE_FIREBASE_PROJECT_ID` / `GOOGLE_CLOUD_PROJECT` or non-secret default, zero privileged IAM keys required; enforces `email_verified === true` and `ADMIN_EMAIL` / bootstrapped owner email).
+   - **Scrypt Passcode Token:** Compares against `ADMIN_PASSCODE` env var or first-run claimed scrypt hash stored in `app_config`, issuing an HMAC-SHA256 signed `12h` Bearer token (`role: 'admin'`).
+2. **Authenticated User Verification (`verifyAuthenticatedUser`):**
+   - Accepts either any valid Firebase Authentication user ID token (resolving `uid`, `email`, `name`, `isAdmin`) OR an unlocked Admin session (`uid: 'admin_session'`), returning `null` for unauthenticated guests.
+   - Ensures all mutations on `/api/feedback` and `/api/roadmap/:id/upvote` derive `authorUid` and `voterKey` exclusively from the verified identity rather than trusting spoofable client headers.
+3. **Secret-Free Firebase Client Config (`src/lib/firebaseConfig.ts`):**
+   - Combines runtime `VITE_FIREBASE_API_KEY` (or optional gitignored local JSON loaded via `import.meta.glob`) with non-secret `DEFAULT_FIREBASE_PUBLIC_CONFIG`, cleanly returning `{ config: null, isConfigured: false }` to degrade gracefully to Guest Mode when no browser API key is present.
 
 ### 3.2 Key Express Endpoints
 
 | Method & Route | Auth | Purpose |
 | :--- | :--- | :--- |
 | `GET /api/health` | Public | Server & database driver health check (`local_sqlite` \| `turso`) |
-| `GET /api/workspace/bootstrap` | Public | Zero-scrape hydration of cached stocks, guidance, lists, settings, and admin status |
+| `GET /api/workspace/bootstrap` | Public *(Guest OK)* | Zero-scrape hydration of cached stocks, guidance, lists, settings, and admin status |
 | `GET /api/admin/status` · `POST /api/admin/bootstrap` · `POST /api/admin/login` | Public / Claim | Admin auth status check, first-run passcode claim, or passcode login |
 | `POST /api/db/import-local` | **Admin** | One-click migration of Browser IndexedDB stocks, guidance & lists into shared SQLite/Turso |
 | `POST /api/stock/refetch` | **Admin** | Granular refetch (`scope: 'fundamentals' \| 'prices' \| 'guidance' \| 'all'`) preserving other domains & archiving prior AI guidance |
-| `POST /api/peer` · `POST /api/peers` · `POST /api/guidance` | **Admin** *(live)* | Live Screener/price/Gemini fetching (cached reads bypass upstream calls) |
+| `POST /api/peer` · `POST /api/peers` · `POST /api/guidance` | **Admin** *(live)* | Live Screener/price/Gemini fetching (cached reads stay open for Guests) |
 | `GET /api/stocks/:ticker/guidance/snapshots` · `POST .../restore` | Public / **Admin** | Inspect archived AI guidance snapshots and restore any previous version |
 | `PUT /api/stocks/:ticker/guidance/manual` | Public | Save manual/document guidance entries & drivers non-destructively |
 | `POST /api/peers/import-html` · `POST /api/peer/import-price-csv` | Public | Offline Screener.in HTML parser and multi-format historical price CSV parser |
-| `GET /api/screener/market` · `GET /api/screener/market/industry` · `POST .../import-html` | Public *(cached)* | Screener.in `/market/` directory & industry constituent tables (respects `refresh` gating) |
+| `GET /api/screener/market` · `GET /api/screener/market/industry` · `POST .../import-html` | Public *(cached)* | Screener.in `/market/` directory & industry constituent tables (respects `refresh` Admin gating) |
 | `GET/POST/DELETE /api/peer-lists` · `GET/PUT /api/settings` | Public | Shared DB fallback endpoints for peer lists and default chart settings |
-| `GET /api/roadmap` · `POST /api/roadmap/:id/upvote` | Public *(voter key)* | PII-stripped public feature roadmap list & atomic upvote toggle |
-| `GET /api/stock-requests` · `POST /api/feedback` | Public | Deduplicated missing stock queue list & validated multi-category feedback submission |
+| `GET /api/roadmap` · `GET /api/stock-requests` | Public *(Guest OK)* | PII-stripped public feature roadmap list & deduplicated missing stock queue list |
+| `POST /api/feedback` · `POST /api/roadmap/:id/upvote` | **Authenticated User** *(Google / Admin)* | Login-gated feedback/message/stock-request submission & atomic upvote toggle (`401 requiresLogin` for guests) |
 | `GET/PATCH/DELETE /api/admin/inbox` · `POST .../fetch-stock` | **Admin** | Triage inbox submissions, update roadmap stage/replies, & 1-click fetch queued stocks |
 
 ---
@@ -166,7 +174,8 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 
 ## 5. Security & Safety Boundaries
 
-- **Server-Side Secrets Only:** `GEMINI_API_KEY`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and `ADMIN_PASSCODE` remain strictly in server `process.env`.
+- **Server-Side Secrets & GitHub Secret Hygiene:** `GEMINI_API_KEY`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and `ADMIN_PASSCODE` remain strictly in server `process.env`. `firebase-applet-config.json` is excluded from source control (`/.gitignore`), and the Firebase browser SDK resolves `VITE_FIREBASE_API_KEY` from environment variables / AI Studio Secrets paired with non-secret defaults (`src/lib/firebaseConfig.ts`).
+- **Token-Derived User Identity & Login-Gated Mutations:** `POST /api/feedback` and `POST /api/roadmap/:id/upvote` verify Bearer tokens via `verifyAuthenticatedUser` (`401 requiresLogin: true` for guests) and derive `authorUid`/`voterKey` strictly from the verified server identity rather than untrusted request headers.
 - **PII Stripping on Public Feedback Endpoints (`src/utils/feedback.ts`):** `stripFeedbackItemForPublicRoadmap` and `stripFeedbackItemForStockQueue` strip `contactEmail`, `authorUid`, and raw `diagnostics` before serving `/api/roadmap` or `/api/stock-requests`.
 - **Firestore RBAC (`firestore.rules` & `security_spec.md`):** Enforces default-deny global catch-all, strict field whitelists (`hasOnly`), server timestamp verification (`request.time`), PII isolation on `/users`, owner isolation on `/userSettings`, public/private boundaries on `/peerLists`, and admin escalation prevention.
 - **No Raw HTML Injection:** Documentation Modal (pure React AST) and offline HTML Snapshot viewer (`createElement` / `createElementNS` / `textContent`) never use `dangerouslySetInnerHTML`.

@@ -2,6 +2,7 @@ import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
 import {
+  DEFAULT_FIREBASE_PUBLIC_CONFIG,
   resolveFirebaseClientConfig,
   type FirebaseAppletConfig,
 } from './firebaseConfig.ts';
@@ -56,7 +57,11 @@ const optionalConfigModules = import.meta.glob<{ default: Partial<FirebaseApplet
 const localFileConfig =
   optionalConfigModules['../../firebase-applet-config.json']?.default ?? null;
 
-const resolvedFirebase = resolveFirebaseClientConfig(import.meta.env, localFileConfig);
+const resolvedFirebase = resolveFirebaseClientConfig(
+  import.meta.env,
+  localFileConfig,
+  DEFAULT_FIREBASE_PUBLIC_CONFIG,
+);
 
 export const isFirebaseConfigured = resolvedFirebase.isConfigured;
 

@@ -34,6 +34,7 @@ import {
   getLatestTtmBaseline,
   parsePeriodEndMs,
   reconcileChartPanesForAvailable,
+  shouldAdoptSavedChartPanes,
 } from './utils/valuation.ts';
 import {
   computeGuidanceCredibility,
@@ -245,6 +246,7 @@ export default function App() {
     authError,
     clearAuthError,
     signInWithGoogle,
+    signOutUser,
     getFreshIdToken,
     myPeerLists,
     publicPeerLists,
@@ -450,6 +452,51 @@ export default function App() {
     }
   }, []);
 
+  const handleGoHome = useCallback(() => {
+    setMarketExplorerModal({ open: false });
+    setFeedbackModal((prev) => ({ ...prev, open: false }));
+    setAdminModal({ open: false, reason: null, pendingAction: null });
+    setIsDocsOpen(false);
+    setHtmlImportModal({ open: false, targetTicker: null });
+    setPriceCsvModal({ open: false, targetTicker: null });
+    setExternalPromptModal((prev) => ({
+      ...prev,
+      open: false,
+      apiErrorReason: null,
+    }));
+    setActiveTrailSelection(null);
+    setValidationError(null);
+    setPeerImportNotice(null);
+    setIsLauncherOpen(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleNavigateToSection = useCallback(
+    (sectionId: 'charts' | 'comparison' | 'guidance' | 'financials') => {
+      if (peersRef.current.length === 0) return;
+      const scrollToTarget = () => {
+        const el = document.getElementById(sectionId);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+      if (isLauncherOpen) {
+        setIsLauncherOpen(false);
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(scrollToTarget);
+        });
+      } else {
+        scrollToTarget();
+      }
+    },
+    [isLauncherOpen],
+  );
+
+  const handleSignOutAndGoHome = useCallback(async () => {
+    await signOutUser();
+    setAdminTokenState(null);
+    await refreshAdminStatusFromServer(null);
+    handleGoHome();
+  }, [signOutUser, setAdminTokenState, refreshAdminStatusFromServer, handleGoHome]);
+
   // Automatically unlock/sync Admin status when signed in with the verified owner Google account
   useEffect(() => {
     let cancelled = false;
@@ -485,9 +532,11 @@ export default function App() {
     if (appliedCloudSettingsUidRef.current === user.uid) return;
     appliedCloudSettingsUidRef.current = user.uid;
 
-    if (Array.isArray(cloudChartSettings.panes) && cloudChartSettings.panes.length >= 2) {
+    if (shouldAdoptSavedChartPanes(cloudChartSettings)) {
       setPanes(cloudChartSettings.panes);
       setHasCustomizedPanes(true);
+    } else {
+      setHasCustomizedPanes(false);
     }
     setTimeframe(cloudChartSettings.timeframe);
     setFairComparison(cloudChartSettings.fairComparison);
@@ -525,13 +574,15 @@ export default function App() {
   useEffect(() => {
     if (!hasHydratedSettingsRef.current) return;
     const timer = window.setTimeout(() => {
+      const persistedPanes = hasCustomizedPanes ? panes : DEFAULT_PANES;
       const settingsPayload: UserChartSettings = {
-        panes,
+        panes: persistedPanes,
         timeframe,
         fairComparison,
         multiYAxis,
         reportingLagEnabled,
         showGuidanceOverlay,
+        hasCustomizedPanes,
       };
       if (user) {
         void saveUserChartSettingsInCloud(settingsPayload);
@@ -550,6 +601,7 @@ export default function App() {
     user,
     saveUserChartSettingsInCloud,
     panes,
+    hasCustomizedPanes,
     timeframe,
     fairComparison,
     multiYAxis,
@@ -906,9 +958,29 @@ export default function App() {
 
         if (serverBoot.chartSettings) {
           const cs = serverBoot.chartSettings;
-          if (Array.isArray(cs.panes) && cs.panes.length >= 2) {
+          if (shouldAdoptSavedChartPanes(cs)) {
             setPanes(cs.panes);
             setHasCustomizedPanes(true);
+          } else {
+            setPanes(DEFAULT_PANES);
+            setHasCustomizedPanes(false);
+            if (cs.hasCustomizedPanes !== false) {
+              // Auto-upgrade stale legacy auto-saved server settings (e.g., old 6-pane layout)
+              // to canonical 24-metric sector-adaptive defaults so the DB stays clean.
+              void fetch('/api/settings', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  chartSettings: {
+                    ...cs,
+                    panes: DEFAULT_PANES,
+                    hasCustomizedPanes: false,
+                  },
+                }),
+              }).catch(() => {
+                // Non-fatal background upgrade
+              });
+            }
           }
           setTimeframe(cs.timeframe);
           setFairComparison(cs.fairComparison);
@@ -954,7 +1026,18 @@ export default function App() {
 
   // Sync default panes cleanly for the active basket (e.g. Retail vs Banks) or reconcile custom panes without duplicates
   useEffect(() => {
-    if (peers.length === 0 || availableMetrics.length === 0) return;
+    if (peers.length === 0) {
+      if (!hasCustomizedPanes) {
+        setPanes((prev) => {
+          const same =
+            prev.length === DEFAULT_PANES.length &&
+            prev.every((p, idx) => p.metric === DEFAULT_PANES[idx]?.metric);
+          return same ? prev : DEFAULT_PANES;
+        });
+      }
+      return;
+    }
+    if (availableMetrics.length === 0) return;
     setPanes((prev) => {
       const target = hasCustomizedPanes
         ? reconcileChartPanesForAvailable(prev, availableMetrics)
@@ -2738,6 +2821,10 @@ export default function App() {
         onOpenAdminModal={() =>
           setAdminModal({ open: true, reason: null, pendingAction: null })
         }
+        onGoHome={handleGoHome}
+        onNavigateSection={handleNavigateToSection}
+        onSignOut={() => void handleSignOutAndGoHome()}
+        isLauncherOpen={isLauncherOpen || peers.length === 0}
         adminStatus={adminStatus}
         isExtractingAny={isExtractingAny}
         peerCount={peers.length}
@@ -2840,6 +2927,7 @@ export default function App() {
             publicPeerLists={publicPeerLists}
             publicGalleryLoaded={publicGalleryLoaded}
             isSignedIn={Boolean(user)}
+            isAdminAuthenticated={adminStatus.authenticated}
             currentUserId={user?.uid ?? null}
             currentUserName={user?.displayName || user?.email?.split('@')[0] || null}
             isSigningIn={isSigningIn}
@@ -2852,6 +2940,14 @@ export default function App() {
               setMarketExplorerModal({ open: true, initialTickers })
             }
             onOpenStudyList={handleOpenStudyList}
+            onRequestStockFetch={(requestedTicker) =>
+              setFeedbackModal({
+                open: true,
+                tab: 'submit',
+                category: 'stock_request',
+                ticker: requestedTicker ?? null,
+              })
+            }
             onCreatePeerList={handleCreatePeerList}
             onUpdatePeerList={handleUpdatePeerList}
             onDeletePeerList={handleDeletePeerList}
@@ -2992,6 +3088,7 @@ export default function App() {
         onRequireAdmin={(reason) =>
           setAdminModal({ open: true, reason, pendingAction: null })
         }
+        onGoHome={handleGoHome}
         onClose={() => setMarketExplorerModal({ open: false })}
         onSavePeerList={handleSaveFromMarketExplorer}
       />
@@ -3019,6 +3116,8 @@ export default function App() {
             unreadInboxCount: undefined,
             pendingStockRequestCount: undefined,
           }));
+          void refreshAdminStatusFromServer(null);
+          handleGoHome();
         }}
         onInboxCountsChange={(counts) => {
           setAdminStatus((prev) => ({
@@ -3060,6 +3159,17 @@ export default function App() {
         focalTicker={focalTicker}
         peerCount={peers.length}
         cachedPeersByTicker={cachedPeersByTicker}
+        isAdminAuthenticated={adminStatus.authenticated}
+        adminToken={adminToken}
+        onOpenAdminLogin={() => {
+          setFeedbackModal((prev) => ({ ...prev, open: false }));
+          setAdminModal({
+            open: true,
+            reason: 'Sign in with Google or unlock Admin to submit requests or fetch missing stocks.',
+            pendingAction: null,
+          });
+        }}
+        onGoHome={handleGoHome}
         onClose={() => setFeedbackModal((prev) => ({ ...prev, open: false }))}
         onOpenTickerInStudy={(selectedTicker) => {
           const nextTickers = [
@@ -3081,6 +3191,7 @@ export default function App() {
 
       <DocumentationModal
         isOpen={isDocsOpen}
+        onGoHome={handleGoHome}
         onClose={() => setIsDocsOpen(false)}
       />
 

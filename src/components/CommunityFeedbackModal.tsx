@@ -8,12 +8,16 @@ import {
   Compass,
   Database,
   FileWarning,
+  Home,
   Lightbulb,
   Loader2,
+  Lock,
+  LogIn,
   MessageSquare,
   MessageSquarePlus,
   Plus,
   Send,
+  ShieldCheck,
   Sparkles,
   TrendingUp,
   X,
@@ -47,6 +51,10 @@ interface CommunityFeedbackModalProps {
   focalTicker: string | null;
   peerCount: number;
   cachedPeersByTicker: Record<string, CompanyPeerData>;
+  isAdminAuthenticated?: boolean;
+  adminToken?: string | null;
+  onOpenAdminLogin?: () => void;
+  onGoHome?: () => void;
   onClose: () => void;
   onOpenTickerInStudy: (ticker: string) => void;
   onFeedbackSubmitted?: () => void;
@@ -100,12 +108,24 @@ export function CommunityFeedbackModal({
   focalTicker,
   peerCount,
   cachedPeersByTicker,
+  isAdminAuthenticated = false,
+  adminToken = null,
+  onOpenAdminLogin,
+  onGoHome,
   onClose,
   onOpenTickerInStudy,
   onFeedbackSubmitted,
 }: CommunityFeedbackModalProps) {
-  const { user, getFreshIdToken } = useAuth();
+  const {
+    user,
+    authError,
+    clearAuthError,
+    isSigningIn,
+    signInWithGoogle,
+    getFreshIdToken,
+  } = useAuth();
   const { isDark } = useTheme();
+  const isLoggedIn = Boolean(user || isAdminAuthenticated);
 
   const [activeTab, setActiveTab] = useState<FeedbackModalTab>(initialTab);
   const [category, setCategory] = useState<FeedbackCategory>(initialCategory);
@@ -125,6 +145,7 @@ export function CommunityFeedbackModal({
   const [roadmapItems, setRoadmapItems] = useState<PublicRoadmapItem[]>([]);
   const [roadmapLoading, setRoadmapLoading] = useState<boolean>(false);
   const [roadmapError, setRoadmapError] = useState<string | null>(null);
+  const [roadmapLoginPrompt, setRoadmapLoginPrompt] = useState<string | null>(null);
   const [roadmapStatusFilter, setRoadmapStatusFilter] = useState<RoadmapStatus | 'all'>('all');
   const [roadmapSort, setRoadmapSort] = useState<'top' | 'newest'>('top');
   const [votingId, setVotingId] = useState<string | null>(null);
@@ -145,11 +166,25 @@ export function CommunityFeedbackModal({
     setRequestedTicker(initialTicker || '');
     setSubmitError(null);
     setSubmitSuccess(null);
+    setRoadmapLoginPrompt(null);
+    setStockQueueError(null);
     setQuickFeedbackNotice(null);
     if (user?.email && !contactEmail) {
       setContactEmail(user.email);
     }
   }, [isOpen, initialTab, initialCategory, initialTicker, user?.email]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (isLoggedIn) {
+      setRoadmapLoginPrompt(null);
+      setSubmitError((prev) =>
+        prev && prev.toLowerCase().includes('sign in') ? null : prev,
+      );
+      setStockQueueError((prev) =>
+        prev && prev.toLowerCase().includes('sign in') ? null : prev,
+      );
+    }
+  }, [isLoggedIn]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -167,9 +202,11 @@ export function CommunityFeedbackModal({
     if (user) {
       const idToken = await getFreshIdToken();
       if (idToken) headers.Authorization = `Bearer ${idToken}`;
+    } else if (isAdminAuthenticated && adminToken) {
+      headers.Authorization = `Bearer ${adminToken}`;
     }
     return headers;
-  }, [user, getFreshIdToken]);
+  }, [user, getFreshIdToken, isAdminAuthenticated, adminToken]);
 
   const loadRoadmap = useCallback(
     async (sortMode = roadmapSort) => {
@@ -235,6 +272,14 @@ export function CommunityFeedbackModal({
     e.preventDefault();
     setSubmitError(null);
     setSubmitSuccess(null);
+
+    if (!isLoggedIn) {
+      setSubmitError(
+        'Please sign in with Google to request a new stock fetch or send a message to Admin.',
+      );
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -268,6 +313,7 @@ export function CommunityFeedbackModal({
       const payload = (await res.json()) as {
         ok?: boolean;
         error?: string;
+        requiresLogin?: boolean;
         mergedExistingRequest?: boolean;
         roadmapItem?: PublicRoadmapItem;
         stockRequestItem?: PublicStockRequestItem;
@@ -306,7 +352,12 @@ export function CommunityFeedbackModal({
   };
 
   const handleToggleUpvote = async (item: PublicRoadmapItem) => {
+    if (!isLoggedIn) {
+      setRoadmapLoginPrompt('Please sign in with Google to upvote feature requests.');
+      return;
+    }
     if (votingId) return;
+    setRoadmapLoginPrompt(null);
     setVotingId(item.id);
     const optimisticUpvoted = !item.hasUpvoted;
     const optimisticCount = Math.max(0, item.upvoteCount + (optimisticUpvoted ? 1 : -1));
@@ -324,7 +375,17 @@ export function CommunityFeedbackModal({
         method: 'POST',
         headers,
       });
-      const payload = (await res.json()) as { item?: PublicRoadmapItem; error?: string };
+      const payload = (await res.json()) as {
+        item?: PublicRoadmapItem;
+        error?: string;
+        requiresLogin?: boolean;
+      };
+      if (res.status === 401 || payload.requiresLogin) {
+        setRoadmapLoginPrompt(
+          payload.error || 'Please sign in with Google to upvote feature requests.',
+        );
+        throw new Error(payload.error || 'Sign in required.');
+      }
       if (!res.ok || !payload.item) {
         throw new Error(payload.error || 'Failed to save vote.');
       }
@@ -341,6 +402,10 @@ export function CommunityFeedbackModal({
 
   const handleQuickStockRequest = async (e: FormEvent) => {
     e.preventDefault();
+    if (!isLoggedIn) {
+      setStockQueueError('Please sign in with Google to request a new stock fetch.');
+      return;
+    }
     const normalized = normalizeFeedbackTicker(quickTickerInput);
     if (!normalized) {
       setStockQueueError('Enter a valid NSE/BSE ticker symbol (e.g. DMART, TATAMOTORS).');
@@ -424,14 +489,28 @@ export function CommunityFeedbackModal({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close feedback modal"
-            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded cursor-pointer"
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onGoHome && (
+              <button
+                type="button"
+                onClick={onGoHome}
+                data-testid="feedback-modal-home-btn"
+                title="Close and go to Home"
+                className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer"
+              >
+                <Home className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Home</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close feedback modal"
+              className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded cursor-pointer"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         {/* Navigation Tabs */}
@@ -501,6 +580,67 @@ export function CommunityFeedbackModal({
         <div className="flex-1 overflow-y-auto p-5 text-xs">
           {activeTab === 'submit' && (
             <form onSubmit={handleSubmitFeedback} className="space-y-4">
+              {!isLoggedIn && (
+                <div
+                  role="status"
+                  data-testid="feedback-login-required"
+                  className="p-3.5 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50/90 dark:bg-blue-950/40 text-blue-950 dark:text-blue-100 space-y-2.5"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <Lock className="w-4 h-4 shrink-0 mt-0.5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
+                    <div className="space-y-1 flex-1 min-w-0">
+                      <p className="font-semibold text-xs">
+                        Sign in required to request new stocks or message Admin
+                      </p>
+                      <p className="text-[11px] text-blue-900/90 dark:text-blue-200/90 leading-relaxed">
+                        Browsing already-fetched stocks, charts, peer matrices, and public boards is
+                        open to Guests. Sign in with Google before sending a fetch request, bug
+                        report, feature idea, or Admin message.
+                      </p>
+                      {authError && (
+                        <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-amber-800 dark:text-amber-200 font-medium">
+                          <span>{authError}</span>
+                          <button
+                            type="button"
+                            onClick={clearAuthError}
+                            className="underline shrink-0 cursor-pointer"
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pl-6">
+                    <button
+                      type="button"
+                      onClick={() => void signInWithGoogle()}
+                      disabled={isSigningIn}
+                      data-testid="feedback-google-signin-btn"
+                      className="inline-flex items-center gap-1.5 h-8 px-3.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      {isSigningIn ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      <span>{isSigningIn ? 'Signing in…' : 'Sign in with Google'}</span>
+                    </button>
+                    {onOpenAdminLogin && (
+                      <button
+                        type="button"
+                        onClick={onOpenAdminLogin}
+                        data-testid="feedback-admin-login-btn"
+                        className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium text-blue-900 dark:text-blue-200 bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-700 hover:bg-blue-50 dark:hover:bg-slate-800 rounded-md transition-colors cursor-pointer"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Or unlock Admin</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Category Selection */}
               <div className="space-y-1.5">
                 <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -760,16 +900,25 @@ export function CommunityFeedbackModal({
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || !isLoggedIn}
                   data-testid="feedback-submit-btn"
-                  className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 rounded-md cursor-pointer"
+                  title={
+                    !isLoggedIn
+                      ? 'Sign in with Google above to submit requests or messages'
+                      : undefined
+                  }
+                  className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed rounded-md cursor-pointer"
                 >
                   {submitting ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  ) : !isLoggedIn ? (
+                    <Lock className="w-3.5 h-3.5" aria-hidden="true" />
                   ) : (
                     <Send className="w-3.5 h-3.5" aria-hidden="true" />
                   )}
-                  <span>{submitting ? 'Sending…' : 'Submit'}</span>
+                  <span>
+                    {submitting ? 'Sending…' : !isLoggedIn ? 'Sign in to Submit' : 'Submit'}
+                  </span>
                 </button>
               </div>
             </form>
@@ -835,6 +984,28 @@ export function CommunityFeedbackModal({
                   </button>
                 </div>
               </div>
+
+              {roadmapLoginPrompt && !isLoggedIn && (
+                <div
+                  role="status"
+                  data-testid="roadmap-login-prompt"
+                  className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-md bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-900 dark:text-blue-200"
+                >
+                  <div className="flex items-center gap-2">
+                    <Lock className="w-3.5 h-3.5 shrink-0 text-blue-700 dark:text-blue-400" aria-hidden="true" />
+                    <span>{roadmapLoginPrompt}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void signInWithGoogle()}
+                    disabled={isSigningIn}
+                    className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded cursor-pointer disabled:opacity-60"
+                  >
+                    <LogIn className="w-3 h-3" aria-hidden="true" />
+                    <span>{isSigningIn ? 'Signing in…' : 'Sign in with Google'}</span>
+                  </button>
+                </div>
+              )}
 
               {roadmapLoading && roadmapItems.length === 0 ? (
                 <div className="py-10 flex items-center justify-center gap-2 text-slate-500">
@@ -938,10 +1109,39 @@ export function CommunityFeedbackModal({
                 onSubmit={handleQuickStockRequest}
                 className="p-3.5 rounded-md bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2.5"
               >
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100">
-                  <Compass className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
-                  <span>Request Missing NSE / BSE Stock for Admin Fetch</span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100">
+                    <Compass className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
+                    <span>Request Missing NSE / BSE Stock for Admin Fetch</span>
+                  </div>
+                  {!isLoggedIn && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-800 dark:text-blue-300">
+                      <Lock className="w-3 h-3" aria-hidden="true" />
+                      <span>Login required to submit requests</span>
+                    </span>
+                  )}
                 </div>
+                {!isLoggedIn && (
+                  <div
+                    data-testid="stock-queue-login-prompt"
+                    className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-md bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-900 dark:text-blue-200 text-[11px]"
+                  >
+                    <span>
+                      Guests can browse the queue and open cached stocks below. Sign in with Google
+                      to request a new stock fetch.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void signInWithGoogle()}
+                      disabled={isSigningIn}
+                      data-testid="stock-queue-login-btn"
+                      className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded cursor-pointer disabled:opacity-60"
+                    >
+                      <LogIn className="w-3 h-3" aria-hidden="true" />
+                      <span>{isSigningIn ? 'Signing in…' : 'Sign in with Google'}</span>
+                    </button>
+                  </div>
+                )}
                 <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="text"
@@ -949,8 +1149,9 @@ export function CommunityFeedbackModal({
                     onChange={(e) => setQuickTickerInput(e.target.value.toUpperCase())}
                     placeholder="Ticker (e.g. DMART)"
                     required
+                    disabled={!isLoggedIn}
                     data-testid="quick-stock-request-ticker"
-                    className="sm:w-40 h-8 px-2.5 text-xs font-mono uppercase bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    className="sm:w-40 h-8 px-2.5 text-xs font-mono uppercase bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-60"
                   />
                   <input
                     type="text"
@@ -958,20 +1159,23 @@ export function CommunityFeedbackModal({
                     onChange={(e) => setQuickTickerNote(e.target.value)}
                     placeholder="Optional note (e.g. Retail peer comparison)"
                     maxLength={240}
-                    className="flex-1 h-8 px-2.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    disabled={!isLoggedIn}
+                    className="flex-1 h-8 px-2.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-60"
                   />
                   <button
                     type="submit"
-                    disabled={quickSubmitting || !quickTickerInput.trim()}
+                    disabled={!isLoggedIn || quickSubmitting || !quickTickerInput.trim()}
                     data-testid="quick-stock-request-submit"
-                    className="inline-flex items-center justify-center gap-1.5 h-8 px-3.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 rounded whitespace-nowrap cursor-pointer"
+                    className="inline-flex items-center justify-center gap-1.5 h-8 px-3.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed rounded whitespace-nowrap cursor-pointer"
                   >
                     {quickSubmitting ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : !isLoggedIn ? (
+                      <Lock className="w-3.5 h-3.5" aria-hidden="true" />
                     ) : (
                       <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     )}
-                    <span>Request Fetch</span>
+                    <span>{!isLoggedIn ? 'Sign in to Request' : 'Request Fetch'}</span>
                   </button>
                 </div>
                 {quickFeedbackNotice && (

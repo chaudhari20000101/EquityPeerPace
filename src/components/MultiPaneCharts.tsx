@@ -853,7 +853,10 @@ export function MultiPaneCharts({
           focalPeer={focalPeer}
           onZoomChange={setZoomWindow}
           onResetZoom={() =>
-            setZoomWindow({ start: 0, end: Math.max(0, fullMasterTimeline.length - 1) })
+            setZoomWindow({
+              start: 0,
+              end: Math.max(0, fullMasterTimeline.length - 1),
+            })
           }
         />
       )}

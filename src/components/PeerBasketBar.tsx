@@ -760,26 +760,39 @@ export function PeerBasketBar({
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              {!adminStatus.authenticated && (
+              {adminStatus.authenticated ? (
                 <button
                   type="button"
-                  onClick={() => onRequestStockFetch(pendingTickers[0])}
-                  data-testid="request-missing-stock-btn"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-blue-800 dark:text-blue-200 bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-700 hover:bg-blue-100/60 dark:hover:bg-blue-950 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  onClick={() => onFetchMissingTickers(pendingTickers)}
+                  data-testid="fetch-missing-tickers-btn"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <MessageSquarePlus className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Request Fetch</span>
+                  <DownloadCloud className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Fetch Missing ({pendingTickers.length})</span>
                 </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onRequestStockFetch(pendingTickers[0])}
+                    data-testid="request-missing-stock-btn"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <MessageSquarePlus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Request Fetch ({pendingTickers.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onFetchMissingTickers(pendingTickers)}
+                    data-testid="fetch-missing-tickers-btn"
+                    title="Site Admin only — unlock Admin to fetch live directly"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-blue-800 dark:text-blue-200 bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-700 hover:bg-blue-100/60 dark:hover:bg-blue-950 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Lock className="w-3 h-3" aria-hidden="true" />
+                    <span>Admin Fetch</span>
+                  </button>
+                </>
               )}
-              <button
-                type="button"
-                onClick={() => onFetchMissingTickers(pendingTickers)}
-                data-testid="fetch-missing-tickers-btn"
-                className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <DownloadCloud className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Fetch Missing ({pendingTickers.length})</span>
-              </button>
             </div>
           </div>
         )}
