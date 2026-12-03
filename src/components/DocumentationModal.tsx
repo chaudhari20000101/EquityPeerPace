@@ -14,8 +14,9 @@ import fsMarkdown from '../../docs/FS.md?raw';
 import dsMarkdown from '../../docs/DS.md?raw';
 import umMarkdown from '../../docs/UM.md?raw';
 import tpMarkdown from '../../docs/TP.md?raw';
+import mcpMarkdown from '../../docs/MCP.md?raw';
 
-export type DocTabKey = 'RS' | 'FS' | 'DS' | 'UM' | 'TP';
+export type DocTabKey = 'RS' | 'FS' | 'DS' | 'UM' | 'TP' | 'MCP';
 
 interface DocDefinition {
   key: DocTabKey;
@@ -66,6 +67,14 @@ const DOCS: DocDefinition[] = [
     title: 'Test Plan',
     fileName: 'TP.md',
     content: tpMarkdown,
+  },
+  {
+    key: 'MCP',
+    shortLabel: 'MCP',
+    tabLabel: 'AI / MCP',
+    title: 'MCP Server Integration Guide',
+    fileName: 'MCP.md',
+    content: mcpMarkdown,
   },
 ];
 

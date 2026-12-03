@@ -10,14 +10,14 @@
 ## 1. Test Objectives & Quality Gates
 
 Every EquityPeerPace release must satisfy four mandatory gates prior to sign-off:
-1. **Unit Test Gate (`npx --yes tsx --test`):** 100% pass rate (`103/103` tests across `21` test files) covering financial math, guidance, drift, radar normalization, CSV export, percentile heatmap, D3 correlation math & clustering, market filtering, chart & guidance PDF exports, HTML snapshot, Firebase config resolution, feedback/PII sanitization, database repository, User & Admin Auth RBAC, Screener/price parsers, and Firestore security rules.
+1. **Unit Test Gate (`npx --yes tsx --test`):** 100% pass rate (`106/106` tests across `22` test files) covering financial math, guidance, drift, radar normalization, CSV export, percentile heatmap, D3 correlation math & clustering, market filtering, chart & guidance PDF exports, HTML snapshot, Firebase config resolution, feedback/PII sanitization, database repository, User & Admin Auth RBAC, Screener/price parsers, MCP Server tools/resources/prompts/auth, and Firestore security rules.
 2. **TypeScript & Production Build Gate (`npm run build`):** Zero compilation or bundling errors.
 3. **Static Lint Gate (`npm run lint`):** Zero TypeScript errors (`tsc --noEmit`).
 4. **Headless Browser Verification (Playwright):** Live end-to-end validation across desktop (`1440×900`) and mobile (`390×844`) viewports with zero uncaught console errors and zero horizontal overflow.
 
 ---
 
-## 2. Automated Unit Test Matrix (21 Test Files · 103 Tests)
+## 2. Automated Unit Test Matrix (22 Test Files · 106 Tests)
 
 | Suite | Module Covered | Key Test Cases |
 | :--- | :--- | :--- |
@@ -38,6 +38,7 @@ Every EquityPeerPace release must satisfy four mandatory gates prior to sign-off
 | **Server Parsers & Market Scraper** | `server/yahooFinance.test.ts`, `server/screenerParser.test.ts`, `server/screenerMarket.test.ts` | Yahoo/backup weekly grid alignment, CSV upload parsing, 1st-level Screener table extraction, `/market/` industry & company HTML parsing |
 | **Shared DB Repository & Feedback Store** | `server/db/repository.test.ts`, `server/db/feedback.test.ts` | Drizzle SQLite/libSQL CRUD for all 9 tables (`stocks`, `stock_guidance`, pre-refetch `guidance_snapshots`, `screener_market_cache`, `peer_lists`, `user_chart_settings`, `app_config`, `feedback_items`, `feature_upvotes`), atomic upvote toggle dedup, and stock queue resolution |
 | **User & Admin Auth RBAC** | `server/adminAuth.test.ts` | First-run scrypt claim, `ADMIN_PASSCODE` login, invalid passcode rejection, 12h Bearer token verification, Firebase Admin Google ID token & `email_verified` enforcement, and `verifyAuthenticatedUser` gating for signed-in Google users/Admins vs. anonymous guests |
+| **MCP Server & Auth** | `server/mcp/mcpServer.test.ts` | Timing-safe `MCP_API_KEY` + Admin token verification, guest read-only write blocking, full MCP protocol round-trip across all 27 tools, 5 resources/templates (including path-traversal protection), and 3 research prompts |
 | **Firestore Security Rules** | `firestore.rules.test.ts` | Structural & "Dirty Dozen" adversarial static/rule validations covering `/users`, `/userSettings`, `/peerLists` (`public`/`private` + `+1 cloneCount`), and `/admins` |
 
 ---
