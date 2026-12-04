@@ -1,7 +1,7 @@
 # EquityPeerPace — Functional Specification (FS)
 
 **Document ID:** EPP-FS-001  
-**Version:** 2.2  
+**Version:** 2.3  
 **Product:** EquityPeerPace  
 **Audience:** Product Owners, Engineers, QA Reviewers
 
@@ -30,12 +30,16 @@ EquityPeerPace operates as a single-page analytical workbench structured around 
 ### 2.2 Peer Study Launcher (`PeerStudyLauncher`) & `PeerBasketBar`
 - Displayed initially on the landing page when no active basket is loaded, or opened anytime via the header **Home** button / **All Peer Lists / Back to Study**:
   - **Guest Mode Read-Only Banner:** Unauthenticated visitors can browse all cached stocks, launch studies, view charts, and read community lists freely; signing in unlocks cloud sync, submitting fetch requests, messaging the admin, and roadmap upvoting.
-  - **Shared Cached Stocks Table:** Filterable workspace table of all stocks already cached in the shared DB showing **Ticker & Company**, **CMP**, **MCap**, **Latest Quarter**, **Guidance** snapshot availability, and **Last Fetched** timestamp, with `1–15` multi-select checkboxes to **Open Instant** in a new comparison study.
-  - **My Peer Lists:** Displays local and Firebase-synced personal lists with `Public` / `Private` visibility toggles, pin/unpin, inline edit, duplicate, delete, and **Sync Local Lists to Cloud** after Google Sign-In.
-  - **Public Community Gallery:** Searchable catalog of `public` Firestore peer lists shared across users, showing author name, sector tag, thesis notes, ticker cache badge (`X/Y cached`), `cloneCount`, and 1-click **Clone to My Lists** or **Open Cached / Fetch & Study**.
+  - **Shared Cached Stocks Table:** Filterable workspace table of all stocks already cached in the shared DB showing **Ticker & Company**, **CMP**, **MCap**, **Latest Quarter**, **Guidance** snapshot availability, and **Last Fetched** timestamp, with multi-select checkboxes (**1 or more** tickers, no upper limit) to **Open Instant** in a new comparison study.
+  - **Scalable Peer Group Directory (`PeerGroupDirectory` — My Peer Lists & Public Community Gallery):** Built to stay fast and navigable across **250–300+ peer groups** (from single-stock lists to 55+ stock NSE Level-4/Level-5 baskets) with up to **140-character** list names and **100-character** sector tags:
+    - **Adaptive View Modes (`Table` | `Cards`):** Automatically defaults to a compact paginated **Table** view (`25` rows/page) whenever `> 12` peer groups exist; users can switch anytime to **Cards** view (displaying wrapped 10-ticker previews + `+N more` pills without horizontal clipping).
+    - **Left Sector Facet Sidebar:** Collapsible desktop/mobile sector rail listing all distinct sectors with live group counts and instant sector filtering.
+    - **Multi-Field Instant Search (`/` shortcut), A–Z Jump Bar & Cache Readiness Chips:** Filter simultaneously by list name, sector tag, notes, ticker symbol, or company name; jump alphabetically via `A–Z` / `#`; or narrow by `All`, `Ready Instant`, `Partial`, `Uncached`, `Pinned`, and `Public`/`Private` status.
+    - **My Peer Lists vs. Public Gallery Actions:** Supports `Public`/`Private` visibility toggles, pin/unpin, inline edit, duplicate, delete, **Sync Local Lists to Cloud**, and 1-click **Clone to My Lists** (`cloneCount` increment) or **Open Instant / Open Cached / Fetch & Study**.
+  - **Quick Switcher (`Peer Lists (N)`) & Scrollable Active Basket (`PeerBasketBar`):** Clicking **`Peer Lists (N)`** opens a searchable dropdown displaying up to 40 matched peer lists with a `Ready instant only` toggle, live cache-coverage badges, and full `↑`/`↓`/`Enter` keyboard selection. When an active study holds `> 12` stocks, the active ticker chip tray automatically constrains to a scrollable container (`max-h-32 overflow-y-auto`) with no maximum ticker cap.
   - **Starter Sector Templates:** Curated presets (`Value Retail`, `IT Services`, `Diagnostics`, `QSR Chains`) showing cache coverage and contextual actions: **Open Instant** when all tickers are cached, **Open Cached (N)** + **Request** when partially cached, or **Request Fetch** / **Fetch & Study** (Admin) alongside **Save List**.
   - **Pending Unfetched Tickers Banner (`PeerBasketBar`):** When a basket contains uncached tickers and the user is not an authenticated Admin, displays **Request Fetch (N)** (routes to Feedback/Requests or prompts Google Sign-In if in Guest Mode) as the primary action with a secondary **Admin Fetch** option.
-  - **New Custom List / Load JSON / Import HTML / Explore Screener Market:** Direct creation and offline import actions.
+  - **New Custom List / Load JSON / Import HTML / Explore Screener Market:** Direct creation (accepting **1 or more** tickers with no maximum limit) and offline import actions.
 
 ### 2.3 Granular Admin-Gated Refetches (`RefetchScope`) & Session Return
 - **Admin Authentication (`AdminAccessModal`):** Supports two verification paths:
@@ -54,7 +58,7 @@ EquityPeerPace operates as a single-page analytical workbench structured around 
 - **Industry Drill-Down (`GET /api/screener/market/industry`):** Displays paginated company rows (`CMP`, `P/E`, `Mar Cap`, `Div Yld`, `NP Qtr`, `Qtr Profit Var`, `Sales Qtr`, `Qtr Sales Var`, `ROCE %`) with:
   - Click-to-sort column headers (`desc → asc → none`).
   - Expandable multi-column **Min/Max Range Filters** with removable active filter chips and quick Market Cap threshold buttons (`All`, `>= 500 Cr`, `>= 1,000 Cr`, `>= 5,000 Cr`).
-  - Selection tray (1–15 tickers) allowing 1-click **Save & Study** or **Add to Basket**.
+  - Scrollable selection tray (`max-h-24 overflow-y-auto`, **1 or more** tickers with no maximum cap) allowing 1-click **Save & Study** or **Add to Basket**.
 
 ### 2.5 Portable Workspace `.json`, Offline `.html` & Vector `.pdf` Exports
 - **Save JSON / Load JSON:** Exports/imports v2 workspace snapshots (`{ app: "EquityPeerPace", schemaVersion: 2, activeTickers, peers, guidanceByTicker, savedPeerLists }`, maintaining v1 compatibility) with strict validation.
@@ -104,7 +108,7 @@ EquityPeerPace operates as a single-page analytical workbench structured around 
   - **Lookback Switcher (`1Y` | `3Y` | `5Y` | `All`):** Filters weekly returns prior to computing pairwise correlations and updates the active date range label.
 - **Visual Ergonomics & Crosshair Focus:**
   - Continuous 5-stop diverging D3 color scale (`-1.0` crimson inverse → `0.0` slate uncorrelated → `+1.0` emerald move-together) with automatic luminance-based text contrast (`#0F172A` vs `#FFFFFF`/`#F8FAFC`).
-  - Top column ticker labels automatically rotate `-38°` with expanded top/right SVG margins whenever `> 6` peers are active (supporting up to 15 peers cleanly without clipping).
+  - Top column ticker labels automatically rotate `-38°` with expanded top/right SVG margins whenever `> 6` peers are active (supporting large multi-peer baskets cleanly without clipping).
   - Hovering any cell illuminates its crosshair row & column (`opacity: 1` while dimming off-crosshair cells to `0.45`), highlights axis labels, and updates the live **Hover Readout** (`TICKER_A × TICKER_B · Strength · Xw · r`). Clicking any cell or label focuses that company across the workbench.
 - **Basket Co-Movement Panel:** Displays **Most Correlated Pair**, **Best Diversifier (Least Correlated)**, **Basket Average Correlation** (`validPairs / totalPairs`), and the continuous diverging legend bar.
 
@@ -137,7 +141,7 @@ EquityPeerPace operates as a single-page analytical workbench structured around 
 ## 7. In-App Documentation Modal
 
 - Triggered via **Docs** in the Top Bar.
-- Renders all five `/docs/*.md` specifications (`RS`, `FS`, `DS`, `UM`, `TP`) via a safe pure-React Markdown AST renderer (zero raw HTML injection).
+- Renders all six `/docs/*.md` specifications (`RS`, `FS`, `DS`, `UM`, `TP`, `MCP`) via a safe pure-React Markdown AST renderer (zero raw HTML injection).
 - Provides document tabs, live keyword search with hit count, clickable section outline sidebar (desktop), **Copy MD**, **Download `.md`**, **Home** button (returns directly to landing page), and `Escape`/backdrop close.
 
 ---
@@ -148,4 +152,12 @@ EquityPeerPace operates as a single-page analytical workbench structured around 
   1. **Send Feedback / Bug *(Login Required)*:** Structured form supporting **Bug Report**, **Feature Request**, **Stock Fetch Request**, **Guidance Issue**, and **Message Admin**, with optional contact email and toggleable workspace diagnostics (`activeTickers`, `focalTicker`, `theme`, `peerCount`). Unauthenticated guests see an inline sign-in prompt (**Sign in with Google** / **Or unlock Admin**) with the submit button disabled (`Sign in to Submit`). Feature requests auto-seed onto the Public Roadmap with an initial creator upvote.
   2. **Feature Roadmap *(Guest Readable · Login Required to Upvote)*:** Displays non-PII feature items filtered by status (`All`, `Under Review`, `Planned`, `In Progress`, `Shipped`) and sorted by `Top Voted` or `Newest` with inline **Admin Note** replies. Clicking the upvote counter while unauthenticated triggers an inline **Sign in with Google** prompt; signed-in votes toggle atomically on the server.
   3. **Stock Request Queue *(Guest Readable · Login Required to Request)*:** Displays requested NSE/BSE tickers with aggregated request counts (`×N requests`) and current fulfillment status (`Pending Admin Fetch`, `Fetched & Cached`, `Declined`). Guests can browse the queue and click **Load in Study** on any already-cached stock, while submitting a new ticker via the quick request bar requires sign-in.
+
+---
+
+## 9. Model Context Protocol (MCP) Integration (`equitypeerpace-mcp`)
+
+- **Dual Transports:** Exposes the full EquityPeerPace analytical and database surface over stateless **Streamable HTTP** (`POST/GET/DELETE /mcp`, with public catalog discovery at `GET /api/mcp/info`) and local **stdio** (`npm run mcp`).
+- **Tools, Resources & Prompts:** Provides **27 MCP tools** (16 read-only cached analytics/query tools + 11 privileged write/fetch/import/triage tools), **5 MCP resources & URI templates** (`workspace/summary`, `metrics/catalog`, `peer-lists`, `stocks/{ticker}`, `docs/{doc}`), and **3 research prompts** (`peer-comparison-brief`, `guidance-credibility-audit`, `sector-screening-workflow`).
+- **Access Control:** HTTP callers without credentials receive read-only access to cached data and public views; write, scrape, and AI extraction tools require `Authorization: Bearer <MCP_API_KEY>` or Admin credentials (`MCP_READ_ONLY=true` optionally enforces read-only mode). See [`docs/MCP.md`](./MCP.md) for full client setup and tool catalog.
 

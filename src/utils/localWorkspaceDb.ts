@@ -158,7 +158,7 @@ export function normalizeSavedPeerList(candidate: unknown): SavedPeerList | null
   if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return null;
   const raw = candidate as Partial<SavedPeerList>;
 
-  const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 80) : '';
+  const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 140) : '';
   if (!name) return null;
 
   const tickers = Array.isArray(raw.tickers)
@@ -169,7 +169,7 @@ export function normalizeSavedPeerList(candidate: unknown): SavedPeerList | null
             .map((t) => t.trim().toUpperCase().replace(/\.(NS|BO)$/i, ''))
             .filter((t) => TICKER_PATTERN.test(t)),
         ),
-      ).slice(0, 15)
+      )
     : [];
 
   if (tickers.length === 0) return null;
@@ -199,7 +199,7 @@ export function normalizeSavedPeerList(candidate: unknown): SavedPeerList | null
   };
 
   if (typeof raw.sectorTag === 'string' && raw.sectorTag.trim()) {
-    normalized.sectorTag = raw.sectorTag.trim().slice(0, 60);
+    normalized.sectorTag = raw.sectorTag.trim().slice(0, 100);
   }
   if (typeof raw.notes === 'string' && raw.notes.trim()) {
     normalized.notes = raw.notes.trim().slice(0, 400);
@@ -748,7 +748,7 @@ export function parseWorkspaceImportJson(rawText: string): {
 
   const uniqueActive = Array.from(
     new Set(rawActiveTickers.length > 0 ? rawActiveTickers : peerTickers),
-  ).slice(0, 15);
+  );
 
   return {
     activeTickers: uniqueActive,

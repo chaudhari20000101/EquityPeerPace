@@ -78,9 +78,9 @@ When running the repository locally (pointing at your Turso cloud DB or local SQ
 | `get_financial_table` | Extracts any of the 6 Screener.in 1st-level tables (`quarters`, `profitLoss`, `balanceSheet`, `cashFlow`, `ratios`, `shareholdingQuarterly`) with optional row filter and recent column limit. |
 | `get_available_metrics` | Lists sector-adapted chart metrics for a ticker basket (e.g., Retail vs. Banks aliases and NPA/CWIP filtering) plus the 24-metric default stack. |
 | `get_metric_guide` | Returns definition, formula, investor interpretation, and in-app derivation note for any of the 66+ `MetricKey` parameters. |
-| `compare_peers` | Full Peer Comparison Matrix (1–15 stocks): TTM metrics, 5-tier percentile heatmap, 4-axis Peer Radar, 5-axis Focal vs. Peer Average Radar, guidance credibility, and optional 28-column RFC 4180 CSV export. |
-| `compute_price_correlation` | Pairwise weekly price-return Pearson correlation matrix (`1Y`, `3Y`, `5Y`, `ALL`) with `basket`, `clustered`, or `avg_corr` ordering and strongest/weakest pair insights. |
-| `get_chart_series` | Aligned weekly multi-pane chart series for up to 12 metrics with Fair Comparison Mode (0%-indexed), `+45d` reporting lag, multi-peer guidance overlays, and per-peer Y-axis domains. |
+| `compare_peers` | Full Peer Comparison Matrix (1 or more stocks, no maximum cap): TTM metrics, 5-tier percentile heatmap, 4-axis Peer Radar, 5-axis Focal vs. Peer Average Radar, guidance credibility, and optional 28-column RFC 4180 CSV export. |
+| `compute_price_correlation` | Pairwise weekly price-return Pearson correlation matrix across 2+ stocks (`1Y`, `3Y`, `5Y`, `ALL`) with `basket`, `clustered`, or `avg_corr` ordering and strongest/weakest pair insights. |
+| `get_chart_series` | Aligned weekly multi-pane chart series for 1 or more tickers (no maximum cap) across up to 12 metrics with Fair Comparison Mode (0%-indexed), `+45d` reporting lag, multi-peer guidance overlays, and per-peer Y-axis domains. |
 | `analyze_guidance` | Full management guidance intelligence: entries, Q1→Q4 revision trails, unit drivers, promise-vs-delivery credibility scorecard, reliability heatmap, drift bias series, projected P&L columns, and archived snapshots. |
 | `generate_guidance_prompt` | Generates EquityPeerPace’s structured deep-research prompt for 1–10 stocks so any external AI tool outputs import-ready guidance JSON. |
 | `browse_screener_market` | Searches and sorts cached Screener.in industries (~188 sectors). Optional `refresh=true` fetches live (requires write access). |
@@ -99,7 +99,7 @@ When running the repository locally (pointing at your Turso cloud DB or local SQ
 | `restore_guidance_snapshot` | Restores an archived pre-refetch AI guidance snapshot while keeping manual/document entries intact. |
 | `import_price_csv` | Parses historical Date/Close CSV text into weekly closes and saves to a cached stock. |
 | `import_screener_html` | Parses saved Screener.in company HTML into 1st-level financial tables and updates the shared database. |
-| `save_peer_list` | Creates or updates a saved peer list (1–15 sanitized NSE/BSE tickers). |
+| `save_peer_list` | Creates or updates a saved peer list (1 or more sanitized NSE/BSE tickers with no maximum cap; `name` up to 140 chars, `sectorTag` up to 100 chars). |
 | `delete_peer_list` | Deletes a saved peer list by ID. |
 | `update_chart_settings` | Updates chart timeframe, toggles, custom pane stack, or resets to the canonical 24-metric default stack. |
 | `submit_feedback` | Submits a structured bug report, feature request, stock fetch request, or guidance correction. |

@@ -1,7 +1,7 @@
 # EquityPeerPace — User Manual (UM)
 
 **Document ID:** EPP-UM-001  
-**Version:** 2.2  
+**Version:** 2.3  
 **Product:** EquityPeerPace — Indian Equity Peer Comparison Workbench
 
 ---
@@ -18,14 +18,19 @@
 
 ## 2. Study Launcher, Google Sign-In & Screener Market Discovery
 
-### My Peer Lists, Public Gallery & Shared Cached Stocks
-- **My Peer Lists:** Create custom lists via **New Custom List** or click **Save List** next to your active basket. Choose **Public** (visible in the Community Gallery under your display name) or **Private** (visible strictly to your signed-in Google account). Pin favorite lists to the top, edit tickers/notes inline, or click **Sync Local Lists to Cloud** after signing in.
-- **Public Community Gallery:** Search curated lists published by other users, check how many tickers are already cached (`X/Y cached`), click **Clone** to copy a list to your workspace, or open it immediately in study mode.
-- **Shared Cached Stocks:** Search any stock already stored in the shared DB, check `1–15` tickers, and click **Open Instant** as a Guest or signed-in user with zero external scraping.
+### My Peer Lists (Scalable 250+ Group Directory), Public Gallery & Shared Cached Stocks
+- **My Peer Lists & Large Peer Group Directory:** Create single-stock or multi-stock peer groups (no maximum stock limit; list names up to 140 characters and sector tags up to 100 characters) via **New Custom List** or **Save List**. When your workspace contains dozens or hundreds of peer groups (e.g., 250+ NSE sector groups):
+  - **Table & Cards Views:** Lists automatically switch to a compact paginated **Table** view (`25` per page) once you have more than 12 groups, with a 1-click toggle back to **Cards** view.
+  - **Left Sector Sidebar & A–Z Jump Bar:** Click any sector in the left rail (with live group counts and a sector filter box) or tap a letter in the **A–Z** bar to jump straight to a sub-industry.
+  - **Instant Multi-Field Search (`/`):** Press `/` anywhere on the launcher to search by peer group name, sector, notes, ticker symbol, or company name, and refine by **Cache Readiness** (`All`, `Ready Instant`, `Partial`, `Uncached`, `Pinned`, `Public`/`Private`).
+  - **Quick Switcher (`Peer Lists (N)`):** From the top control bar inside any active study, click **`Peer Lists (N)`** to search across all saved groups, toggle **`Ready instant only`**, and navigate with `↑` / `↓` + `Enter`.
+  - **Cloud Sync & Privacy:** Choose **Public** (visible in the Community Gallery under your display name) or **Private** (visible strictly to your signed-in Google account), pin favorites, edit inline, or click **Sync Local Lists to Cloud** after signing in.
+- **Public Community Gallery:** Search curated lists published by other users using the same scalable directory controls, check how many tickers are already cached (`X/Y cached`), click **Clone** to copy a list to your workspace, or open it immediately in study mode.
+- **Shared Cached Stocks:** Search any stock already stored in the shared DB, check **1 or more** tickers (no upper limit), and click **Open Instant** as a Guest or signed-in user with zero external scraping.
 
 ### Discovering Peers via Screener Market
 1. Click **Screener Market** in the toolbar or launcher to view ~188 Screener.in industries sorted by Total Market Cap, ROCE %, Sales Growth %, Median P/E, 1Y Return, or Company Count.
-2. Click any industry to inspect its constituent companies. Click any numeric column header (`CMP`, `P/E`, `Mar Cap`, `ROCE %`, `Qtr Profit Var`, etc.) to sort, apply **Min/Max Range Filters** or quick Market Cap filters (`>= 500 Cr`, `>= 1,000 Cr`, `>= 5,000 Cr`), and check 1 to 15 stocks.
+2. Click any industry to inspect its constituent companies. Click any numeric column header (`CMP`, `P/E`, `Mar Cap`, `ROCE %`, `Qtr Profit Var`, etc.) to sort, apply **Min/Max Range Filters** or quick Market Cap filters (`>= 500 Cr`, `>= 1,000 Cr`, `>= 5,000 Cr`), and check **1 or more** stocks (the selection tray scrolls cleanly for large baskets with no maximum cap).
 3. Click **Save & Study** to save the peer list and launch immediately—or use **Import Industry HTML** if Screener.in throttles live requests.
 
 ---
@@ -33,7 +38,7 @@
 ## 3. Managing Your Basket, Admin Refetches & Backups
 
 ### Adding Tickers & Opening Cached Studies
-- **Add Tickers:** Type 1 to 15 NSE/BSE symbols (comma or space separated, e.g., `TRENT, DMART, TCS`) and click **Add Stock**. Tickers already in the shared DB or local IndexedDB open instantaneously; missing tickers queue on demand (requires Admin unlock for live upstream fetches).
+- **Add Tickers:** Type **1 or more** NSE/BSE symbols (comma or space separated, e.g., `TRENT` for a single-stock deep dive or `TRENT, DMART, TCS, ...` for a large sector basket—with no maximum cap) and click **Add Stock**. When a basket exceeds 12 tickers, the ticker chip bar scrolls cleanly in place. Tickers already in the shared DB or local IndexedDB open instantaneously; missing tickers queue on demand (requires Admin unlock for live upstream fetches).
 - **Focus a Company:** Click any ticker chip in the active basket, any row in the Peer Matrix, any Radar chip, or any cell/label in the D3 Correlation Matrix to highlight that stock across all sections and open its Screener statements.
 
 ### Admin Unlock & Granular Refetches (`Fundamentals` / `Prices` / `Guidance` / `All`)
@@ -104,7 +109,15 @@ The **Side-by-Side Peer Matrix** section (`#comparison`) provides two synchroniz
 
 ---
 
-## 8. Troubleshooting
+## 8. Connecting AI Assistants via MCP (`Docs → MCP`)
+
+- **Model Context Protocol (`equitypeerpace-mcp`):** Connect Claude Desktop, Cursor, VS Code Copilot, Windsurf, or custom AI agents directly to EquityPeerPace to query cached stocks, financial tables, peer matrices, weekly correlations, chart series, and management guidance—or (with authorization) trigger live scrapes, AI guidance extraction, and peer list updates.
+- **Remote Streamable HTTP (`/mcp`):** Point your MCP client to `https://<your-app-host>/mcp` (or `http://localhost:3000/mcp`). Leave headers blank for **read-only** access to cached analytics, or pass `Authorization: Bearer <MCP_API_KEY>` (configured in server environment secrets) for full write and live-fetch capabilities.
+- **Local Stdio (`npm run mcp`):** For local desktop clients such as Claude Desktop, run `npm run --silent mcp` inside your repository folder. Open **`Docs → MCP`** in the Top Bar for copy-paste client configs and the full 27-tool reference.
+
+---
+
+## 9. Troubleshooting
 
 | Symptom | Cause | Resolution |
 | :--- | :--- | :--- |

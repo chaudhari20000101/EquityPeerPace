@@ -1,9 +1,9 @@
 # EquityPeerPace — Design Specification (DS)
 
 **Document ID:** EPP-DS-001  
-**Version:** 2.2  
+**Version:** 2.3  
 **Product:** EquityPeerPace  
-**Stack:** React 19, TypeScript, Vite, Tailwind CSS v4, Recharts 3, D3.js 7, jsPDF, Express.js, Drizzle ORM + libSQL (SQLite / Turso), Firebase Auth & Firestore, Cheerio
+**Stack:** React 19, TypeScript, Vite, Tailwind CSS v4, Recharts 3, D3.js 7, jsPDF, Express.js, Model Context Protocol (`@modelcontextprotocol/sdk`), Drizzle ORM + libSQL (SQLite / Turso), Firebase Auth & Firestore, Cheerio
 
 ---
 
@@ -22,7 +22,9 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 │             + ThemeContext + DocumentationModal (/docs/*.md via React AST) │
 │                                                                            │
 │  PeerStudyLauncher ◄──► Cloud & Local Persistence Layer                    │
-│  & PeerBasketBar        ├── Shared Server Hydration (/api/workspace/bootstrap)
+│  ├── PeerGroupDirectory (250+ lists · Table/Cards · Sector Rail · A–Z)     │
+│  └── PeerBasketBar (Searchable Quick Switcher · Scrollable 1+ Stock Tray)  │
+│                         ├── Shared Server Hydration (/api/workspace/bootstrap)
 │                         ├── Firebase Auth + Firestore (/users, /userSettings,│
 │                         │   /peerLists public & private galleries, /admins) │
 │                         ├── IndexedDB v2 (equitypeerpace-local-db)         │
@@ -41,13 +43,16 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 │   ├── ScreenerMarketExplorerModal (~188 Industries + Range Filters)        │
 │   └── ScreenerTables (1st-Level Tables + Up to 3Y Projected P&L)           │
 └───────────────────────────────┬────────────────────────────────────────────┘
-                                │ REST JSON + Admin Bearer Token
+                                │ REST JSON + Admin Bearer / Streamable HTTP MCP
                                 ▼
 ┌────────────────────────────────────────────────────────────────────────────┐
 │                  Express Server + Drizzle ORM (Port 3000)                  │
 │  • Shared DB (server/db/): Local SQLite (./data/equitypeerpace.db)         │
 │    or Turso Cloud (TURSO_DATABASE_URL + TURSO_AUTH_TOKEN)                  │
-│  • Admin Auth (server/adminAuth.ts): Firebase Google JWKS + Scrypt Token   │
+│  • Admin & MCP Auth (server/adminAuth.ts, server/mcp/auth.ts):             │
+│    Firebase Google JWKS · Scrypt Token · Timing-Safe MCP_API_KEY           │
+│  • MCP Server (server/mcp/): /mcp Streamable HTTP · /api/mcp/info · stdio  │
+│    (27 Tools · 5 Resources & Templates · 3 Research Prompts)               │
 │  • Upstream Engines: Screener Parser · Yahoo→Moneycontrol→Groww · Gemini   │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -76,7 +81,7 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 | :--- | :--- | :--- |
 | `/users/{userId}` | Strictly Owner or verified Admin (`list: false`, PII-isolated) | `{ uid, displayName, email, photoURL?, createdAt, updatedAt }` |
 | `/userSettings/{userId}` | Strictly Owner-only (`ownerId == userId == request.auth.uid`) | `{ ownerId, timeframe, fairComparison, multiYAxis, reportingLagEnabled, showGuidanceOverlay, paneMetrics (1..48), updatedAt }` |
-| `/peerLists/{listId}` | `public` readable by all; `private` strictly Owner/Admin; `cloneCount == 0` on create; owner edit OR public `+1 cloneCount` increment on update | `{ id, ownerId, ownerName, name, tickers (1..15), sectorTag?, notes?, sourceIndustryPath?, sourceIndustryName?, visibility ('public' \| 'private'), pinned, cloneCount, createdAt, updatedAt }` |
+| `/peerLists/{listId}` | `public` readable by all; `private` strictly Owner/Admin; `cloneCount == 0` on create; owner edit OR public `+1 cloneCount` increment on update | `{ id, ownerId, ownerName, name (1..140), tickers (1+, no max cap), sectorTag? (0..100), notes? (0..400), sourceIndustryPath?, sourceIndustryName?, visibility ('public' \| 'private'), pinned, cloneCount, createdAt, updatedAt }` |
 | `/admins/{userId}` | Admin-managed (`create/delete: isAdmin()`, `list: false`, prevents self-escalation) | `{ uid, grantedAt }` |
 
 ### 2.3 Browser IndexedDB Schema (`equitypeerpace-local-db`, Version 2)
@@ -123,6 +128,8 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 | `GET /api/roadmap` · `GET /api/stock-requests` | Public *(Guest OK)* | PII-stripped public feature roadmap list & deduplicated missing stock queue list |
 | `POST /api/feedback` · `POST /api/roadmap/:id/upvote` | **Authenticated User** *(Google / Admin)* | Login-gated feedback/message/stock-request submission & atomic upvote toggle (`401 requiresLogin` for guests) |
 | `GET/PATCH/DELETE /api/admin/inbox` · `POST .../fetch-stock` | **Admin** | Triage inbox submissions, update roadmap stage/replies, & 1-click fetch queued stocks |
+| `POST/GET/DELETE /mcp` | Public *(read-only)* / **`MCP_API_KEY` or Admin** *(write)* | Stateless Streamable HTTP Model Context Protocol server (`equitypeerpace-mcp`) exposing 27 tools, 5 resources/templates, and 3 prompts |
+| `GET /api/mcp/info` | Public | Returns live MCP transport metadata, tool catalog, and read/write auth mode |
 
 ---
 
@@ -136,7 +143,7 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 4. **D3 SVG Matrix Rendering & Transitions:**
    - Uses `d3.scaleBand` for rows/columns with `300ms` `d3.easeCubicOut` transitions triggered strictly when `orderedTickers` changes (`prevOrderKeyRef`).
    - Uses a continuous 5-stop `d3.scaleLinear` diverging palette (`[-1, -0.45, 0, 0.45, 1]`) tuned separately for Light and Dark modes, plus luminance contrast (`pickContrastTextColor`: `0.299R + 0.587G + 0.114B > 0.58 → #0F172A`, else `#FFFFFF`/`#F8FAFC`).
-   - Automatically rotates top column labels `-38°` (`margin.top = 74`, `margin.right = 58`) when $N > 6$ peers so up to 15 tickers fit with zero edge clipping.
+   - Automatically rotates top column labels `-38°` (`margin.top = 74`, `margin.right = 58`) when $N > 6$ peers so large multi-peer baskets fit with zero edge clipping.
    - Hovering applies crosshair focus (`opacity: 1` for active row/column, `0.45` elsewhere) and updates live hover pair metrics.
 5. **Ordering Modes (`computeCorrelationTickerOrder`):**
    - `basket`: Original basket order.
@@ -167,15 +174,18 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 
 ### 4.6 Sector-Adaptive Charts, Screener Filters, PDF & HTML Snapshot Exports
 - **24-Metric Default Stack (`src/utils/valuation.ts`):** Sector-adaptive defaults filtering bank NPA panes vs. non-bank CWIP/Inventory Days/EV-EBITDA panes, with **13Q → Next 4Q** default zoom, **How it's derived** banners, and searchable **Metric Guide Popups** (`src/utils/metricGuides.ts`).
+- **Scalable Peer Group Catalog Indexing (`src/utils/peerListCatalog.ts`):** Pure indexing, filtering, and pagination engine powering `PeerGroupDirectory` and `PeerBasketBar` Quick Switcher across 250–300+ peer groups—providing sector facet extraction with counts (`buildSectorFacets`), alphabetical buckets (`buildAlphaBuckets`, `A–Z` + `#`), cache readiness statistics (`computePeerListCacheStats`: `ready` / `partial` / `uncached`), multi-field search (list name, sector tag, notes, ticker symbols, and cached company names), deterministic sorting (`pinned_updated`, `name_asc`, `readiness`, `size_desc`, `clones_desc`), and 25-row pagination (`paginateItems`).
 - **Screener Market Filtering (`src/utils/screenerMarketFilter.ts`):** Multi-column Min/Max numeric range filtering and nulls-last sorting across Screener.in industry & company tables.
+- **Model Context Protocol Server (`server/mcp/createMcpServer.ts`, `auth.ts`, `stdio.ts`):** Reuses the exact shared Drizzle repository and `src/utils/*` pure analytical engines over `@modelcontextprotocol/sdk` (`StreamableHTTPServerTransport` & `StdioServerTransport`) with Zod schema validation, unlimited-size `tickers` arrays (`min(1)`), `140`-char name / `100`-char sectorTag limits, and path-traversal guards on `equitypeerpace://docs/{doc}`.
 - **Read-Only HTML Snapshot (`src/utils/htmlSnapshotExport.ts`) & Vector PDFs (`src/utils/pdfChartExport.ts`, `src/utils/guidancePdfExport.ts`):** Pure `jsPDF` vector multi-page exports (`pdfChartExport.ts` A4 landscape charts; `guidancePdfExport.ts` A4 portrait company guidance, Q1→Q4 revision trails, drivers, & archived AI snapshots with `sanitizePdfText` WinAnsi safety) and zero-CDN, XSS-hardened `<script type="application/json">` HTML snapshot (`serializeJsonForScriptTag`, `sanitizeHttpUrl`).
 
 ---
 
 ## 5. Security & Safety Boundaries
 
-- **Server-Side Secrets & GitHub Secret Hygiene:** `GEMINI_API_KEY`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and `ADMIN_PASSCODE` remain strictly in server `process.env`. `firebase-applet-config.json` is excluded from source control (`/.gitignore`), and the Firebase browser SDK resolves `VITE_FIREBASE_API_KEY` from environment variables / AI Studio Secrets paired with non-secret defaults (`src/lib/firebaseConfig.ts`).
+- **Server-Side Secrets & GitHub Secret Hygiene:** `GEMINI_API_KEY`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `ADMIN_PASSCODE`, and `MCP_API_KEY` remain strictly in server `process.env`. `firebase-applet-config.json` is excluded from source control (`/.gitignore`), and the Firebase browser SDK resolves `VITE_FIREBASE_API_KEY` from environment variables / AI Studio Secrets paired with non-secret defaults (`src/lib/firebaseConfig.ts`).
+- **MCP Strict Read/Write Separation (`server/mcp/auth.ts`):** Unauthenticated HTTP `/mcp` callers are restricted to the 16 read-only cached analytics tools and public resources; privileged write/scrape/AI tools verify `MCP_API_KEY` via constant-time `crypto.timingSafeEqual` or verified Admin credentials (`MCP_READ_ONLY=true` globally disables writes when enabled).
 - **Token-Derived User Identity & Login-Gated Mutations:** `POST /api/feedback` and `POST /api/roadmap/:id/upvote` verify Bearer tokens via `verifyAuthenticatedUser` (`401 requiresLogin: true` for guests) and derive `authorUid`/`voterKey` strictly from the verified server identity rather than untrusted request headers.
 - **PII Stripping on Public Feedback Endpoints (`src/utils/feedback.ts`):** `stripFeedbackItemForPublicRoadmap` and `stripFeedbackItemForStockQueue` strip `contactEmail`, `authorUid`, and raw `diagnostics` before serving `/api/roadmap` or `/api/stock-requests`.
-- **Firestore RBAC (`firestore.rules` & `security_spec.md`):** Enforces default-deny global catch-all, strict field whitelists (`hasOnly`), server timestamp verification (`request.time`), PII isolation on `/users`, owner isolation on `/userSettings`, public/private boundaries on `/peerLists`, and admin escalation prevention.
+- **Firestore RBAC (`firestore.rules` & `security_spec.md`):** Enforces default-deny global catch-all, strict field whitelists (`hasOnly`), server timestamp verification (`request.time`), PII isolation on `/users`, owner isolation on `/userSettings`, public/private boundaries on `/peerLists` (allowing 1+ tickers, `name <= 140`, `sectorTag <= 100`), and admin escalation prevention.
 - **No Raw HTML Injection:** Documentation Modal (pure React AST) and offline HTML Snapshot viewer (`createElement` / `createElementNS` / `textContent`) never use `dangerouslySetInnerHTML`.

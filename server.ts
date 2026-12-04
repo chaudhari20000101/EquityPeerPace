@@ -63,7 +63,6 @@ const PORT = Number.parseInt(process.env.PORT || '3000', 10);
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 const BATCH_PACING_DELAY_MS = 1500;
-const MAX_HTML_IMPORT_FILES = 15;
 
 function sleepMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -507,13 +506,6 @@ async function startServer(): Promise<void> {
         return;
       }
 
-      if (body.files.length > MAX_HTML_IMPORT_FILES) {
-        res.status(400).json({
-          error: `Upload up to ${MAX_HTML_IMPORT_FILES} saved Screener.in HTML files at once.`,
-        });
-        return;
-      }
-
       const range = parseRangeParam(body.range);
       const isAdmin = await adminAuth.isRequestAuthenticatedAsync(req);
       const shouldFetchYahoo = body.fetchYahooPrices !== false && isAdmin;
@@ -709,7 +701,7 @@ async function startServer(): Promise<void> {
       };
 
       if (!Array.isArray(body?.tickers)) {
-        res.status(400).json({ error: 'Provide an array of 1 to 15 Indian ticker symbols.' });
+        res.status(400).json({ error: 'Provide an array of Indian ticker symbols.' });
         return;
       }
 
@@ -726,8 +718,8 @@ async function startServer(): Promise<void> {
         if (!uniqueTickers.includes(clean)) uniqueTickers.push(clean);
       }
 
-      if (uniqueTickers.length < 1 || uniqueTickers.length > 15) {
-        res.status(400).json({ error: 'Provide between 1 and 15 valid Indian ticker symbols.' });
+      if (uniqueTickers.length < 1) {
+        res.status(400).json({ error: 'Provide at least 1 valid Indian ticker symbol.' });
         return;
       }
 
@@ -1079,7 +1071,7 @@ async function startServer(): Promise<void> {
       const saved = await repo.upsertPeerList(body);
       if (!saved) {
         res.status(400).json({
-          error: 'Provide a valid list name and between 1 and 15 Indian stock tickers.',
+          error: 'Provide a valid list name and at least 1 valid Indian stock ticker.',
         });
         return;
       }

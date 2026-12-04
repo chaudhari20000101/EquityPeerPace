@@ -207,7 +207,7 @@ function requireWriteAccess(access: McpAccessContext, actionName: string): ToolT
   );
 }
 
-function cleanTickersList(rawTickers: string[], maxCount = 15): string[] {
+function cleanTickersList(rawTickers: string[], maxCount?: number): string[] {
   const seen = new Set<string>();
   const clean: string[] = [];
   for (const raw of rawTickers) {
@@ -215,7 +215,7 @@ function cleanTickersList(rawTickers: string[], maxCount = 15): string[] {
     if (!t || seen.has(t)) continue;
     seen.add(t);
     clean.push(t);
-    if (clean.length >= maxCount) break;
+    if (maxCount !== undefined && clean.length >= maxCount) break;
   }
   return clean;
 }
@@ -262,7 +262,7 @@ async function resolveCachedPeers(
   repo: WorkspaceRepository,
   rawTickers: string[],
 ): Promise<{ peers: CompanyPeerData[]; missingTickers: string[] }> {
-  const tickers = cleanTickersList(rawTickers, 15);
+  const tickers = cleanTickersList(rawTickers);
   const loaded = await Promise.all(tickers.map((t) => repo.getStock(t)));
   const peers: CompanyPeerData[] = [];
   const missingTickers: string[] = [];
@@ -578,7 +578,6 @@ export function createEquityPeerPaceMcpServer(deps: McpServerDeps): McpServer {
       inputSchema: {
         tickers: z
           .array(z.string().min(1).max(30))
-          .max(15)
           .optional()
           .describe('Optional cached tickers; if omitted, returns the full global catalog of 66+ metrics'),
       },
@@ -693,13 +692,12 @@ export function createEquityPeerPaceMcpServer(deps: McpServerDeps): McpServer {
     {
       title: 'Compare Peer Group Matrix, Heatmap & Radars',
       description:
-        'Runs EquityPeerPace’s full peer comparison engine for 1 to 15 cached stocks: TTM financial metrics, 5-tier peer percentile heatmap scores, 4-axis Peer Radar, 5-axis Focal vs. Peer Average Radar, management guidance credibility summary, and optional RFC 4180 CSV export.',
+        'Runs EquityPeerPace’s full peer comparison engine for 1 or more cached stocks: TTM financial metrics, 5-tier peer percentile heatmap scores, 4-axis Peer Radar, 5-axis Focal vs. Peer Average Radar, management guidance credibility summary, and optional RFC 4180 CSV export.',
       inputSchema: {
         tickers: z
           .array(z.string().min(1).max(30))
           .min(1)
-          .max(15)
-          .describe('1 to 15 cached NSE/BSE tickers to compare'),
+          .describe('1 or more cached NSE/BSE tickers to compare'),
         focalTicker: z
           .string()
           .max(30)
@@ -799,13 +797,12 @@ export function createEquityPeerPaceMcpServer(deps: McpServerDeps): McpServer {
     {
       title: 'Compute Weekly Price Correlation Matrix',
       description:
-        'Calculates pairwise Pearson correlation coefficients (r) on aligned weekly close-to-close percentage returns across 2 to 15 cached stocks, including strongest/weakest pairs, average correlation, and clustered ordering.',
+        'Calculates pairwise Pearson correlation coefficients (r) on aligned weekly close-to-close percentage returns across 2 or more cached stocks, including strongest/weakest pairs, average correlation, and clustered ordering.',
       inputSchema: {
         tickers: z
           .array(z.string().min(1).max(30))
           .min(2)
-          .max(15)
-          .describe('2 to 15 cached tickers'),
+          .describe('2 or more cached tickers'),
         window: z
           .enum(['1Y', '3Y', '5Y', 'ALL'])
           .optional()
@@ -860,13 +857,12 @@ export function createEquityPeerPaceMcpServer(deps: McpServerDeps): McpServer {
     {
       title: 'Get Aligned Synchronized Chart Series',
       description:
-        'Generates aligned weekly time-series data for one or more metrics across 1 to 15 cached stocks, supporting Fair Comparison Mode (0%-indexed), +45d reporting lag, multi-peer guidance overlays, and per-peer Y-axis domains.',
+        'Generates aligned weekly time-series data for one or more metrics across 1 or more cached stocks, supporting Fair Comparison Mode (0%-indexed), +45d reporting lag, multi-peer guidance overlays, and per-peer Y-axis domains.',
       inputSchema: {
         tickers: z
           .array(z.string().min(1).max(30))
           .min(1)
-          .max(15)
-          .describe('1 to 15 cached stock tickers'),
+          .describe('1 or more cached stock tickers'),
         metrics: z
           .array(z.string().min(1).max(40))
           .min(1)
@@ -1372,12 +1368,12 @@ export function createEquityPeerPaceMcpServer(deps: McpServerDeps): McpServer {
     {
       title: 'Create or Update Saved Peer List',
       description:
-        'Creates or updates a saved peer basket (1 to 15 NSE/BSE tickers) in the shared database. Requires write access.',
+        'Creates or updates a saved peer basket (1 or more NSE/BSE tickers) in the shared database. Requires write access.',
       inputSchema: {
         id: z.string().max(128).optional().describe('Optional existing list ID to update (omit to create new)'),
-        name: z.string().min(1).max(80).describe('Peer list name (e.g. "Value Retail India")'),
-        tickers: z.array(z.string().min(1).max(30)).min(1).max(15).describe('1 to 15 NSE/BSE tickers'),
-        sectorTag: z.string().max(60).optional().describe('Optional sector label'),
+        name: z.string().min(1).max(140).describe('Peer list name (e.g. "Value Retail India")'),
+        tickers: z.array(z.string().min(1).max(30)).min(1).describe('1 or more NSE/BSE tickers'),
+        sectorTag: z.string().max(100).optional().describe('Optional sector label'),
         notes: z.string().max(400).optional().describe('Optional study thesis/notes'),
         visibility: z.enum(['public', 'private']).optional().describe('List visibility (default public)'),
         pinned: z.boolean().optional().describe('Pin list to top of gallery'),
@@ -1388,16 +1384,16 @@ export function createEquityPeerPaceMcpServer(deps: McpServerDeps): McpServer {
       const denied = requireWriteAccess(access, 'save_peer_list');
       if (denied) return denied;
 
-      const cleanTickers = cleanTickersList(tickers, 15);
+      const cleanTickers = cleanTickersList(tickers);
       if (cleanTickers.length === 0) {
         return errText('Provide at least 1 valid stock ticker.');
       }
 
       const saved = await repo.upsertPeerList({
         ...(id?.trim() ? { id: id.trim() } : {}),
-        name: name.trim().slice(0, 80),
+        name: name.trim().slice(0, 140),
         tickers: cleanTickers,
-        ...(sectorTag?.trim() ? { sectorTag: sectorTag.trim().slice(0, 60) } : {}),
+        ...(sectorTag?.trim() ? { sectorTag: sectorTag.trim().slice(0, 100) } : {}),
         ...(notes?.trim() ? { notes: notes.trim().slice(0, 400) } : {}),
         visibility: visibility === 'private' ? 'private' : 'public',
         pinned: Boolean(pinned),

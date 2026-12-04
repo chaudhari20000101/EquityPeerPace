@@ -211,3 +211,25 @@ test('savedPeerLists round-trip through workspace JSON export/import and sort pi
   assert.equal(formatFetchDateShort(null), 'Not fetched');
 });
 
+test('saved peer lists and workspace snapshots support more than 15 tickers without truncation', () => {
+  const manyTickers = Array.from({ length: 25 }, (_, i) => `STOCK${i + 1}`);
+  const normalized = normalizeSavedPeerList({
+    name: 'Nifty Retail & Consumer Broad',
+    tickers: manyTickers,
+  });
+  assert.ok(normalized);
+  assert.equal(normalized.tickers.length, 25);
+  assert.equal(normalized.tickers[24], 'STOCK25');
+
+  const rawJson = createWorkspaceExportJson({
+    activeTickers: manyTickers,
+    peersByTicker: { STOCK1: makeSamplePeer('STOCK1') },
+    guidanceByTicker: {},
+    savedPeerLists: [normalized],
+  });
+  const parsed = parseWorkspaceImportJson(rawJson);
+  assert.equal(parsed.activeTickers.length, 25);
+  assert.equal(parsed.savedPeerLists[0].tickers.length, 25);
+});
+
+

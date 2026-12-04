@@ -509,6 +509,24 @@ test('MCP server executes authorized write tools end-to-end (peer lists, chart s
     );
     assert.equal(deletedList.deleted, true);
 
+    // 1b. Large peer list (>15 tickers) saves without truncation
+    const largeTickers = Array.from({ length: 20 }, (_, i) => `PEER${i + 1}`);
+    const createdLargeList = parseToolJson(
+      await harness.client.callTool({
+        name: 'save_peer_list',
+        arguments: {
+          name: 'Broad Consumer Basket',
+          tickers: largeTickers,
+        },
+      }),
+    );
+    assert.equal(createdLargeList.saved, true);
+    assert.equal((createdLargeList.peerList as { tickers: string[] }).tickers.length, 20);
+    await harness.client.callTool({
+      name: 'delete_peer_list',
+      arguments: { id: (createdLargeList.peerList as { id: string }).id },
+    });
+
     // 2. Chart settings update + reset to defaults
     const customSettings = parseToolJson(
       await harness.client.callTool({

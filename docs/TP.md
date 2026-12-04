@@ -1,7 +1,7 @@
 # EquityPeerPace — Test Plan (TP)
 
 **Document ID:** EPP-TP-001  
-**Version:** 2.2  
+**Version:** 2.3  
 **Product:** EquityPeerPace  
 **Verification Strategy:** Deterministic Unit Tests (`node:test`) + Static Build/Lint + Headless Browser E2E Verification
 
@@ -10,14 +10,14 @@
 ## 1. Test Objectives & Quality Gates
 
 Every EquityPeerPace release must satisfy four mandatory gates prior to sign-off:
-1. **Unit Test Gate (`npx --yes tsx --test`):** 100% pass rate (`106/106` tests across `22` test files) covering financial math, guidance, drift, radar normalization, CSV export, percentile heatmap, D3 correlation math & clustering, market filtering, chart & guidance PDF exports, HTML snapshot, Firebase config resolution, feedback/PII sanitization, database repository, User & Admin Auth RBAC, Screener/price parsers, MCP Server tools/resources/prompts/auth, and Firestore security rules.
+1. **Unit Test Gate (`npx --yes tsx --test`):** 100% pass rate (`113/113` tests across `23` test files) covering financial math, guidance, drift, radar normalization, CSV export, percentile heatmap, D3 correlation math & clustering, scalable 250+ peer group catalog indexing/facets/pagination, market filtering, chart & guidance PDF exports, HTML snapshot, Firebase config resolution, feedback/PII sanitization, database repository, User & Admin Auth RBAC, Screener/price parsers, MCP Server tools/resources/prompts/auth, and Firestore security rules.
 2. **TypeScript & Production Build Gate (`npm run build`):** Zero compilation or bundling errors.
 3. **Static Lint Gate (`npm run lint`):** Zero TypeScript errors (`tsc --noEmit`).
 4. **Headless Browser Verification (Playwright):** Live end-to-end validation across desktop (`1440×900`) and mobile (`390×844`) viewports with zero uncaught console errors and zero horizontal overflow.
 
 ---
 
-## 2. Automated Unit Test Matrix (22 Test Files · 106 Tests)
+## 2. Automated Unit Test Matrix (23 Test Files · 113 Tests)
 
 | Suite | Module Covered | Key Test Cases |
 | :--- | :--- | :--- |
@@ -30,16 +30,17 @@ Every EquityPeerPace release must satisfy four mandatory gates prior to sign-off
 | **Vector Chart PDF Export & Default Panes** | `src/utils/pdfChartExport.test.ts` | Sector-adaptive 24-metric defaults (Retail 22, Bank with NPA, Mixed 24), no duplicate `stock_price`, WinAnsi `sanitizePdfText`, multi-page `%PDF-` generation with filters & guidance overlays |
 | **Guidance & Revision PDF Report** | `src/utils/guidancePdfExport.test.ts` | `getGuidancePdfFilename` sanitization, multi-page A4 portrait PDF generation (`%PDF-`) covering targets, chronological Q1→Q4 revision trails, drivers, archived AI snapshots, empty-state safety, & WinAnsi `Rs.` normalization |
 | **Guidance, Heatmap & Drift** | `src/utils/guidance.test.ts` | 10-metric Screener lookups & chart overlays, direction-aware verdicts & drift bias, dynamic heatmap/drift rows, H1/H2 normalization, Direct vs. Estimated basis, structured speaker attribution, non-destructive `mergeManagementGuidance`, legacy key migration |
-| **Workspace Persistence (v2)** | `src/utils/localWorkspaceDb.test.ts` | `createWorkspaceExportJson` round-trip serialization (with `savedPeerLists`), `parseWorkspaceImportJson` v1/v2 & legacy `PeerPace` import, invalid/empty snapshot rejection, timestamp formatting |
+| **Workspace Persistence (v2)** | `src/utils/localWorkspaceDb.test.ts` | `createWorkspaceExportJson` round-trip serialization (including large 25+ ticker baskets & `savedPeerLists` with zero 15-stock truncation), `parseWorkspaceImportJson` v1/v2 & legacy `PeerPace` import, invalid/empty snapshot rejection, timestamp formatting |
+| **Scalable Peer Group Catalog** | `src/utils/peerListCatalog.test.ts` | `computePeerListCacheStats` (`ready`/`partial`/`uncached`), `buildSectorFacets` with live counts, `buildAlphaBuckets` (`A–Z`/`#`), multi-field `filterAndSortPeerLists` across 250+ peer groups (single-stock to 55+ stock lists), and `paginateItems` |
 | **Read-Only HTML Snapshot** | `src/utils/htmlSnapshotExport.test.ts` | `buildReadOnlySnapshotPayload`, `sanitizeHttpUrl` (`http:`/`https:`-only), `serializeJsonForScriptTag` XSS escaping, zero-CDN, zero-API, zero-mutation HTML invariants |
 | **Screener Market Filtering** | `src/utils/screenerMarketFilter.test.ts` | Nulls-last column sorting, multi-column Min/Max numeric range filtering, sort direction cycling, industry search & sort |
 | **Firebase Client Config Resolution** | `src/lib/firebaseConfig.test.ts` | `VITE_FIREBASE_API_KEY` resolution paired with non-secret `DEFAULT_FIREBASE_PUBLIC_CONFIG`, explicit `VITE_FIREBASE_*` overrides, optional local file merge, clean unconfigured Guest Mode fallback (`isConfigured: false`) |
-| **Feedback Validation & PII Stripping** | `src/utils/feedback.test.ts` | Multi-category submission validation, ticker & voter-key normalization, diagnostics clamping, `stripFeedbackItemForPublicRoadmap` & `stripFeedbackItemForStockQueue` PII exclusion |
+| **Feedback Validation & PII Stripping** | `src/utils/feedback.test.ts` | Multi-category submission validation, ticker & voter-key normalization, unclamped large-basket `activeTickers` diagnostics, `stripFeedbackItemForPublicRoadmap` & `stripFeedbackItemForStockQueue` PII exclusion |
 | **Server Parsers & Market Scraper** | `server/yahooFinance.test.ts`, `server/screenerParser.test.ts`, `server/screenerMarket.test.ts` | Yahoo/backup weekly grid alignment, CSV upload parsing, 1st-level Screener table extraction, `/market/` industry & company HTML parsing |
 | **Shared DB Repository & Feedback Store** | `server/db/repository.test.ts`, `server/db/feedback.test.ts` | Drizzle SQLite/libSQL CRUD for all 9 tables (`stocks`, `stock_guidance`, pre-refetch `guidance_snapshots`, `screener_market_cache`, `peer_lists`, `user_chart_settings`, `app_config`, `feedback_items`, `feature_upvotes`), atomic upvote toggle dedup, and stock queue resolution |
 | **User & Admin Auth RBAC** | `server/adminAuth.test.ts` | First-run scrypt claim, `ADMIN_PASSCODE` login, invalid passcode rejection, 12h Bearer token verification, Firebase Admin Google ID token & `email_verified` enforcement, and `verifyAuthenticatedUser` gating for signed-in Google users/Admins vs. anonymous guests |
-| **MCP Server & Auth** | `server/mcp/mcpServer.test.ts` | Timing-safe `MCP_API_KEY` + Admin token verification, guest read-only write blocking, full MCP protocol round-trip across all 27 tools, 5 resources/templates (including path-traversal protection), and 3 research prompts |
-| **Firestore Security Rules** | `firestore.rules.test.ts` | Structural & "Dirty Dozen" adversarial static/rule validations covering `/users`, `/userSettings`, `/peerLists` (`public`/`private` + `+1 cloneCount`), and `/admins` |
+| **MCP Server & Auth** | `server/mcp/mcpServer.test.ts` | Timing-safe `MCP_API_KEY` + Admin token verification, guest read-only write blocking, full MCP protocol round-trip across all 27 tools (including unlimited 20+ ticker `save_peer_list` & 140/100 char field bounds), 5 resources/templates (including path-traversal protection), and 3 research prompts |
+| **Firestore Security Rules** | `firestore.rules.test.ts` | Structural & "Dirty Dozen" adversarial validations covering `/users`, `/userSettings`, `/peerLists` (`public`/`private`, `+1 cloneCount`, 1+ unlimited tickers with 20-stock pass, `name <= 140`, `sectorTag <= 100`), and `/admins` |
 
 ---
 
@@ -101,8 +102,8 @@ Every EquityPeerPace release must satisfy four mandatory gates prior to sign-off
 - **Expected:** Locked state opens Admin prompt safely without calling upstream APIs; unlocked **Refetch Prices** preserves Screener fundamentals; **Refetch Guidance** archives previous `ai_web` entries into `guidance_snapshots` (restorable on demand) while keeping manual entries intact.
 
 ### TC-11: Sector-Adaptive 24-Metric Stack, Metric Guides, Default Zoom, PDF & Read-Only HTML Snapshot
-- **Steps:** Load non-bank vs. bank baskets, search metrics with keyboard shortcuts (`ArrowDown`/`PageDown`/`Enter`/`Escape`), inspect derived formula banners & `13Q→4Q` zoom window, and trigger **Export PDF**, **Share HTML**, and **Docs** modal (`RS`..`TP` tabs & search).
-- **Expected:** Bank/non-bank panes adapt without duplicates; vector PDF renders crisply at 400%; offline `.html` works via `file://` with 0 network requests; **Docs** modal renders all 5 `/docs/*.md` specs cleanly in Light & Dark modes.
+- **Steps:** Load non-bank vs. bank baskets, search metrics with keyboard shortcuts (`ArrowDown`/`PageDown`/`Enter`/`Escape`), inspect derived formula banners & `13Q→4Q` zoom window, and trigger **Export PDF**, **Share HTML**, and **Docs** modal (`RS`..`MCP` tabs & search).
+- **Expected:** Bank/non-bank panes adapt without duplicates; vector PDF renders crisply at 400%; offline `.html` works via `file://` with 0 network requests; **Docs** modal renders all 6 `/docs/*.md` specs cleanly in Light & Dark modes.
 
 ### TC-12: Company Guidance & Revision History PDF Export
 - **Steps:** Load a company with guidance targets, multi-quarter revisions, operational drivers, and archived AI snapshots; click **`PDF`** (`export-guidance-pdf-btn`) in `#guidance` without opening the snapshots drawer first.
@@ -122,6 +123,19 @@ Every EquityPeerPace release must satisfy four mandatory gates prior to sign-off
   3. Attempt unauthenticated `POST /api/feedback` and `POST /api/roadmap/:id/upvote` via API, and open **Feedback** -> **Send Feedback / Bug** and **Stock Request Queue** in the UI.
   4. Click **Home** in modal headers (`feedback-modal-home-btn`, `market-modal-home-btn`, `docs-modal-home-btn`), click **Home** (`topbar-home-btn`) from Study View, and test **Sign Out** / **Lock Admin Session**.
 - **Expected:** On initial load (`peerCount === 0`), study section links stay hidden with zero dead anchors; once a study loads, cached reads return HTTP `200` and section links smoothly exit **Home** when clicked; unauthenticated feedback/stock-request/upvote API calls return HTTP `401` (`requiresLogin: true`) with inline **Sign in with Google** prompts in UI; clicking **Home** or signing out/locking Admin closes open modals and returns cleanly to `PeerStudyLauncher` with zero console errors.
+
+### TC-15: Scalable 250+ Peer Group Directory, Unlimited Basket Size (1+ Stocks) & Quick Switcher
+- **Steps:**
+  1. Populate 250+ peer groups (including 1-stock lists, 20–55+ stock sector lists, and long NSE Level-4/5 names up to 140 chars / sector tags up to 100 chars).
+  2. Verify `PeerGroupDirectory` defaults to paginated **Table** view (`25` rows/page), test **Left Sector Facet Sidebar** filtering, **A–Z Jump Bar**, **Cache Readiness** chips (`Ready Instant`, `Partial`, `Uncached`), `/` keyword search across ticker/sector/name, and toggle to **Cards** view (verifying wrapped 10-ticker preview + `+N more` with zero horizontal clipping).
+  3. Create and open both a **1-stock** peer group and a **20+ stock** peer group via `New Custom List` and `Peer Lists (N)` **Quick Switcher** (`↑`/`↓`/`Enter`, `Ready instant only`).
+- **Expected:** Directory stays fast with zero layout overflow; single-stock studies and 20–55+ stock baskets save, reload, and scroll cleanly inside `PeerBasketBar` (`max-h-32`) with no 15-stock cap.
+
+### TC-16: Model Context Protocol (MCP) Server Streamable HTTP & Auth Gating
+- **Steps:**
+  1. Query `GET /api/mcp/info` and connect to `POST /mcp` without an auth header; invoke read-only tools (`get_workspace_summary`, `compare_peers`, `list_peer_lists`) and read `equitypeerpace://docs/MCP`.
+  2. Attempt privileged write tool `save_peer_list` without credentials, then retry with valid `Authorization: Bearer <MCP_API_KEY>` (saving a 20-ticker list) and with `MCP_READ_ONLY=true`.
+- **Expected:** Unauthenticated callers access all 16 read-only tools and 5 resources cleanly while write/fetch calls are rejected; valid `MCP_API_KEY` or Admin credentials authorize writes (respecting `MCP_READ_ONLY=true` override) with zero server secrets exposed.
 
 ---
 

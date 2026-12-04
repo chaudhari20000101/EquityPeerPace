@@ -104,7 +104,6 @@ export function sanitizeFeedbackDiagnostics(raw: unknown): FeedbackDiagnostics |
     ? obj.activeTickers
         .map((t) => normalizeFeedbackTicker(t))
         .filter((t): t is string => Boolean(t))
-        .slice(0, 15)
     : undefined;
 
   const focalTicker = normalizeFeedbackTicker(obj.focalTicker) ?? null;
@@ -115,7 +114,7 @@ export function sanitizeFeedbackDiagnostics(raw: unknown): FeedbackDiagnostics |
       : undefined;
   const peerCount =
     typeof obj.peerCount === 'number' && Number.isFinite(obj.peerCount)
-      ? Math.max(0, Math.min(15, Math.round(obj.peerCount)))
+      ? Math.max(0, Math.round(obj.peerCount))
       : undefined;
 
   if (!activeTickers?.length && !focalTicker && !theme && !activeSection && peerCount === undefined) {

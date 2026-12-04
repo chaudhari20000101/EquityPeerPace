@@ -6,7 +6,7 @@
 3. **Peer List Ownership & Gallery Isolation (`/peerLists/{listId}`)**:
    - Anyone (including unauthenticated visitors and other users) may read/list peer lists ONLY where `resource.data.visibility == 'public'`.
    - Private peer lists (`visibility == 'private'`) are readable/listable strictly by their owner (`resource.data.ownerId == request.auth.uid`) or a verified Admin (on `get`).
-   - Creating a peer list requires a verified Google account (`email_verified == true`), matching `ownerId == request.auth.uid`, valid `id == listId`, bounded `tickers` (`1..15` strings), `cloneCount == 0`, and server timestamps (`request.time`).
+   - Creating a peer list requires a verified Google account (`email_verified == true`), matching `ownerId == request.auth.uid`, valid `id == listId`, non-empty `tickers` array (`>= 1` strings, no artificial 15-stock cap), bounded `name` (`1..140` chars) and `sectorTag` (`0..100` chars), `cloneCount == 0`, and server timestamps (`request.time`).
    - Updating a peer list preserves immutable `id`, `ownerId`, and `createdAt`, requires `updatedAt == request.time`, and allows either:
      - Owner/Admin content edit (`affectedKeys().hasOnly(...)` excluding `id`, `ownerId`, `createdAt`, `cloneCount`), OR
      - Verified user cloning a `public` list (`affectedKeys().hasOnly(['cloneCount', 'updatedAt'])` with `cloneCount == existing.cloneCount + 1`).
@@ -22,6 +22,11 @@
 7. **Unverified Admin Email Spoof**: Caller presents token with `email: "chaudhari20000101@gmail.com"` and `email_verified: false` attempting to delete User A's peer list.
 8. **Immutable Field Tampering**: User A updates their own peer list attempting to change `ownerId` or `createdAt`.
 9. **Client Timestamp Forgery**: User A creates a peer list with backdated `createdAt: "2020-01-01T00:00:00Z"` instead of `serverTimestamp()`.
-10. **Denial-of-Wallet Oversized Tickers / ID Poisoning**: User A attempts to create `/peerLists/<200-char-invalid-id>` or `tickers` array with 50 elements or 500-char `name`.
+10. **Oversized Field / Empty Basket / ID Poisoning**: User A attempts to create `/peerLists/<200-char-invalid-id>`, an empty `tickers` array (`0` elements), a `500`-char `name` (`> 140`), or an oversized `200`-char `sectorTag` (`> 100`).
 11. **Clone Count Tampering / Private Clone**: User B attempts to increment `cloneCount` on a `private` peer list, or jump `cloneCount` by `+100` on a `public` list, or modify `name` while cloning.
 12. **Privilege Escalation on `/admins`**: Non-admin User A attempts to write `/admins/user_A` to grant themselves admin rights.
+
+## 3. MCP Server Security Boundary (`/mcp` & `server/mcp/auth.ts`)
+1. **Guest Read-Only Default**: Unauthenticated callers on `POST/GET/DELETE /mcp` can execute only the 16 read-only cached analytics/query tools and read public/cached resources; all 11 write, upstream scrape, and AI extraction tools reject unauthenticated requests.
+2. **Timing-Safe Write Authentication**: Write/fetch tools require either `Authorization: Bearer <MCP_API_KEY>` verified via constant-time `crypto.timingSafeEqual` or a verified Admin credential (Firebase Google Admin ID token or scrypt Admin session token). Setting `MCP_READ_ONLY=true` forces read-only operation globally.
+3. **Input Hygiene & Secret Isolation**: All tool inputs are validated via Zod schemas, stock tickers and Screener `/market/` paths are restricted to allowlisted characters, `equitypeerpace://docs/{doc}` enforces an explicit document allowlist to prevent path traversal, and server secrets (`TURSO_AUTH_TOKEN`, `GEMINI_API_KEY`, `ADMIN_PASSCODE`, `MCP_API_KEY`) are never emitted in tool or resource payloads.

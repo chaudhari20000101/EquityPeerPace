@@ -104,7 +104,6 @@ export function sanitizePeerListTickers(rawTickers: string[]): string[] {
     if (!normalized || seen.has(normalized)) continue;
     seen.add(normalized);
     clean.push(normalized);
-    if (clean.length >= 15) break;
   }
   return clean;
 }
@@ -201,16 +200,16 @@ export function buildFirestorePeerListCreatePayload(input: {
   const id = sanitizeFirestoreId(input.id || `list-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
   const ownerId = sanitizeFirestoreId(input.ownerId, 'user');
   const ownerName = sanitizeDisplayName(input.ownerName, 'Investor');
-  const name = input.name.trim().slice(0, 80);
+  const name = input.name.trim().slice(0, 140);
   if (!name) {
     throw new Error('Peer list name is required.');
   }
   const tickers = sanitizePeerListTickers(input.tickers);
   if (tickers.length < 1) {
-    throw new Error('Peer list must contain between 1 and 15 valid tickers.');
+    throw new Error('Peer list must contain at least 1 valid ticker.');
   }
 
-  const sectorTag = (input.sectorTag ?? '').trim().slice(0, 60);
+  const sectorTag = (input.sectorTag ?? '').trim().slice(0, 100);
   const notes = (input.notes ?? '').trim().slice(0, 400);
   const sourceIndustryPath = (input.sourceIndustryPath ?? '').trim().slice(0, 160);
   const sourceIndustryName = (input.sourceIndustryName ?? '').trim().slice(0, 100);
@@ -243,19 +242,19 @@ export function buildFirestorePeerListUpdatePayload(input: {
   pinned?: boolean;
   ownerName?: string | null;
 }): FirestorePeerListUpdateFields {
-  const name = input.name.trim().slice(0, 80);
+  const name = input.name.trim().slice(0, 140);
   if (!name) {
     throw new Error('Peer list name is required.');
   }
   const tickers = sanitizePeerListTickers(input.tickers);
   if (tickers.length < 1) {
-    throw new Error('Peer list must contain between 1 and 15 valid tickers.');
+    throw new Error('Peer list must contain at least 1 valid ticker.');
   }
 
   return {
     name,
     tickers,
-    sectorTag: (input.sectorTag ?? '').trim().slice(0, 60),
+    sectorTag: (input.sectorTag ?? '').trim().slice(0, 100),
     notes: (input.notes ?? '').trim().slice(0, 400),
     sourceIndustryPath: (input.sourceIndustryPath ?? '').trim().slice(0, 160),
     sourceIndustryName: (input.sourceIndustryName ?? '').trim().slice(0, 100),

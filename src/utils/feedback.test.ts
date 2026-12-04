@@ -52,7 +52,7 @@ test('validateFeedbackSubmission validates and normalizes all categories cleanly
   assert.equal(shortDesc.ok, false);
 });
 
-test('sanitizeFeedbackDiagnostics clamps ticker array and cleans fields', () => {
+test('sanitizeFeedbackDiagnostics cleans fields without truncating large peer baskets', () => {
   const cleaned = sanitizeFeedbackDiagnostics({
     activeTickers: Array.from({ length: 20 }, (_, i) => `tkr${i}.ns`),
     focalTicker: 'trent.bo',
@@ -61,11 +61,12 @@ test('sanitizeFeedbackDiagnostics clamps ticker array and cleans fields', () => 
     activeSection: 'comparison',
   });
   assert.ok(cleaned);
-  assert.equal(cleaned.activeTickers?.length, 15);
+  assert.equal(cleaned.activeTickers?.length, 20);
   assert.equal(cleaned.activeTickers?.[0], 'TKR0');
+  assert.equal(cleaned.activeTickers?.[19], 'TKR19');
   assert.equal(cleaned.focalTicker, 'TRENT');
   assert.equal(cleaned.theme, 'dark');
-  assert.equal(cleaned.peerCount, 15);
+  assert.equal(cleaned.peerCount, 42);
   assert.equal(cleaned.activeSection, 'comparison');
 });
 

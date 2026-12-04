@@ -97,22 +97,23 @@ test('Client payload sanitizers enforce exact Firestore blueprint bounds & allow
   assert.equal(profile.displayName.length, 80);
   assert.equal(profile.photoURL?.length, 500);
 
-  // Peer list create payload enforces 1..15 tickers, maxLengths, cloneCount=0, default visibility='public'
+  // Peer list create payload enforces >=1 ticker (no max cap), maxLengths, cloneCount=0, default visibility='public'
   const created = buildFirestorePeerListCreatePayload({
     ownerId: 'user_abc123',
     ownerName: 'N'.repeat(100),
-    name: 'M'.repeat(120),
+    name: 'M'.repeat(180),
     tickers: Array.from({ length: 20 }, (_, i) => `stock${i}.ns`),
-    sectorTag: 'S'.repeat(90),
+    sectorTag: 'S'.repeat(120),
     notes: 'T'.repeat(500),
     sourceIndustryPath: '/market/' + 'p'.repeat(200),
     sourceIndustryName: 'I'.repeat(150),
   });
-  assert.equal(created.name.length, 80);
+  assert.equal(created.name.length, 140);
   assert.equal(created.ownerName.length, 80);
-  assert.equal(created.tickers.length, 15);
+  assert.equal(created.tickers.length, 20);
   assert.equal(created.tickers[0], 'STOCK0');
-  assert.equal(created.sectorTag?.length, 60);
+  assert.equal(created.tickers[19], 'STOCK19');
+  assert.equal(created.sectorTag?.length, 100);
   assert.equal(created.notes?.length, 400);
   assert.equal(created.sourceIndustryPath?.length, 160);
   assert.equal(created.sourceIndustryName?.length, 100);

@@ -59,8 +59,6 @@ import {
   type SortDirection,
 } from '../utils/screenerMarketFilter.ts';
 
-const MAX_PEERS = 15;
-
 type MinMarketCapFilter = 0 | 500 | 1000 | 5000;
 
 interface SelectedPeerChip {
@@ -315,7 +313,7 @@ export function ScreenerMarketExplorerModal({
     setUploadNotice(null);
     if (initialTickers && initialTickers.length > 0) {
       setSelectedPeers(
-        initialTickers.slice(0, MAX_PEERS).map((ticker) => ({
+        initialTickers.map((ticker) => ({
           ticker,
           name: cachedPeersByTicker[ticker]?.companyName || ticker,
         })),
@@ -426,10 +424,6 @@ export function ScreenerMarketExplorerModal({
       if (prev.some((p) => p.ticker === company.ticker)) {
         return prev.filter((p) => p.ticker !== company.ticker);
       }
-      if (prev.length >= MAX_PEERS) {
-        setTrayError(`Peer list limit is ${MAX_PEERS} companies. Remove one before adding more.`);
-        return prev;
-      }
       return [
         ...prev,
         {
@@ -455,10 +449,6 @@ export function ScreenerMarketExplorerModal({
       const next = [...prev];
       for (const comp of ranked) {
         if (existing.has(comp.ticker)) continue;
-        if (next.length >= MAX_PEERS) {
-          setTrayError(`Reached the ${MAX_PEERS}-stock peer list limit.`);
-          break;
-        }
         existing.add(comp.ticker);
         next.push({
           ticker: comp.ticker,
@@ -599,7 +589,7 @@ export function ScreenerMarketExplorerModal({
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                 Browse screener.in/market/ industries, sort &amp; filter metrics, and build custom
-                peer lists (up to 15 stocks).
+                peer lists.
               </p>
             </div>
           </div>
@@ -1392,12 +1382,12 @@ export function ScreenerMarketExplorerModal({
 
         {/* Compact Sticky Bottom Cross-Industry Selection & Save Tray */}
         <div className="px-4 py-2.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/80 space-y-2 shrink-0">
-          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-h-24 overflow-y-auto">
             <span
               className="text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap"
               data-testid="market-tray-count"
             >
-              Selected Peers ({selectedPeers.length}/{MAX_PEERS}):
+              Selected Peers ({selectedPeers.length}):
             </span>
             {selectedPeers.length === 0 ? (
               <span className="text-xs text-slate-500 dark:text-slate-400">

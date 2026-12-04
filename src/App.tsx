@@ -1087,12 +1087,6 @@ export default function App() {
     }
 
     const merged = Array.from(new Set([...tickers, ...parsed]));
-    if (merged.length > 15) {
-      setValidationError(
-        `Basket limit is 15 companies (attempted ${merged.length}). Remove tickers before adding more.`,
-      );
-      return;
-    }
 
     if (merged.length < 1) {
       setTickers(merged);
@@ -1174,7 +1168,7 @@ export default function App() {
     listId?: string | null;
     mode: 'cached-only' | 'fetch-missing';
   }) => {
-    const targetTickers = Array.from(new Set(params.tickers)).slice(0, 15);
+    const targetTickers = Array.from(new Set(params.tickers));
     if (targetTickers.length === 0) return;
 
     setValidationError(null);
@@ -1258,8 +1252,8 @@ export default function App() {
     sourceIndustryName?: string;
     visibility?: PeerListVisibility;
   }): SavedPeerList | null => {
-    const cleanTickers = Array.from(new Set(input.tickers)).slice(0, 15);
-    const cleanName = input.name.trim().slice(0, 80);
+    const cleanTickers = Array.from(new Set(input.tickers));
+    const cleanName = input.name.trim().slice(0, 140);
     if (!cleanName || cleanTickers.length === 0) return null;
 
     const now = new Date().toISOString();
@@ -1269,7 +1263,7 @@ export default function App() {
       id: listId,
       name: cleanName,
       tickers: cleanTickers,
-      ...(input.sectorTag?.trim() ? { sectorTag: input.sectorTag.trim().slice(0, 60) } : {}),
+      ...(input.sectorTag?.trim() ? { sectorTag: input.sectorTag.trim().slice(0, 100) } : {}),
       ...(input.notes?.trim() ? { notes: input.notes.trim().slice(0, 400) } : {}),
       ...(input.sourceIndustryPath
         ? { sourceIndustryPath: input.sourceIndustryPath.slice(0, 160) }
@@ -1891,7 +1885,7 @@ export default function App() {
     errors: PeerFetchError[];
   }) => {
     const importedTickers = result.peers.map((p) => p.ticker);
-    const mergedTickers = Array.from(new Set([...tickers, ...importedTickers])).slice(0, 15);
+    const mergedTickers = Array.from(new Set([...tickers, ...importedTickers]));
     const allowedSet = new Set(mergedTickers);
 
     const byTicker = new Map<string, CompanyPeerData>();
@@ -3066,8 +3060,6 @@ export default function App() {
       <ImportScreenerHtmlModal
         isOpen={htmlImportModal.open}
         targetTicker={htmlImportModal.targetTicker}
-        maxAdditionalSlots={Math.max(0, 15 - tickers.length)}
-        existingTickers={tickers}
         onClose={() => setHtmlImportModal({ open: false, targetTicker: null })}
         onImportSuccess={handleHtmlImportSuccess}
       />
@@ -3175,7 +3167,7 @@ export default function App() {
           const nextTickers = [
             selectedTicker,
             ...tickers.filter((t) => t !== selectedTicker),
-          ].slice(0, 15);
+          ];
           handleOpenStudyList({
             tickers: nextTickers,
             listId: null,

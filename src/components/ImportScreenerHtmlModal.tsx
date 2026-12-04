@@ -31,8 +31,6 @@ interface StagedHtmlFile {
 interface ImportScreenerHtmlModalProps {
   isOpen: boolean;
   targetTicker: string | null;
-  maxAdditionalSlots: number;
-  existingTickers: string[];
   onClose: () => void;
   onImportSuccess: (result: {
     peers: CompanyPeerData[];
@@ -100,8 +98,6 @@ function formatFileSize(bytes: number): string {
 export function ImportScreenerHtmlModal({
   isOpen,
   targetTicker,
-  maxAdditionalSlots,
-  existingTickers,
   onClose,
   onImportSuccess,
 }: ImportScreenerHtmlModalProps) {
@@ -192,7 +188,7 @@ export function ImportScreenerHtmlModal({
     }
 
     if (nextStaged.length > 0) {
-      setStagedFiles((prev) => [...prev, ...nextStaged].slice(0, 15));
+      setStagedFiles((prev) => [...prev, ...nextStaged]);
     }
   };
 
@@ -234,22 +230,6 @@ export function ImportScreenerHtmlModal({
     if (invalidFile) {
       setLocalError(
         `Invalid ticker "${invalidFile.ticker}" for "${invalidFile.fileName}". Use standard NSE/BSE symbols (e.g., TRENT).`,
-      );
-      return;
-    }
-
-    // Check 15-stock basket capacity for brand-new tickers
-    const existingSet = new Set(existingTickers);
-    const distinctNewTickers = new Set(
-      stagedFiles
-        .map((f) => f.ticker.trim())
-        .filter((t) => t.length > 0 && !existingSet.has(t)),
-    );
-    if (distinctNewTickers.size > maxAdditionalSlots) {
-      setLocalError(
-        `Basket limit is 15 stocks (${maxAdditionalSlots} slot${
-          maxAdditionalSlots === 1 ? '' : 's'
-        } remaining). Remove existing stocks or upload fewer files.`,
       );
       return;
     }
