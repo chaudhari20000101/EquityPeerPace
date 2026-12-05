@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { CompanyPeerData, SavedPeerList } from '../types/financial.ts';
 import {
   UNCATEGORIZED_SECTOR_KEY,
+  computePeerListEffectiveUpdatedAt,
   getNextTableColumnSort,
   getTableColumnSortDirection,
   queryPeerLists,
@@ -211,18 +212,16 @@ test('queryPeerLists supports all sort orders cleanly', () => {
   const byUpdatedDesc = queryPeerLists(lists, cached, { sortBy: 'updated_desc', pageSize: 60 });
   for (let i = 1; i < byUpdatedDesc.items.length; i += 1) {
     assert.ok(
-      (byUpdatedDesc.items[i - 1].list.updatedAt || '').localeCompare(
-        byUpdatedDesc.items[i].list.updatedAt || '',
-      ) >= 0,
+      Date.parse(byUpdatedDesc.items[i - 1].effectiveUpdatedAt) >=
+        Date.parse(byUpdatedDesc.items[i].effectiveUpdatedAt),
     );
   }
 
   const byUpdatedAsc = queryPeerLists(lists, cached, { sortBy: 'updated_asc', pageSize: 60 });
   for (let i = 1; i < byUpdatedAsc.items.length; i += 1) {
     assert.ok(
-      (byUpdatedAsc.items[i - 1].list.updatedAt || '').localeCompare(
-        byUpdatedAsc.items[i].list.updatedAt || '',
-      ) <= 0,
+      Date.parse(byUpdatedAsc.items[i - 1].effectiveUpdatedAt) <=
+        Date.parse(byUpdatedAsc.items[i].effectiveUpdatedAt),
     );
   }
 
@@ -270,4 +269,49 @@ test('searchQuickSwitcherLists ranks exact ticker and name matches first and cap
   const readyOnly = searchQuickSwitcherLists(lists, cached, '', { readyOnly: true, limit: 100 });
   assert.ok(readyOnly.matchedCount > 0);
   assert.ok(readyOnly.items.every((e) => e.stats.status === 'ready'));
+});
+
+test('computePeerListEffectiveUpdatedAt reflects freshest stock fundamentals/prices refetch over older list.updatedAt', () => {
+  const list: SavedPeerList = {
+    id: 'value-retail',
+    name: 'Value Retail',
+    tickers: ['TRENT', 'V2RETAIL'],
+    createdAt: '2026-11-30T08:00:00.000Z',
+    updatedAt: '2026-11-30T08:00:00.000Z',
+  };
+
+  const cached: Record<string, CompanyPeerData> = {
+    TRENT: {
+      ...makeMinimalCachedPeer('TRENT', 'Trent Ltd'),
+      fetchedAt: '2026-12-05T07:45:00.000Z',
+      fundamentalsFetchedAt: '2026-12-05T07:40:00.000Z',
+      pricesFetchedAt: '2026-12-05T07:45:00.000Z',
+    },
+    V2RETAIL: {
+      ...makeMinimalCachedPeer('V2RETAIL', 'V2 Retail Ltd'),
+      fetchedAt: '2026-12-02T10:00:00.000Z',
+      fundamentalsFetchedAt: '2026-12-02T10:00:00.000Z',
+      pricesFetchedAt: '2026-12-05T07:55:00.000Z',
+    },
+  };
+
+  const res = computePeerListEffectiveUpdatedAt(list, cached);
+  assert.equal(res.effectiveUpdatedAt, '2026-12-05T07:55:00.000Z');
+  assert.equal(res.latestStockFetchedAt, '2026-12-05T07:55:00.000Z');
+  assert.equal(res.oldestStockFetchedAt, '2026-12-05T07:45:00.000Z');
+
+  // If list metadata itself was edited even more recently than stock fetches, keep list.updatedAt
+  const editedMoreRecently: SavedPeerList = {
+    ...list,
+    updatedAt: '2026-12-05T08:10:00.000Z',
+  };
+  const editedRes = computePeerListEffectiveUpdatedAt(editedMoreRecently, cached);
+  assert.equal(editedRes.effectiveUpdatedAt, '2026-12-05T08:10:00.000Z');
+  assert.equal(editedRes.latestStockFetchedAt, '2026-12-05T07:55:00.000Z');
+
+  // Uncached list falls back cleanly to list.updatedAt
+  const uncachedRes = computePeerListEffectiveUpdatedAt(list, {});
+  assert.equal(uncachedRes.effectiveUpdatedAt, '2026-11-30T08:00:00.000Z');
+  assert.equal(uncachedRes.latestStockFetchedAt, null);
+  assert.equal(uncachedRes.oldestStockFetchedAt, null);
 });

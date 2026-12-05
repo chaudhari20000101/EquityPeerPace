@@ -60,6 +60,11 @@ interface PeerStudyLauncherProps {
     listId?: string | null;
     listName?: string | null;
   }) => void;
+  onRefetchPeerList?: (params: {
+    tickers: string[];
+    listId?: string | null;
+    listName?: string | null;
+  }) => void;
   onStopFetching?: () => void;
   onCreatePeerList: (input: {
     name: string;
@@ -109,6 +114,7 @@ export function PeerStudyLauncher({
   onRequestStockFetch,
   onOpenStudyList,
   onFetchPeerList,
+  onRefetchPeerList,
   onStopFetching,
   onCreatePeerList,
   onUpdatePeerList,
@@ -620,6 +626,7 @@ export function PeerStudyLauncher({
           fetchProgress={fetchProgress}
           onOpenStudyList={onOpenStudyList}
           onFetchPeerList={onFetchPeerList}
+          onRefetchPeerList={onRefetchPeerList}
           onStopFetching={onStopFetching}
           onUpdatePeerList={onUpdatePeerList}
           onEditPeerList={openEditForm}

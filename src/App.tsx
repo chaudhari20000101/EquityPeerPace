@@ -1595,6 +1595,229 @@ export default function App() {
     [resolveActiveAdminToken, refreshAdminStatusFromServer],
   );
 
+  const executeRefetchPeerList = useCallback(
+    async (
+      params: {
+        tickers: string[];
+        listId?: string | null;
+        listName?: string | null;
+      },
+      token: string,
+    ) => {
+      const queueTickers = Array.from(new Set(params.tickers));
+      if (queueTickers.length === 0) return;
+
+      const listLabel = params.listName?.trim() || 'peer group';
+
+      abortControllerRef.current?.abort();
+      const reqId = ++activeRequestIdRef.current;
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      const initialStatus: Record<string, PeerQueueItemStatus> = {};
+      for (const t of queueTickers) {
+        initialStatus[t] = 'pending';
+      }
+
+      setValidationError(null);
+      setPeerImportNotice(null);
+      setFetchProgress({
+        active: true,
+        total: queueTickers.length,
+        completed: 0,
+        currentTicker: queueTickers[0],
+        phase: 'fetching',
+        pacingRemainingMs: 0,
+        statusMessage: `Refetching ${queueTickers[0]} (1 of ${queueTickers.length})…`,
+        tickers: queueTickers,
+        itemStatus: initialStatus,
+        listId: params.listId ?? null,
+        listName: params.listName ?? null,
+      });
+
+      let successCount = 0;
+      let failedCount = 0;
+      const failedTickers: string[] = [];
+
+      try {
+        for (let i = 0; i < queueTickers.length; i++) {
+          if (reqId !== activeRequestIdRef.current || controller.signal.aborted) {
+            return;
+          }
+
+          const ticker = queueTickers[i];
+          setFetchProgress((prev) => ({
+            ...prev,
+            currentTicker: ticker,
+            phase: 'fetching',
+            pacingRemainingMs: 0,
+            statusMessage: `Refetching ${ticker} (${i + 1} of ${queueTickers.length})…`,
+            itemStatus: { ...prev.itemStatus, [ticker]: 'fetching' },
+          }));
+
+          let skippedCooldown = false;
+          try {
+            const res = await fetch(`/api/stocks/${encodeURIComponent(ticker)}/refetch`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
+              signal: controller.signal,
+              body: JSON.stringify({ scope: 'all', range: '5y' }),
+            });
+
+            const payload = (await res.json()) as Partial<StockRefetchResponse> & {
+              error?: string;
+              rateLimited?: boolean;
+              requiresAdmin?: boolean;
+            };
+
+            if (reqId !== activeRequestIdRef.current || controller.signal.aborted) {
+              return;
+            }
+
+            if (res.status === 401 && payload.requiresAdmin) {
+              setAdminTokenState(null);
+              setAdminStatus((prev) => ({ ...prev, authenticated: false }));
+              setFetchProgress(IDLE_PROGRESS_STATE);
+              setAdminModal({
+                open: true,
+                reason:
+                  payload.error ||
+                  `Admin session expired. Sign in again to refetch "${listLabel}".`,
+                pendingAction: (freshToken) => {
+                  void executeRefetchPeerList(
+                    {
+                      ...params,
+                      tickers: queueTickers.slice(i),
+                    },
+                    freshToken,
+                  );
+                },
+              });
+              return;
+            }
+
+            if (!res.ok || !payload.peer) {
+              failedCount += 1;
+              failedTickers.push(ticker);
+              setFetchProgress((prev) => ({
+                ...prev,
+                completed: i + 1,
+                itemStatus: { ...prev.itemStatus, [ticker]: 'failed' },
+              }));
+            } else {
+              skippedCooldown = payload.skippedCooldown === true;
+              successCount += 1;
+              const updatedPeer = payload.peer;
+
+              const nextCache = {
+                ...localCacheByTickerRef.current,
+                [updatedPeer.ticker]: updatedPeer,
+              };
+              localCacheByTickerRef.current = nextCache;
+              setCachedPeersByTicker(nextCache);
+              const totalCached = Object.keys(nextCache).length;
+              void savePeersToLocalDb([updatedPeer]).then((savedAt) => {
+                setLocalCacheStatus((prev) => ({
+                  ...prev,
+                  cachedPeerCount: totalCached,
+                  lastSavedAt: savedAt ?? updatedPeer.fetchedAt,
+                }));
+              });
+
+              if (peersRef.current.some((p) => p.ticker === updatedPeer.ticker)) {
+                const updatedPeers = peersRef.current.map((p) =>
+                  p.ticker === updatedPeer.ticker ? updatedPeer : p,
+                );
+                peersRef.current = updatedPeers;
+                setPeers(updatedPeers);
+              }
+
+              setFetchProgress((prev) => ({
+                ...prev,
+                completed: i + 1,
+                itemStatus: {
+                  ...prev.itemStatus,
+                  [ticker]: skippedCooldown ? 'cached' : 'done',
+                },
+              }));
+            }
+          } catch {
+            if (controller.signal.aborted || reqId !== activeRequestIdRef.current) {
+              return;
+            }
+            failedCount += 1;
+            failedTickers.push(ticker);
+            setFetchProgress((prev) => ({
+              ...prev,
+              completed: i + 1,
+              itemStatus: { ...prev.itemStatus, [ticker]: 'failed' },
+            }));
+          }
+
+          const hasMore = i < queueTickers.length - 1;
+          if (hasMore && !skippedCooldown) {
+            const nextTicker = queueTickers[i + 1];
+            const completedWait = await abortablePacingDelay(
+              INTER_STOCK_PACING_MS,
+              controller.signal,
+              (remainingMs) => {
+                if (reqId !== activeRequestIdRef.current) return;
+                setFetchProgress((prev) => ({
+                  ...prev,
+                  phase: 'pacing',
+                  currentTicker: nextTicker,
+                  pacingRemainingMs: remainingMs,
+                  statusMessage: `Polite delay before refetching ${nextTicker} to prevent rate limits`,
+                }));
+              },
+            );
+            if (!completedWait) return;
+          }
+        }
+
+        if (reqId === activeRequestIdRef.current) {
+          if (failedCount === 0) {
+            setPeerImportNotice({
+              kind: 'success',
+              message: `Refetched fundamentals & prices for ${successCount} ${
+                successCount === 1 ? 'stock' : 'stocks'
+              } in "${listLabel}" and saved to shared DB.`,
+            });
+          } else {
+            setPeerImportNotice({
+              kind: 'warning',
+              message: `Refetched ${successCount} of ${queueTickers.length} stocks for "${listLabel}" (${failedCount} failed: ${failedTickers
+                .slice(0, 5)
+                .join(', ')}${failedTickers.length > 5 ? '…' : ''}).`,
+            });
+          }
+          void refreshAdminStatusFromServer(token);
+        }
+      } finally {
+        if (reqId === activeRequestIdRef.current) {
+          setFetchProgress(IDLE_PROGRESS_STATE);
+        }
+      }
+    },
+    [setAdminTokenState, refreshAdminStatusFromServer],
+  );
+
+  const handleRefetchPeerList = useCallback(
+    (params: { tickers: string[]; listId?: string | null; listName?: string | null }) => {
+      const listLabel = params.listName?.trim() || 'this peer list';
+      requireAdminThen(
+        `Admin access is required to refetch fundamentals and weekly prices for "${listLabel}".`,
+        (token) => {
+          void executeRefetchPeerList(params, token);
+        },
+      );
+    },
+    [requireAdminThen, executeRefetchPeerList],
+  );
+
   const upsertLocalOnlyPeerList = (list: SavedPeerList, noticeMessage?: string): SavedPeerList => {
     const normalized: SavedPeerList = {
       ...list,
@@ -3450,6 +3673,7 @@ export default function App() {
               }
               onOpenStudyList={handleOpenStudyList}
               onFetchPeerList={handleFetchPeerList}
+              onRefetchPeerList={handleRefetchPeerList}
               onStopFetching={handleStopFetching}
               onRequestStockFetch={(requestedTicker) =>
                 setFeedbackModal({

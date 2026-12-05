@@ -79,6 +79,12 @@ export interface PeerListCacheStats {
 export interface PeerListWithStats {
   list: SavedPeerList;
   stats: PeerListCacheStats;
+  /** Most recent timestamp across list.updatedAt and any cached member stock's fetch/refetch timestamps */
+  effectiveUpdatedAt: string;
+  /** Most recent stock fetch/refetch timestamp across cached tickers in this list (null if none cached) */
+  latestStockFetchedAt: string | null;
+  /** Oldest stock fetch/refetch timestamp across cached tickers in this list (null if none cached) */
+  oldestStockFetchedAt: string | null;
   normalizedSectorKey: string;
   normalizedSectorLabel: string;
   alphabetBucket: AlphabetBucket;
@@ -181,6 +187,77 @@ export function computePeerListCacheStats(
   };
 }
 
+function parseTimestampMs(iso?: string | null): number {
+  if (!iso) return Number.NaN;
+  return Date.parse(iso);
+}
+
+/**
+ * Returns the freshest fetch timestamp across a stock's overall fetchedAt,
+ * fundamentalsFetchedAt, and pricesFetchedAt fields.
+ */
+export function getPeerLatestFetchedAt(peer?: CompanyPeerData | null): string | null {
+  if (!peer) return null;
+  const candidates = [peer.fetchedAt, peer.fundamentalsFetchedAt, peer.pricesFetchedAt];
+  let bestIso: string | null = null;
+  let bestMs = -Infinity;
+  for (const iso of candidates) {
+    const ms = parseTimestampMs(iso);
+    if (Number.isFinite(ms) && ms > bestMs) {
+      bestMs = ms;
+      bestIso = iso as string;
+    }
+  }
+  return bestIso;
+}
+
+/**
+ * Computes the effective "Updated" timestamp for a peer list by taking the newest
+ * timestamp among the list's own updatedAt and all cached member stocks' latest
+ * fetch/refetch timestamps (fundamentals, prices, or full fetch).
+ */
+export function computePeerListEffectiveUpdatedAt(
+  list: SavedPeerList,
+  cachedPeersByTicker: Record<string, CompanyPeerData>,
+): {
+  effectiveUpdatedAt: string;
+  latestStockFetchedAt: string | null;
+  oldestStockFetchedAt: string | null;
+} {
+  let latestStockIso: string | null = null;
+  let latestStockMs = -Infinity;
+  let oldestStockIso: string | null = null;
+  let oldestStockMs = Infinity;
+
+  for (const ticker of list.tickers) {
+    const peerIso = getPeerLatestFetchedAt(cachedPeersByTicker[ticker]);
+    const peerMs = parseTimestampMs(peerIso);
+    if (!Number.isFinite(peerMs) || !peerIso) continue;
+    if (peerMs > latestStockMs) {
+      latestStockMs = peerMs;
+      latestStockIso = peerIso;
+    }
+    if (peerMs < oldestStockMs) {
+      oldestStockMs = peerMs;
+      oldestStockIso = peerIso;
+    }
+  }
+
+  const listUpdatedMs = parseTimestampMs(list.updatedAt);
+  let effectiveUpdatedAt = list.updatedAt || '';
+  if (latestStockIso) {
+    if (!Number.isFinite(listUpdatedMs) || latestStockMs >= listUpdatedMs) {
+      effectiveUpdatedAt = latestStockIso;
+    }
+  }
+
+  return {
+    effectiveUpdatedAt,
+    latestStockFetchedAt: latestStockIso,
+    oldestStockFetchedAt: oldestStockIso,
+  };
+}
+
 function matchesSearchTokens(
   entry: PeerListWithStats,
   tokens: string[],
@@ -246,12 +323,22 @@ function comparePeerListEntries(
       return a.list.name.localeCompare(b.list.name, undefined, { sensitivity: 'base' });
     }
     case 'updated_desc': {
-      const updatedCmp = (b.list.updatedAt || '').localeCompare(a.list.updatedAt || '');
+      const aMs = parseTimestampMs(a.effectiveUpdatedAt);
+      const bMs = parseTimestampMs(b.effectiveUpdatedAt);
+      if (Number.isFinite(aMs) && Number.isFinite(bMs) && bMs !== aMs) {
+        return bMs - aMs;
+      }
+      const updatedCmp = (b.effectiveUpdatedAt || '').localeCompare(a.effectiveUpdatedAt || '');
       if (updatedCmp !== 0) return updatedCmp;
       return a.list.name.localeCompare(b.list.name, undefined, { sensitivity: 'base' });
     }
     case 'updated_asc': {
-      const updatedCmp = (a.list.updatedAt || '').localeCompare(b.list.updatedAt || '');
+      const aMs = parseTimestampMs(a.effectiveUpdatedAt);
+      const bMs = parseTimestampMs(b.effectiveUpdatedAt);
+      if (Number.isFinite(aMs) && Number.isFinite(bMs) && aMs !== bMs) {
+        return aMs - bMs;
+      }
+      const updatedCmp = (a.effectiveUpdatedAt || '').localeCompare(b.effectiveUpdatedAt || '');
       if (updatedCmp !== 0) return updatedCmp;
       return a.list.name.localeCompare(b.list.name, undefined, { sensitivity: 'base' });
     }
@@ -280,7 +367,12 @@ function comparePeerListEntries(
       const aPinned = a.list.pinned ? 1 : 0;
       const bPinned = b.list.pinned ? 1 : 0;
       if (bPinned !== aPinned) return bPinned - aPinned;
-      const updatedCmp = (b.list.updatedAt || '').localeCompare(a.list.updatedAt || '');
+      const aMs = parseTimestampMs(a.effectiveUpdatedAt);
+      const bMs = parseTimestampMs(b.effectiveUpdatedAt);
+      if (Number.isFinite(aMs) && Number.isFinite(bMs) && bMs !== aMs) {
+        return bMs - aMs;
+      }
+      const updatedCmp = (b.effectiveUpdatedAt || '').localeCompare(a.effectiveUpdatedAt || '');
       if (updatedCmp !== 0) return updatedCmp;
       return a.list.name.localeCompare(b.list.name, undefined, { sensitivity: 'base' });
     }
@@ -314,10 +406,14 @@ export function queryPeerLists(
   // Enrich once
   const enriched: PeerListWithStats[] = lists.map((list) => {
     const stats = computePeerListCacheStats(list, cachedPeersByTicker);
+    const freshness = computePeerListEffectiveUpdatedAt(list, cachedPeersByTicker);
     const sec = getSectorKeyAndLabel(list.sectorTag);
     return {
       list,
       stats,
+      effectiveUpdatedAt: freshness.effectiveUpdatedAt,
+      latestStockFetchedAt: freshness.latestStockFetchedAt,
+      oldestStockFetchedAt: freshness.oldestStockFetchedAt,
       normalizedSectorKey: sec.key,
       normalizedSectorLabel: sec.label,
       alphabetBucket: getAlphabetBucket(list.name),
@@ -445,9 +541,13 @@ export function searchQuickSwitcherLists(
     if (readyOnly && stats.status !== 'ready') continue;
 
     const sec = getSectorKeyAndLabel(list.sectorTag);
+    const freshness = computePeerListEffectiveUpdatedAt(list, cachedPeersByTicker);
     const entry: PeerListWithStats = {
       list,
       stats,
+      effectiveUpdatedAt: freshness.effectiveUpdatedAt,
+      latestStockFetchedAt: freshness.latestStockFetchedAt,
+      oldestStockFetchedAt: freshness.oldestStockFetchedAt,
       normalizedSectorKey: sec.key,
       normalizedSectorLabel: sec.label,
       alphabetBucket: getAlphabetBucket(list.name),
@@ -479,7 +579,9 @@ export function searchQuickSwitcherLists(
 
   scored.sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
-    const updatedCmp = (b.entry.list.updatedAt || '').localeCompare(a.entry.list.updatedAt || '');
+    const updatedCmp = (b.entry.effectiveUpdatedAt || '').localeCompare(
+      a.entry.effectiveUpdatedAt || '',
+    );
     if (updatedCmp !== 0) return updatedCmp;
     return a.entry.list.name.localeCompare(b.entry.list.name, undefined, { sensitivity: 'base' });
   });
