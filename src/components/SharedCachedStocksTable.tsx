@@ -850,26 +850,30 @@ export function SharedCachedStocksTable({
             </select>
           </label>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               disabled={query.page <= 1}
               onClick={() => setPage(1)}
               aria-label="First page of cached stocks"
+              title="Jump to first page (Page 1)"
               data-testid="cached-page-first"
-              className="inline-flex items-center justify-center w-7 h-7 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              className="hidden sm:inline-flex items-center justify-center gap-1 h-7 px-2 mr-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
             >
               <ChevronsLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>First</span>
             </button>
             <button
               type="button"
               disabled={query.page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              onClick={() => setPage(Math.max(1, query.page - 1))}
               aria-label="Previous page of cached stocks"
+              title="Previous page (-1)"
               data-testid="cached-page-prev"
-              className="inline-flex items-center justify-center w-7 h-7 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              className="inline-flex items-center justify-center gap-1 h-8 sm:h-7 px-2.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-xs sm:text-[11px] font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
             >
               <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Prev</span>
             </button>
 
             <form onSubmit={handlePageJumpSubmit} className="inline-flex items-center gap-1 px-1">
@@ -902,11 +906,13 @@ export function SharedCachedStocksTable({
             <button
               type="button"
               disabled={query.page >= query.totalPages}
-              onClick={() => setPage((p) => Math.min(query.totalPages, p + 1))}
+              onClick={() => setPage(Math.min(query.totalPages, query.page + 1))}
               aria-label="Next page of cached stocks"
+              title="Next page (+1)"
               data-testid="cached-page-next"
-              className="inline-flex items-center justify-center w-7 h-7 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              className="inline-flex items-center justify-center gap-1 h-8 sm:h-7 px-2.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-xs sm:text-[11px] font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
             >
+              <span>Next</span>
               <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
             <button
@@ -914,9 +920,11 @@ export function SharedCachedStocksTable({
               disabled={query.page >= query.totalPages}
               onClick={() => setPage(query.totalPages)}
               aria-label="Last page of cached stocks"
+              title={`Jump to last page (Page ${query.totalPages})`}
               data-testid="cached-page-last"
-              className="inline-flex items-center justify-center w-7 h-7 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              className="hidden sm:inline-flex items-center justify-center gap-1 h-7 px-2 ml-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
             >
+              <span>Last</span>
               <ChevronsRight className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
