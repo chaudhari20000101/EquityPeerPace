@@ -110,6 +110,8 @@ const IDLE_PROGRESS_STATE: PeerFetchProgressState = {
   statusMessage: '',
   tickers: [],
   itemStatus: {},
+  listId: null,
+  listName: null,
 };
 
 function orderPeersByTickers(
@@ -1208,6 +1210,228 @@ export default function App() {
     setValidationError(null);
     void loadPeers(tickers, { refresh: false, onlyTickers: missingTickers });
   };
+
+  const handleFetchPeerList = useCallback(
+    async (params: {
+      tickers: string[];
+      listId?: string | null;
+      listName?: string | null;
+      tokenOverride?: string | null;
+    }) => {
+      const uniqueTickers = Array.from(new Set(params.tickers));
+      if (uniqueTickers.length === 0) return;
+
+      const listLabel = params.listName?.trim() || 'peer group';
+      const effectiveToken =
+        params.tokenOverride !== undefined
+          ? params.tokenOverride
+          : await resolveActiveAdminToken();
+
+      const queueTickers = uniqueTickers.filter((t) => !localCacheByTickerRef.current[t]);
+
+      if (queueTickers.length === 0) {
+        setPeerImportNotice({
+          kind: 'success',
+          message: `All ${uniqueTickers.length} ${
+            uniqueTickers.length === 1 ? 'stock' : 'stocks'
+          } in "${listLabel}" are already fetched — click Open to study.`,
+        });
+        return;
+      }
+
+      abortControllerRef.current?.abort();
+      const reqId = ++activeRequestIdRef.current;
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      const initialStatus: Record<string, PeerQueueItemStatus> = {};
+      for (const t of queueTickers) {
+        initialStatus[t] = 'pending';
+      }
+
+      setValidationError(null);
+      setPeerImportNotice(null);
+      setFetchProgress({
+        active: true,
+        total: queueTickers.length,
+        completed: 0,
+        currentTicker: queueTickers[0],
+        phase: 'fetching',
+        pacingRemainingMs: 0,
+        statusMessage: `Fetching ${queueTickers[0]} (1 of ${queueTickers.length})…`,
+        tickers: queueTickers,
+        itemStatus: initialStatus,
+        listId: params.listId ?? null,
+        listName: params.listName ?? null,
+      });
+
+      let successCount = 0;
+      let failedCount = 0;
+      const failedTickers: string[] = [];
+
+      try {
+        for (let i = 0; i < queueTickers.length; i++) {
+          if (reqId !== activeRequestIdRef.current || controller.signal.aborted) {
+            return;
+          }
+
+          const ticker = queueTickers[i];
+          setFetchProgress((prev) => ({
+            ...prev,
+            currentTicker: ticker,
+            phase: 'fetching',
+            pacingRemainingMs: 0,
+            statusMessage: `Fetching ${ticker} (${i + 1} of ${queueTickers.length})…`,
+            itemStatus: { ...prev.itemStatus, [ticker]: 'fetching' },
+          }));
+
+          let servedFromCache = false;
+          try {
+            const headers: HeadersInit = { 'Content-Type': 'application/json' };
+            if (effectiveToken) {
+              headers.Authorization = `Bearer ${effectiveToken}`;
+            }
+
+            const res = await fetch('/api/peer', {
+              method: 'POST',
+              headers,
+              signal: controller.signal,
+              body: JSON.stringify({ ticker, range: '5y', refresh: false }),
+            });
+
+            const payload = (await res.json()) as Partial<SinglePeerApiResponse> & {
+              error?: string;
+              rateLimited?: boolean;
+              requiresAdmin?: boolean;
+            };
+
+            if (reqId !== activeRequestIdRef.current || controller.signal.aborted) {
+              return;
+            }
+
+            if (res.status === 401 && payload.requiresAdmin) {
+              setFetchProgress(IDLE_PROGRESS_STATE);
+              setAdminModal({
+                open: true,
+                reason:
+                  payload.error ||
+                  `Admin access is required to fetch uncached stocks in "${listLabel}" from Screener.in and live price feeds.`,
+                pendingAction: (freshToken) => {
+                  void handleFetchPeerList({
+                    ...params,
+                    tickers: queueTickers.slice(i),
+                    tokenOverride: freshToken,
+                  });
+                },
+              });
+              return;
+            }
+
+            if (!res.ok || !payload.peer) {
+              failedCount += 1;
+              failedTickers.push(ticker);
+              setFetchProgress((prev) => ({
+                ...prev,
+                completed: i + 1,
+                itemStatus: { ...prev.itemStatus, [ticker]: 'failed' },
+              }));
+            } else {
+              servedFromCache = payload.fromCache === true;
+              successCount += 1;
+              const fetchedPeer = payload.peer;
+
+              const nextCache = {
+                ...localCacheByTickerRef.current,
+                [fetchedPeer.ticker]: fetchedPeer,
+              };
+              localCacheByTickerRef.current = nextCache;
+              setCachedPeersByTicker(nextCache);
+              const totalCached = Object.keys(nextCache).length;
+              void savePeersToLocalDb([fetchedPeer]).then((savedAt) => {
+                setLocalCacheStatus((prev) => ({
+                  ...prev,
+                  cachedPeerCount: totalCached,
+                  lastSavedAt: savedAt ?? fetchedPeer.fetchedAt,
+                }));
+              });
+
+              if (peersRef.current.some((p) => p.ticker === fetchedPeer.ticker)) {
+                const updatedPeers = peersRef.current.map((p) =>
+                  p.ticker === fetchedPeer.ticker ? fetchedPeer : p,
+                );
+                peersRef.current = updatedPeers;
+                setPeers(updatedPeers);
+              }
+
+              setFetchProgress((prev) => ({
+                ...prev,
+                completed: i + 1,
+                itemStatus: {
+                  ...prev.itemStatus,
+                  [ticker]: servedFromCache ? 'cached' : 'done',
+                },
+              }));
+            }
+          } catch {
+            if (controller.signal.aborted || reqId !== activeRequestIdRef.current) {
+              return;
+            }
+            failedCount += 1;
+            failedTickers.push(ticker);
+            setFetchProgress((prev) => ({
+              ...prev,
+              completed: i + 1,
+              itemStatus: { ...prev.itemStatus, [ticker]: 'failed' },
+            }));
+          }
+
+          const hasMore = i < queueTickers.length - 1;
+          if (hasMore && !servedFromCache) {
+            const nextTicker = queueTickers[i + 1];
+            const completedWait = await abortablePacingDelay(
+              INTER_STOCK_PACING_MS,
+              controller.signal,
+              (remainingMs) => {
+                if (reqId !== activeRequestIdRef.current) return;
+                setFetchProgress((prev) => ({
+                  ...prev,
+                  phase: 'pacing',
+                  currentTicker: nextTicker,
+                  pacingRemainingMs: remainingMs,
+                  statusMessage: `Polite delay before fetching ${nextTicker} to prevent rate limits`,
+                }));
+              },
+            );
+            if (!completedWait) return;
+          }
+        }
+
+        if (reqId === activeRequestIdRef.current) {
+          if (failedCount === 0) {
+            setPeerImportNotice({
+              kind: 'success',
+              message: `Fetched ${successCount} ${
+                successCount === 1 ? 'stock' : 'stocks'
+              } for "${listLabel}" — click Open to start your study.`,
+            });
+          } else {
+            setPeerImportNotice({
+              kind: 'warning',
+              message: `Fetched ${successCount} of ${queueTickers.length} stocks for "${listLabel}" (${failedCount} failed: ${failedTickers
+                .slice(0, 5)
+                .join(', ')}${failedTickers.length > 5 ? '…' : ''}).`,
+            });
+          }
+          void refreshAdminStatusFromServer(effectiveToken);
+        }
+      } finally {
+        if (reqId === activeRequestIdRef.current) {
+          setFetchProgress(IDLE_PROGRESS_STATE);
+        }
+      }
+    },
+    [resolveActiveAdminToken, refreshAdminStatusFromServer],
+  );
 
   const upsertLocalPeerList = (list: SavedPeerList, noticeMessage?: string): SavedPeerList => {
     const normalized: SavedPeerList = {
@@ -2899,7 +3123,7 @@ export default function App() {
 
         <FetchProgressBanner progress={fetchProgress} onStop={handleStopFetching} />
 
-        {isLoadingPeers && peers.length === 0 ? (
+        {!isLauncherOpen && isLoadingPeers && peers.length === 0 ? (
           /* Clean Skeleton Loading State shown only while an explicitly triggered study fetch resolves its first stock */
           <div className="space-y-6" aria-busy="true" aria-label="Loading live peer financial data">
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-5 space-y-3">
@@ -2929,11 +3153,14 @@ export default function App() {
             cachedPeersByTicker={cachedPeersByTicker}
             guidanceByTicker={guidanceByTicker}
             activeStudyPeerCount={peers.length}
+            fetchProgress={fetchProgress}
             onReturnToActiveStudy={peers.length > 0 ? () => setIsLauncherOpen(false) : undefined}
             onOpenScreenerMarket={(initialTickers) =>
               setMarketExplorerModal({ open: true, initialTickers })
             }
             onOpenStudyList={handleOpenStudyList}
+            onFetchPeerList={handleFetchPeerList}
+            onStopFetching={handleStopFetching}
             onRequestStockFetch={(requestedTicker) =>
               setFeedbackModal({
                 open: true,

@@ -24,6 +24,7 @@ import {
 import type {
   CompanyPeerData,
   ManagementGuidance,
+  PeerFetchProgressState,
   PeerListVisibility,
   SavedPeerList,
 } from '../types/financial.ts';
@@ -45,6 +46,7 @@ interface PeerStudyLauncherProps {
   cachedPeersByTicker: Record<string, CompanyPeerData>;
   guidanceByTicker: Record<string, ManagementGuidance>;
   activeStudyPeerCount: number;
+  fetchProgress?: PeerFetchProgressState;
   onReturnToActiveStudy?: () => void;
   onOpenScreenerMarket: (initialTickers?: string[]) => void;
   onRequestStockFetch?: (ticker?: string) => void;
@@ -53,6 +55,12 @@ interface PeerStudyLauncherProps {
     listId?: string | null;
     mode: 'cached-only' | 'fetch-missing';
   }) => void;
+  onFetchPeerList?: (params: {
+    tickers: string[];
+    listId?: string | null;
+    listName?: string | null;
+  }) => void;
+  onStopFetching?: () => void;
   onCreatePeerList: (input: {
     name: string;
     tickers: string[];
@@ -100,10 +108,13 @@ export function PeerStudyLauncher({
   cachedPeersByTicker,
   guidanceByTicker,
   activeStudyPeerCount,
+  fetchProgress,
   onReturnToActiveStudy,
   onOpenScreenerMarket,
   onRequestStockFetch,
   onOpenStudyList,
+  onFetchPeerList,
+  onStopFetching,
   onCreatePeerList,
   onUpdatePeerList,
   onDeletePeerList,
@@ -585,7 +596,10 @@ export function PeerStudyLauncher({
           currentUserId={currentUserId}
           cachedPeersByTicker={cachedPeersByTicker}
           cloningListId={cloningListId}
+          fetchProgress={fetchProgress}
           onOpenStudyList={onOpenStudyList}
+          onFetchPeerList={onFetchPeerList}
+          onStopFetching={onStopFetching}
           onUpdatePeerList={onUpdatePeerList}
           onEditPeerList={openEditForm}
           onDeletePeerList={onDeletePeerList}
@@ -803,22 +817,31 @@ export function PeerStudyLauncher({
                       className="flex-1 inline-flex items-center justify-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 rounded cursor-pointer"
                     >
                       <Play className="w-3 h-3" />
-                      <span>Open Instant</span>
+                      <span>Open</span>
                     </button>
                   ) : isAdminAuthenticated ? (
                     <button
                       type="button"
-                      onClick={() =>
-                        onOpenStudyList({
-                          tickers: preset.tickers,
-                          listId: null,
-                          mode: 'fetch-missing',
-                        })
-                      }
-                      className="flex-1 inline-flex items-center justify-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-white rounded cursor-pointer"
+                      disabled={Boolean(fetchProgress?.active)}
+                      onClick={() => {
+                        if (onFetchPeerList) {
+                          onFetchPeerList({
+                            tickers: preset.tickers,
+                            listId: `preset-${preset.id}`,
+                            listName: preset.label,
+                          });
+                        } else {
+                          onOpenStudyList({
+                            tickers: preset.tickers,
+                            listId: null,
+                            mode: 'fetch-missing',
+                          });
+                        }
+                      }}
+                      className="flex-1 inline-flex items-center justify-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 rounded cursor-pointer disabled:cursor-not-allowed"
                     >
                       <DownloadCloud className="w-3 h-3" />
-                      <span>Fetch &amp; Study</span>
+                      <span>Fetch</span>
                     </button>
                   ) : cachedCount > 0 ? (
                     <>
@@ -834,7 +857,7 @@ export function PeerStudyLauncher({
                         className="flex-1 inline-flex items-center justify-center gap-1 h-7 px-2 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded cursor-pointer"
                       >
                         <Play className="w-3 h-3" />
-                        <span>Open Cached ({cachedCount})</span>
+                        <span>Open ({cachedCount})</span>
                       </button>
                       {onRequestStockFetch && (
                         <button

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import type { CompanyPeerData, SavedPeerList } from '../types/financial.ts';
 import {
   UNCATEGORIZED_SECTOR_KEY,
+  getNextTableColumnSort,
+  getTableColumnSortDirection,
   queryPeerLists,
   searchQuickSwitcherLists,
 } from './peerListCatalog.ts';
@@ -196,8 +198,59 @@ test('queryPeerLists supports all sort orders cleanly', () => {
   assert.equal(byCached.items[0].stats.status, 'ready');
   assert.equal(byCached.items[byCached.items.length - 1].stats.status, 'uncached');
 
+  const byCachedAsc = queryPeerLists(lists, cached, { sortBy: 'cached_asc', pageSize: 60 });
+  assert.equal(byCachedAsc.items[0].stats.status, 'uncached');
+  assert.equal(byCachedAsc.items[byCachedAsc.items.length - 1].stats.status, 'ready');
+
   const bySize = queryPeerLists(lists, cached, { sortBy: 'size_desc', pageSize: 60 });
   assert.ok(bySize.items[0].stats.totalCount >= bySize.items[bySize.items.length - 1].stats.totalCount);
+
+  const bySizeAsc = queryPeerLists(lists, cached, { sortBy: 'size_asc', pageSize: 60 });
+  assert.ok(bySizeAsc.items[0].stats.totalCount <= bySizeAsc.items[bySizeAsc.items.length - 1].stats.totalCount);
+
+  const byUpdatedDesc = queryPeerLists(lists, cached, { sortBy: 'updated_desc', pageSize: 60 });
+  for (let i = 1; i < byUpdatedDesc.items.length; i += 1) {
+    assert.ok(
+      (byUpdatedDesc.items[i - 1].list.updatedAt || '').localeCompare(
+        byUpdatedDesc.items[i].list.updatedAt || '',
+      ) >= 0,
+    );
+  }
+
+  const byUpdatedAsc = queryPeerLists(lists, cached, { sortBy: 'updated_asc', pageSize: 60 });
+  for (let i = 1; i < byUpdatedAsc.items.length; i += 1) {
+    assert.ok(
+      (byUpdatedAsc.items[i - 1].list.updatedAt || '').localeCompare(
+        byUpdatedAsc.items[i].list.updatedAt || '',
+      ) <= 0,
+    );
+  }
+
+  const bySectorDesc = queryPeerLists(lists, cached, { sortBy: 'sector_desc', pageSize: 60 });
+  assert.equal(
+    bySectorDesc.items[bySectorDesc.items.length - 1].normalizedSectorKey,
+    UNCATEGORIZED_SECTOR_KEY,
+  );
+});
+
+test('table column sort helpers toggle directions cleanly and report active direction', () => {
+  assert.equal(getTableColumnSortDirection('pinned_recent', 'name'), null);
+  assert.equal(getNextTableColumnSort('pinned_recent', 'name'), 'name_asc');
+  assert.equal(getTableColumnSortDirection('name_asc', 'name'), 'asc');
+  assert.equal(getNextTableColumnSort('name_asc', 'name'), 'name_desc');
+  assert.equal(getTableColumnSortDirection('name_desc', 'name'), 'desc');
+
+  assert.equal(getNextTableColumnSort('pinned_recent', 'tickers'), 'size_desc');
+  assert.equal(getNextTableColumnSort('size_desc', 'tickers'), 'size_asc');
+  assert.equal(getTableColumnSortDirection('size_asc', 'tickers'), 'asc');
+
+  assert.equal(getNextTableColumnSort('pinned_recent', 'cache'), 'cached_desc');
+  assert.equal(getNextTableColumnSort('cached_desc', 'cache'), 'cached_asc');
+  assert.equal(getTableColumnSortDirection('cached_desc', 'cache'), 'desc');
+
+  assert.equal(getNextTableColumnSort('pinned_recent', 'updated'), 'updated_desc');
+  assert.equal(getNextTableColumnSort('updated_desc', 'updated'), 'updated_asc');
+  assert.equal(getTableColumnSortDirection('updated_asc', 'updated'), 'asc');
 });
 
 test('searchQuickSwitcherLists ranks exact ticker and name matches first and caps output for 250 groups', () => {

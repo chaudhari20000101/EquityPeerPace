@@ -126,6 +126,8 @@ export interface PeerFetchProgressState {
   statusMessage: string;
   tickers: string[];
   itemStatus: Record<string, PeerQueueItemStatus>;
+  listId?: string | null;
+  listName?: string | null;
 }
 
 export interface GuidanceSourceCitation {

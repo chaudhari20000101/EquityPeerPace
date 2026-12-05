@@ -6,11 +6,58 @@ export type PeerListSortKey =
   | 'pinned_recent'
   | 'name_asc'
   | 'name_desc'
-  | 'cached_desc'
   | 'size_desc'
-  | 'sector_asc';
+  | 'size_asc'
+  | 'cached_desc'
+  | 'cached_asc'
+  | 'updated_desc'
+  | 'updated_asc'
+  | 'sector_asc'
+  | 'sector_desc';
+
+export type PeerListTableSortColumn = 'name' | 'tickers' | 'cache' | 'updated';
 
 export type PeerListViewMode = 'directory' | 'cards';
+
+export function getTableColumnSortDirection(
+  sortBy: PeerListSortKey,
+  column: PeerListTableSortColumn,
+): 'asc' | 'desc' | null {
+  switch (column) {
+    case 'name':
+      if (sortBy === 'name_asc') return 'asc';
+      if (sortBy === 'name_desc') return 'desc';
+      return null;
+    case 'tickers':
+      if (sortBy === 'size_asc') return 'asc';
+      if (sortBy === 'size_desc') return 'desc';
+      return null;
+    case 'cache':
+      if (sortBy === 'cached_asc') return 'asc';
+      if (sortBy === 'cached_desc') return 'desc';
+      return null;
+    case 'updated':
+      if (sortBy === 'updated_asc') return 'asc';
+      if (sortBy === 'updated_desc') return 'desc';
+      return null;
+  }
+}
+
+export function getNextTableColumnSort(
+  currentSort: PeerListSortKey,
+  column: PeerListTableSortColumn,
+): PeerListSortKey {
+  switch (column) {
+    case 'name':
+      return currentSort === 'name_asc' ? 'name_desc' : 'name_asc';
+    case 'tickers':
+      return currentSort === 'size_desc' ? 'size_asc' : 'size_desc';
+    case 'cache':
+      return currentSort === 'cached_desc' ? 'cached_asc' : 'cached_desc';
+    case 'updated':
+      return currentSort === 'updated_desc' ? 'updated_asc' : 'updated_desc';
+  }
+}
 
 export const UNCATEGORIZED_SECTOR_KEY = '__uncategorized__';
 export const ALPHABET_BUCKETS = [
@@ -177,10 +224,35 @@ function comparePeerListEntries(
       }
       return a.list.name.localeCompare(b.list.name, undefined, { sensitivity: 'base' });
     }
+    case 'cached_asc': {
+      if (a.stats.cacheRatio !== b.stats.cacheRatio) {
+        return a.stats.cacheRatio - b.stats.cacheRatio;
+      }
+      if (a.stats.cachedCount !== b.stats.cachedCount) {
+        return a.stats.cachedCount - b.stats.cachedCount;
+      }
+      return a.list.name.localeCompare(b.list.name, undefined, { sensitivity: 'base' });
+    }
     case 'size_desc': {
       if (b.stats.totalCount !== a.stats.totalCount) {
         return b.stats.totalCount - a.stats.totalCount;
       }
+      return a.list.name.localeCompare(b.list.name, undefined, { sensitivity: 'base' });
+    }
+    case 'size_asc': {
+      if (a.stats.totalCount !== b.stats.totalCount) {
+        return a.stats.totalCount - b.stats.totalCount;
+      }
+      return a.list.name.localeCompare(b.list.name, undefined, { sensitivity: 'base' });
+    }
+    case 'updated_desc': {
+      const updatedCmp = (b.list.updatedAt || '').localeCompare(a.list.updatedAt || '');
+      if (updatedCmp !== 0) return updatedCmp;
+      return a.list.name.localeCompare(b.list.name, undefined, { sensitivity: 'base' });
+    }
+    case 'updated_asc': {
+      const updatedCmp = (a.list.updatedAt || '').localeCompare(b.list.updatedAt || '');
+      if (updatedCmp !== 0) return updatedCmp;
       return a.list.name.localeCompare(b.list.name, undefined, { sensitivity: 'base' });
     }
     case 'sector_asc': {
@@ -188,6 +260,16 @@ function comparePeerListEntries(
       const bUncat = b.normalizedSectorKey === UNCATEGORIZED_SECTOR_KEY ? 1 : 0;
       if (aUncat !== bUncat) return aUncat - bUncat;
       const secCmp = a.normalizedSectorLabel.localeCompare(b.normalizedSectorLabel, undefined, {
+        sensitivity: 'base',
+      });
+      if (secCmp !== 0) return secCmp;
+      return a.list.name.localeCompare(b.list.name, undefined, { sensitivity: 'base' });
+    }
+    case 'sector_desc': {
+      const aUncat = a.normalizedSectorKey === UNCATEGORIZED_SECTOR_KEY ? 1 : 0;
+      const bUncat = b.normalizedSectorKey === UNCATEGORIZED_SECTOR_KEY ? 1 : 0;
+      if (aUncat !== bUncat) return aUncat - bUncat;
+      const secCmp = b.normalizedSectorLabel.localeCompare(a.normalizedSectorLabel, undefined, {
         sensitivity: 'base',
       });
       if (secCmp !== 0) return secCmp;

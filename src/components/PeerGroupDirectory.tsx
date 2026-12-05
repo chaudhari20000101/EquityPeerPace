@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -22,18 +25,26 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Square,
   Trash2,
   X,
 } from 'lucide-react';
-import type { CompanyPeerData, SavedPeerList } from '../types/financial.ts';
+import type {
+  CompanyPeerData,
+  PeerFetchProgressState,
+  SavedPeerList,
+} from '../types/financial.ts';
 import { formatFetchDateShort, formatLocalSaveTimestamp } from '../utils/localWorkspaceDb.ts';
 import {
   ALPHABET_BUCKETS,
   type AlphabetBucket,
   type PeerListCacheStatusFilter,
   type PeerListSortKey,
+  type PeerListTableSortColumn,
   type PeerListViewMode,
   type PeerListWithStats,
+  getNextTableColumnSort,
+  getTableColumnSortDirection,
   queryPeerLists,
 } from '../utils/peerListCatalog.ts';
 
@@ -48,11 +59,18 @@ interface PeerGroupDirectoryProps {
   currentUserId: string | null;
   cachedPeersByTicker: Record<string, CompanyPeerData>;
   cloningListId?: string | null;
+  fetchProgress?: PeerFetchProgressState;
   onOpenStudyList: (params: {
     tickers: string[];
     listId?: string | null;
     mode: 'cached-only' | 'fetch-missing';
   }) => void;
+  onFetchPeerList?: (params: {
+    tickers: string[];
+    listId?: string | null;
+    listName?: string | null;
+  }) => void;
+  onStopFetching?: () => void;
   onUpdatePeerList?: (list: SavedPeerList) => void;
   onEditPeerList?: (list: SavedPeerList) => void;
   onDeletePeerList?: (id: string) => void;
@@ -82,7 +100,10 @@ export function PeerGroupDirectory({
   currentUserId,
   cachedPeersByTicker,
   cloningListId = null,
+  fetchProgress,
   onOpenStudyList,
+  onFetchPeerList,
+  onStopFetching,
   onUpdatePeerList,
   onEditPeerList,
   onDeletePeerList,
@@ -297,13 +318,57 @@ export function PeerGroupDirectory({
     );
   }
 
+  const isAnyFetchActive = Boolean(fetchProgress?.active);
+
+  const triggerFetchList = (list: SavedPeerList) => {
+    if (onFetchPeerList) {
+      onFetchPeerList({
+        tickers: list.tickers,
+        listId: list.id,
+        listName: list.name,
+      });
+    } else {
+      onOpenStudyList({
+        tickers: list.tickers,
+        listId: list.id,
+        mode: 'fetch-missing',
+      });
+    }
+  };
+
   const openListPrimary = (entry: PeerListWithStats) => {
     const { list, stats } = entry;
-    onOpenStudyList({
-      tickers: list.tickers,
-      listId: list.id,
-      mode: stats.missingCount === 0 || stats.cachedCount > 0 ? 'cached-only' : 'fetch-missing',
-    });
+    if (stats.cachedCount > 0) {
+      onOpenStudyList({
+        tickers: list.tickers,
+        listId: list.id,
+        mode: 'cached-only',
+      });
+      return;
+    }
+    triggerFetchList(list);
+  };
+
+  const handleTableColumnSort = (column: PeerListTableSortColumn) => {
+    setSortBy((prev) => getNextTableColumnSort(prev, column));
+  };
+
+  const renderSortIcon = (column: PeerListTableSortColumn) => {
+    const dir = getTableColumnSortDirection(sortBy, column);
+    if (dir === 'asc') {
+      return <ArrowUp className="w-3 h-3 text-blue-700 dark:text-blue-400 shrink-0" aria-hidden="true" />;
+    }
+    if (dir === 'desc') {
+      return <ArrowDown className="w-3 h-3 text-blue-700 dark:text-blue-400 shrink-0" aria-hidden="true" />;
+    }
+    return <ArrowUpDown className="w-3 h-3 opacity-45 shrink-0" aria-hidden="true" />;
+  };
+
+  const getAriaSort = (column: PeerListTableSortColumn): 'ascending' | 'descending' | 'none' => {
+    const dir = getTableColumnSortDirection(sortBy, column);
+    if (dir === 'asc') return 'ascending';
+    if (dir === 'desc') return 'descending';
+    return 'none';
   };
 
   return (
@@ -378,9 +443,14 @@ export function PeerGroupDirectory({
                 <option value="pinned_recent">Sort: Pinned &amp; Recent</option>
                 <option value="name_asc">Sort: Name (A → Z)</option>
                 <option value="name_desc">Sort: Name (Z → A)</option>
-                <option value="cached_desc">Sort: Most Cached</option>
-                <option value="size_desc">Sort: Largest Basket</option>
+                <option value="size_desc">Sort: Stocks (Most → Fewest)</option>
+                <option value="size_asc">Sort: Stocks (Fewest → Most)</option>
+                <option value="cached_desc">Sort: Cache (Most Cached)</option>
+                <option value="cached_asc">Sort: Cache (Least Cached)</option>
+                <option value="updated_desc">Sort: Updated (Newest)</option>
+                <option value="updated_asc">Sort: Updated (Oldest)</option>
                 <option value="sector_asc">Sort: Sector (A → Z)</option>
+                <option value="sector_desc">Sort: Sector (Z → A)</option>
               </select>
             </label>
 
@@ -696,13 +766,73 @@ export function PeerGroupDirectory({
               <table className="w-full text-xs border-collapse" data-testid="peer-directory-table">
                 <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-800/95 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                   <tr>
-                    <th className="px-3.5 py-2.5 text-left">Peer Group</th>
-                    <th className="px-3 py-2.5 text-left">Tickers</th>
-                    <th className="px-3 py-2.5 text-right whitespace-nowrap">Cache</th>
-                    <th className="px-3 py-2.5 text-right whitespace-nowrap hidden xl:table-cell">
-                      Updated
+                    <th className="px-3.5 py-2 text-left" aria-sort={getAriaSort('name')}>
+                      <button
+                        type="button"
+                        onClick={() => handleTableColumnSort('name')}
+                        data-testid="sort-col-name"
+                        className={`inline-flex items-center gap-1 py-0.5 rounded hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer transition-colors ${
+                          getTableColumnSortDirection(sortBy, 'name')
+                            ? 'text-blue-700 dark:text-blue-400'
+                            : ''
+                        }`}
+                      >
+                        <span>Peer Group</span>
+                        {renderSortIcon('name')}
+                      </button>
                     </th>
-                    <th className="px-3.5 py-2.5 text-right whitespace-nowrap">Actions</th>
+                    <th className="px-3 py-2 text-left" aria-sort={getAriaSort('tickers')}>
+                      <button
+                        type="button"
+                        onClick={() => handleTableColumnSort('tickers')}
+                        data-testid="sort-col-tickers"
+                        className={`inline-flex items-center gap-1 py-0.5 rounded hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer transition-colors ${
+                          getTableColumnSortDirection(sortBy, 'tickers')
+                            ? 'text-blue-700 dark:text-blue-400'
+                            : ''
+                        }`}
+                      >
+                        <span>Tickers</span>
+                        {renderSortIcon('tickers')}
+                      </button>
+                    </th>
+                    <th
+                      className="px-3 py-2 text-right whitespace-nowrap"
+                      aria-sort={getAriaSort('cache')}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleTableColumnSort('cache')}
+                        data-testid="sort-col-cache"
+                        className={`inline-flex items-center justify-end gap-1 py-0.5 rounded hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer transition-colors ${
+                          getTableColumnSortDirection(sortBy, 'cache')
+                            ? 'text-blue-700 dark:text-blue-400'
+                            : ''
+                        }`}
+                      >
+                        <span>Cache</span>
+                        {renderSortIcon('cache')}
+                      </button>
+                    </th>
+                    <th
+                      className="px-3 py-2 text-right whitespace-nowrap hidden xl:table-cell"
+                      aria-sort={getAriaSort('updated')}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleTableColumnSort('updated')}
+                        data-testid="sort-col-updated"
+                        className={`inline-flex items-center justify-end gap-1 py-0.5 rounded hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer transition-colors ${
+                          getTableColumnSortDirection(sortBy, 'updated')
+                            ? 'text-blue-700 dark:text-blue-400'
+                            : ''
+                        }`}
+                      >
+                        <span>Updated</span>
+                        {renderSortIcon('updated')}
+                      </button>
+                    </th>
+                    <th className="px-3.5 py-2 text-right whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -711,6 +841,23 @@ export function PeerGroupDirectory({
                     const isDeleting = confirmDeleteId === list.id;
                     const isOwnList = Boolean(currentUserId && list.ownerId === currentUserId);
                     const isCloning = cloningListId === list.id;
+                    const isThisListFetching = Boolean(
+                      fetchProgress?.active && fetchProgress.listId === list.id,
+                    );
+                    const fetchPct =
+                      isThisListFetching && fetchProgress && fetchProgress.total > 0
+                        ? Math.max(
+                            0,
+                            Math.min(
+                              100,
+                              Math.round((fetchProgress.completed / fetchProgress.total) * 100),
+                            ),
+                          )
+                        : 0;
+                    const fetchScaleX =
+                      isThisListFetching && fetchProgress && fetchProgress.total > 0
+                        ? Math.max(0.06, Math.min(1, fetchProgress.completed / fetchProgress.total))
+                        : 0.06;
                     const visibleTickers = list.tickers.slice(0, 5);
                     const hiddenTickerCount = Math.max(0, list.tickers.length - visibleTickers.length);
 
@@ -846,27 +993,61 @@ export function PeerGroupDirectory({
                           </div>
                         </td>
 
-                        {/* Column 3: Tabular Cache Readiness */}
+                        {/* Column 3: Tabular Cache Readiness + Inline Live Fetch Progress */}
                         <td className="px-3 py-2.5 align-middle text-right whitespace-nowrap">
-                          <span
-                            className={`inline-flex items-center justify-end gap-1 font-mono tabular-nums text-[11px] font-medium ${
-                              stats.status === 'ready'
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : stats.status === 'partial'
-                                  ? 'text-amber-700 dark:text-amber-400'
-                                  : 'text-slate-500 dark:text-slate-400'
-                            }`}
-                          >
-                            {stats.status === 'ready' ? (
-                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            ) : (
-                              <Clock className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />
-                            )}
-                            <span>
-                              {stats.cachedCount}/{stats.totalCount}
-                              {stats.status === 'ready' ? ' Ready' : ''}
+                          {isThisListFetching && fetchProgress ? (
+                            <div
+                              data-testid={`row-fetch-progress-${list.id}`}
+                              className="inline-flex flex-col items-end gap-1 min-w-[104px]"
+                            >
+                              <div className="inline-flex items-center gap-1 font-mono tabular-nums text-[11px] font-semibold text-blue-700 dark:text-blue-400">
+                                <Loader2 className="w-3 h-3 animate-spin shrink-0" aria-hidden="true" />
+                                <span>
+                                  {fetchProgress.completed}/{fetchProgress.total} ({fetchPct}%)
+                                </span>
+                              </div>
+                              <div
+                                className="w-24 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-sm overflow-hidden"
+                                role="progressbar"
+                                aria-valuenow={fetchProgress.completed}
+                                aria-valuemin={0}
+                                aria-valuemax={fetchProgress.total}
+                                aria-label={`Fetching ${list.name}`}
+                              >
+                                <div
+                                  className="h-full w-full bg-blue-600 dark:bg-blue-400 origin-left transition-transform duration-200"
+                                  style={{ transform: `scaleX(${fetchScaleX})` }}
+                                />
+                              </div>
+                              {fetchProgress.currentTicker && (
+                                <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate max-w-[116px]">
+                                  {fetchProgress.phase === 'pacing'
+                                    ? `Next ${fetchProgress.currentTicker}…`
+                                    : `${fetchProgress.currentTicker}…`}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span
+                              className={`inline-flex items-center justify-end gap-1 font-mono tabular-nums text-[11px] font-medium ${
+                                stats.status === 'ready'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : stats.status === 'partial'
+                                    ? 'text-amber-700 dark:text-amber-400'
+                                    : 'text-slate-500 dark:text-slate-400'
+                              }`}
+                            >
+                              {stats.status === 'ready' ? (
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              ) : (
+                                <Clock className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />
+                              )}
+                              <span>
+                                {stats.cachedCount}/{stats.totalCount}
+                                {stats.status === 'ready' ? ' Ready' : ''}
+                              </span>
                             </span>
-                          </span>
+                          )}
                         </td>
 
                         {/* Column 4: Updated Timestamp */}
@@ -901,7 +1082,18 @@ export function PeerGroupDirectory({
                             </div>
                           ) : (
                             <div className="inline-flex items-center justify-end gap-1">
-                              {stats.missingCount === 0 ? (
+                              {isThisListFetching && fetchProgress ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onStopFetching?.()}
+                                  data-testid={`stop-fetching-list-${list.id}`}
+                                  aria-label={`Stop fetching ${list.name}`}
+                                  className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 hover:bg-red-100 dark:hover:bg-red-950 border border-red-200 dark:border-red-800 rounded transition-colors cursor-pointer"
+                                >
+                                  <Square className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
+                                  <span>Stop</span>
+                                </button>
+                              ) : stats.missingCount === 0 ? (
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -937,23 +1129,24 @@ export function PeerGroupDirectory({
                                         ? `open-saved-list-cached-${list.id}`
                                         : `open-public-list-${list.id}`
                                     }
-                                    className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded transition-colors cursor-pointer"
+                                    title={`Open ${stats.cachedCount} already-fetched stocks`}
+                                    className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-950 border border-emerald-200 dark:border-emerald-800 rounded transition-colors cursor-pointer"
                                   >
                                     <Play className="w-3 h-3" aria-hidden="true" />
-                                    <span>Cached ({stats.cachedCount})</span>
+                                    <span>Open ({stats.cachedCount})</span>
                                   </button>
                                   {mode === 'my' && (
                                     <button
                                       type="button"
-                                      onClick={() =>
-                                        onOpenStudyList({
-                                          tickers: list.tickers,
-                                          listId: list.id,
-                                          mode: 'fetch-missing',
-                                        })
-                                      }
+                                      disabled={isAnyFetchActive}
+                                      onClick={() => triggerFetchList(list)}
                                       data-testid={`open-saved-list-fetch-${list.id}`}
-                                      className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded transition-colors cursor-pointer"
+                                      title={
+                                        isAnyFetchActive
+                                          ? 'Wait for the current fetch to finish or click Stop'
+                                          : `Fetch ${stats.missingCount} remaining stocks`
+                                      }
+                                      className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 rounded transition-colors cursor-pointer disabled:cursor-not-allowed"
                                     >
                                       <DownloadCloud className="w-3 h-3" aria-hidden="true" />
                                       <span>Fetch {stats.missingCount}</span>
@@ -963,22 +1156,24 @@ export function PeerGroupDirectory({
                               ) : (
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    onOpenStudyList({
-                                      tickers: list.tickers,
-                                      listId: list.id,
-                                      mode: 'fetch-missing',
-                                    })
-                                  }
+                                  disabled={isAnyFetchActive}
+                                  onClick={() => triggerFetchList(list)}
                                   data-testid={
                                     mode === 'my'
                                       ? `open-saved-list-fetch-${list.id}`
                                       : `open-public-list-${list.id}`
                                   }
-                                  className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded transition-colors cursor-pointer"
+                                  title={
+                                    isAnyFetchActive
+                                      ? 'Wait for the current fetch to finish or click Stop'
+                                      : `Fetch ${list.tickers.length} ${
+                                          list.tickers.length === 1 ? 'stock' : 'stocks'
+                                        }`
+                                  }
+                                  className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 rounded transition-colors cursor-pointer disabled:cursor-not-allowed"
                                 >
                                   <DownloadCloud className="w-3 h-3" aria-hidden="true" />
-                                  <span>{mode === 'my' ? 'Fetch & Study' : 'Open Study'}</span>
+                                  <span>Fetch</span>
                                 </button>
                               )}
 
@@ -1090,6 +1285,23 @@ export function PeerGroupDirectory({
                 const isDeleting = confirmDeleteId === list.id;
                 const isOwnList = Boolean(currentUserId && list.ownerId === currentUserId);
                 const isCloning = cloningListId === list.id;
+                const isThisListFetching = Boolean(
+                  fetchProgress?.active && fetchProgress.listId === list.id,
+                );
+                const fetchPct =
+                  isThisListFetching && fetchProgress && fetchProgress.total > 0
+                    ? Math.max(
+                        0,
+                        Math.min(
+                          100,
+                          Math.round((fetchProgress.completed / fetchProgress.total) * 100),
+                        ),
+                      )
+                    : 0;
+                const fetchScaleX =
+                  isThisListFetching && fetchProgress && fetchProgress.total > 0
+                    ? Math.max(0.06, Math.min(1, fetchProgress.completed / fetchProgress.total))
+                    : 0.06;
 
                 return (
                   <article
@@ -1287,28 +1499,73 @@ export function PeerGroupDirectory({
                     </div>
 
                     <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                      <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                        <span className="inline-flex items-center gap-1">
-                          {stats.missingCount === 0 ? (
-                            <CheckCircle2
-                              className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400"
-                              aria-hidden="true"
+                      {isThisListFetching && fetchProgress ? (
+                        <div
+                          data-testid={`card-fetch-progress-${list.id}`}
+                          className="space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-blue-700 dark:text-blue-400">
+                            <span className="inline-flex items-center gap-1 font-semibold truncate">
+                              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+                              <span className="truncate">
+                                {fetchProgress.phase === 'pacing'
+                                  ? `Next ${fetchProgress.currentTicker ?? ''}…`
+                                  : `Fetching ${fetchProgress.currentTicker ?? ''}…`}
+                              </span>
+                            </span>
+                            <span className="font-semibold shrink-0 ml-2">
+                              {fetchProgress.completed}/{fetchProgress.total} ({fetchPct}%)
+                            </span>
+                          </div>
+                          <div
+                            className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-sm overflow-hidden"
+                            role="progressbar"
+                            aria-valuenow={fetchProgress.completed}
+                            aria-valuemin={0}
+                            aria-valuemax={fetchProgress.total}
+                            aria-label={`Fetching ${list.name}`}
+                          >
+                            <div
+                              className="h-full w-full bg-blue-600 dark:bg-blue-400 origin-left transition-transform duration-200"
+                              style={{ transform: `scaleX(${fetchScaleX})` }}
                             />
-                          ) : (
-                            <Clock className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-                          )}
-                          <span className="font-mono tabular-nums">
-                            {stats.cachedCount}/{stats.totalCount} cached
-                            {stats.missingCount > 0 ? ` · ${stats.missingCount} missing` : ' · Ready'}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                          <span className="inline-flex items-center gap-1">
+                            {stats.missingCount === 0 ? (
+                              <CheckCircle2
+                                className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Clock className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                            )}
+                            <span className="font-mono tabular-nums">
+                              {stats.cachedCount}/{stats.totalCount} cached
+                              {stats.missingCount > 0 ? ` · ${stats.missingCount} missing` : ' · Ready'}
+                            </span>
                           </span>
-                        </span>
-                        <span className="font-mono tabular-nums">
-                          {formatLocalSaveTimestamp(list.updatedAt)}
-                        </span>
-                      </div>
+                          <span className="font-mono tabular-nums">
+                            {formatLocalSaveTimestamp(list.updatedAt)}
+                          </span>
+                        </div>
+                      )}
 
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {stats.missingCount === 0 ? (
+                        {isThisListFetching && fetchProgress ? (
+                          <button
+                            type="button"
+                            onClick={() => onStopFetching?.()}
+                            data-testid={`stop-fetching-list-${list.id}`}
+                            aria-label={`Stop fetching ${list.name}`}
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 hover:bg-red-100 dark:hover:bg-red-950 border border-red-200 dark:border-red-800 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <Square className="w-3 h-3 fill-current" aria-hidden="true" />
+                            <span>Stop Fetching</span>
+                          </button>
+                        ) : stats.missingCount === 0 ? (
                           <button
                             type="button"
                             onClick={() =>
@@ -1326,7 +1583,7 @@ export function PeerGroupDirectory({
                             className="flex-1 inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 rounded-md transition-colors cursor-pointer whitespace-nowrap"
                           >
                             <Play className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Open Study (Instant)</span>
+                            <span>Open</span>
                           </button>
                         ) : stats.cachedCount > 0 ? (
                           <>
@@ -1344,23 +1601,18 @@ export function PeerGroupDirectory({
                                   ? `open-saved-list-cached-${list.id}`
                                   : `open-public-list-${list.id}`
                               }
-                              className="flex-1 inline-flex items-center justify-center gap-1 h-8 px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                              className="flex-1 inline-flex items-center justify-center gap-1 h-8 px-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-950 border border-emerald-200 dark:border-emerald-800 rounded-md transition-colors cursor-pointer whitespace-nowrap"
                             >
                               <Play className="w-3 h-3" aria-hidden="true" />
-                              <span>Open Cached ({stats.cachedCount})</span>
+                              <span>Open ({stats.cachedCount})</span>
                             </button>
                             {mode === 'my' && (
                               <button
                                 type="button"
-                                onClick={() =>
-                                  onOpenStudyList({
-                                    tickers: list.tickers,
-                                    listId: list.id,
-                                    mode: 'fetch-missing',
-                                  })
-                                }
+                                disabled={isAnyFetchActive}
+                                onClick={() => triggerFetchList(list)}
                                 data-testid={`open-saved-list-fetch-${list.id}`}
-                                className="flex-1 inline-flex items-center justify-center gap-1 h-8 px-2.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                                className="flex-1 inline-flex items-center justify-center gap-1 h-8 px-2.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 rounded-md transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                               >
                                 <DownloadCloud className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>Fetch {stats.missingCount}</span>
@@ -1370,26 +1622,17 @@ export function PeerGroupDirectory({
                         ) : (
                           <button
                             type="button"
-                            onClick={() =>
-                              onOpenStudyList({
-                                tickers: list.tickers,
-                                listId: list.id,
-                                mode: 'fetch-missing',
-                              })
-                            }
+                            disabled={isAnyFetchActive}
+                            onClick={() => triggerFetchList(list)}
                             data-testid={
                               mode === 'my'
                                 ? `open-saved-list-fetch-${list.id}`
                                 : `open-public-list-${list.id}`
                             }
-                            className="flex-1 inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 rounded-md transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                           >
                             <DownloadCloud className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>
-                              {mode === 'my'
-                                ? `Fetch & Study (${list.tickers.length})`
-                                : 'Open Study'}
-                            </span>
+                            <span>Fetch</span>
                           </button>
                         )}
 

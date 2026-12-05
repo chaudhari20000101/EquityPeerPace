@@ -45,6 +45,11 @@ export function FetchProgressBanner({ progress, onStop }: FetchProgressBannerPro
             <Loader2 className="w-4 h-4 text-blue-700 dark:text-blue-400 animate-spin shrink-0" aria-hidden="true" />
           )}
           <div className="text-xs sm:text-sm text-slate-800 dark:text-slate-200 truncate">
+            {progress.listName && (
+              <span className="font-semibold text-blue-700 dark:text-blue-400 mr-1.5">
+                {progress.listName}:
+              </span>
+            )}
             <span className="font-semibold text-slate-900 dark:text-slate-100">{progress.statusMessage}</span>
             {progress.phase === 'pacing' && progress.pacingRemainingMs > 0 && (
               <span className="ml-1.5 font-mono tabular-nums text-amber-700 dark:text-amber-400">
@@ -87,8 +92,8 @@ export function FetchProgressBanner({ progress, onStop }: FetchProgressBannerPro
         />
       </div>
 
-      {/* Quiet unboxed per-ticker queue status trail (zero pills) */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+      {/* Quiet unboxed per-ticker queue status trail (scrolls cleanly on large baskets) */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400 max-h-20 overflow-y-auto">
         {progress.tickers.map((ticker, idx) => {
           const st = progress.itemStatus[ticker] ?? 'pending';
           const info = getStatusLabel(st);
