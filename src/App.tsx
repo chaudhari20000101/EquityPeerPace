@@ -75,6 +75,11 @@ import {
   isAdminManagedPeerList,
   mergeEffectivePeerLists,
 } from './utils/peerListPermissions.ts';
+import {
+  getSummaryOnlyTickers,
+  isFullCachedPeer,
+  mergeBootstrapPeersWithLocalCache,
+} from './utils/stockSummaryHydration.ts';
 import { TopBar } from './components/TopBar.tsx';
 import { PeerBasketBar } from './components/PeerBasketBar.tsx';
 import { PeerStudyLauncher } from './components/PeerStudyLauncher.tsx';
@@ -357,7 +362,7 @@ export default function App() {
   const adminTokenRef = useRef<string | null>(null);
   const [adminStatus, setAdminStatus] = useState<AdminAuthStatus>({
     authenticated: false,
-    mode: 'needs_bootstrap',
+    mode: 'claimed',
     driver: 'local_sqlite',
     cachedStockCount: 0,
     savedListCount: 0,
@@ -466,6 +471,52 @@ export default function App() {
       // Non-fatal background status sync
     }
   }, []);
+
+  // Ensure Admin modal always reflects live server mode (never stale fallback)
+  useEffect(() => {
+    if (!adminModal.open) return;
+    void refreshAdminStatusFromServer();
+  }, [adminModal.open, refreshAdminStatusFromServer]);
+
+  /**
+   * Fetches full Screener financial tables & 5-year weekly prices on demand from the shared DB
+   * for any requested tickers currently held only as lightweight bootstrap summaries.
+   */
+  const hydrateFullStocksFromServer = useCallback(
+    async (
+      targetTickers: string[],
+      signal?: AbortSignal,
+    ): Promise<Record<string, CompanyPeerData>> => {
+      const summaryTickers = getSummaryOnlyTickers(targetTickers, localCacheByTickerRef.current);
+      if (summaryTickers.length === 0) return {};
+
+      try {
+        const res = await fetch('/api/stocks/batch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tickers: summaryTickers }),
+          signal,
+        });
+        if (!res.ok) return {};
+        const data = (await res.json()) as { peersByTicker?: Record<string, CompanyPeerData> };
+        const hydrated = data.peersByTicker ?? {};
+        const hydratedList = Object.values(hydrated);
+        if (hydratedList.length === 0) return {};
+
+        const nextCache: Record<string, CompanyPeerData> = {
+          ...localCacheByTickerRef.current,
+          ...hydrated,
+        };
+        localCacheByTickerRef.current = nextCache;
+        setCachedPeersByTicker(nextCache);
+        void savePeersToLocalDb(hydratedList);
+        return hydrated;
+      } catch {
+        return {};
+      }
+    },
+    [],
+  );
 
   const handleGoHome = useCallback(() => {
     setMarketExplorerModal({ open: false });
@@ -652,9 +703,16 @@ export default function App() {
 
       // Hydrate any target tickers already stored in shared DB / local cache when not forcing refresh
       if (!refresh && !onlyTickers) {
+        const summaryTickers = getSummaryOnlyTickers(targetTickers, localCacheByTickerRef.current);
+        if (summaryTickers.length > 0) {
+          setIsLoadingPeers(true);
+          await hydrateFullStocksFromServer(summaryTickers);
+          if (reqId !== activeRequestIdRef.current) return;
+        }
         for (const t of targetTickers) {
-          if (!existingMap.has(t) && localCacheByTickerRef.current[t]) {
-            existingMap.set(t, localCacheByTickerRef.current[t]);
+          const cached = localCacheByTickerRef.current[t];
+          if (!existingMap.has(t) && isFullCachedPeer(cached)) {
+            existingMap.set(t, cached);
           }
         }
       }
@@ -907,6 +965,9 @@ export default function App() {
     let cancelled = false;
 
     async function hydrateWorkspace() {
+      // Fetch lightweight admin status immediately in parallel so UI never misreports needs_bootstrap
+      void refreshAdminStatusFromServer();
+
       const [localStored, serverBoot] = await Promise.all([
         loadLocalWorkspaceFromDb(),
         fetch('/api/workspace/bootstrap')
@@ -921,7 +982,7 @@ export default function App() {
         // Compute browser-only items not yet in Turso/SQLite so the user can one-click sync
         const unsyncedPeers: Record<string, CompanyPeerData> = {};
         for (const [ticker, peer] of Object.entries(localStored.peersByTicker)) {
-          if (!serverBoot.peersByTicker[ticker]) {
+          if (!serverBoot.peersByTicker[ticker] && isFullCachedPeer(peer)) {
             unsyncedPeers[ticker] = peer;
           }
         }
@@ -946,11 +1007,11 @@ export default function App() {
             unsyncedLists.length,
         );
 
-        // Merge DB-first (server DB takes precedence over stale browser cache)
-        const mergedPeers: Record<string, CompanyPeerData> = {
-          ...localStored.peersByTicker,
-          ...serverBoot.peersByTicker,
-        };
+        // Merge DB-first while retaining fresh full peers already hydrated in browser IndexedDB
+        const mergedPeers = mergeBootstrapPeersWithLocalCache(
+          localStored.peersByTicker,
+          serverBoot.peersByTicker,
+        );
         localCacheByTickerRef.current = mergedPeers;
         setCachedPeersByTicker(mergedPeers);
 
@@ -1259,19 +1320,46 @@ export default function App() {
 
     if (params.mode === 'cached-only') {
       abortControllerRef.current?.abort();
-      activeRequestIdRef.current++;
-      setIsLoadingPeers(false);
+      const reqId = ++activeRequestIdRef.current;
       setFetchProgress(IDLE_PROGRESS_STATE);
 
-      const cachedPeers = orderPeersByTickers(
-        targetTickers
-          .map((t) => localCacheByTickerRef.current[t])
-          .filter((p): p is CompanyPeerData => Boolean(p)),
-        targetTickers,
-      );
-      peersRef.current = cachedPeers;
-      setPeers(cachedPeers);
-      setFocalTicker(cachedPeers[0]?.ticker ?? targetTickers[0] ?? null);
+      const summaryTickers = getSummaryOnlyTickers(targetTickers, localCacheByTickerRef.current);
+      if (summaryTickers.length === 0) {
+        setIsLoadingPeers(false);
+        const cachedPeers = orderPeersByTickers(
+          targetTickers
+            .map((t) => localCacheByTickerRef.current[t])
+            .filter((p): p is CompanyPeerData => isFullCachedPeer(p)),
+          targetTickers,
+        );
+        peersRef.current = cachedPeers;
+        setPeers(cachedPeers);
+        setFocalTicker(cachedPeers[0]?.ticker ?? targetTickers[0] ?? null);
+        return;
+      }
+
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      setIsLoadingPeers(true);
+      void (async () => {
+        try {
+          await hydrateFullStocksFromServer(summaryTickers, controller.signal);
+          if (reqId !== activeRequestIdRef.current) return;
+          const hydratedPeers = orderPeersByTickers(
+            targetTickers
+              .map((t) => localCacheByTickerRef.current[t])
+              .filter((p): p is CompanyPeerData => isFullCachedPeer(p)),
+            targetTickers,
+          );
+          peersRef.current = hydratedPeers;
+          setPeers(hydratedPeers);
+          setFocalTicker(hydratedPeers[0]?.ticker ?? targetTickers[0] ?? null);
+        } finally {
+          if (reqId === activeRequestIdRef.current) {
+            setIsLoadingPeers(false);
+          }
+        }
+      })();
       return;
     }
 
@@ -2933,9 +3021,12 @@ export default function App() {
   };
 
   const handleSaveWorkspaceJson = () => {
-    const mergedPeersByTicker: Record<string, CompanyPeerData> = {
-      ...localCacheByTickerRef.current,
-    };
+    const mergedPeersByTicker: Record<string, CompanyPeerData> = {};
+    for (const [ticker, peer] of Object.entries(localCacheByTickerRef.current)) {
+      if (isFullCachedPeer(peer)) {
+        mergedPeersByTicker[ticker] = peer;
+      }
+    }
     for (const peer of peersRef.current) {
       mergedPeersByTicker[peer.ticker] = peer;
     }

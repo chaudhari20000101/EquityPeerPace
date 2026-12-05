@@ -65,6 +65,8 @@ export interface CompanyPeerData {
   priceHistoryStatus?: 'live' | 'unavailable';
   priceSource?: PriceDataSource;
   sourceNote?: string;
+  /** True when loaded from lightweight workspace bootstrap index before on-demand full hydration. */
+  isSummaryOnly?: boolean;
 }
 
 export interface PeerFetchError {

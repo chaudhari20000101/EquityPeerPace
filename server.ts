@@ -2,6 +2,8 @@ import 'dotenv/config';
 import express, { type Request, type Response } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import type {
   AdminAuthStatus,
   CompanyPeerData,
@@ -63,6 +65,26 @@ const PORT = Number.parseInt(process.env.PORT || '3000', 10);
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 const BATCH_PACING_DELAY_MS = 1500;
+const gzipAsync = promisify(gzip);
+
+async function sendJsonCompressed(
+  req: Request,
+  res: Response,
+  payload: unknown,
+): Promise<void> {
+  const json = JSON.stringify(payload);
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (json.length >= 16_384 && /\bgzip\b/i.test(acceptEncoding)) {
+    const compressed = await gzipAsync(Buffer.from(json, 'utf8'));
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.send(compressed);
+    return;
+  }
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.send(json);
+}
 
 function sleepMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -221,7 +243,7 @@ async function startServer(): Promise<void> {
     try {
       const [peersByTicker, guidanceByTicker, savedPeerLists, chartSettings, adminStatus, stats] =
         await Promise.all([
-          repo.getAllStocks(),
+          repo.getAllStockSummaries(),
           repo.getAllGuidance(),
           repo.getAllPeerLists(),
           repo.getChartSettings('default'),
@@ -242,9 +264,40 @@ async function startServer(): Promise<void> {
         adminStatus,
         lastUpdatedAt: stats.lastUpdatedAt,
       };
-      res.json(payload);
+      await sendJsonCompressed(req, res, payload);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to hydrate workspace from database.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  // On-demand full stock hydration from shared DB only (zero upstream scraping — safe for guests & mobile)
+  app.post('/api/stocks/batch', async (req: Request, res: Response) => {
+    try {
+      const rawTickers = (req.body as { tickers?: unknown })?.tickers;
+      if (!Array.isArray(rawTickers) || rawTickers.length === 0) {
+        res.status(400).json({ error: 'Provide a non-empty array of stock tickers.' });
+        return;
+      }
+
+      const cleanTickers = Array.from(
+        new Set(
+          rawTickers
+            .filter((t): t is string => typeof t === 'string')
+            .map((t) => sanitizeTicker(t))
+            .filter((t): t is string => Boolean(t)),
+        ),
+      ).slice(0, 200);
+
+      if (cleanTickers.length === 0) {
+        res.status(400).json({ error: 'No valid stock tickers provided.' });
+        return;
+      }
+
+      const peersByTicker = await repo.getStocksByTickers(cleanTickers);
+      await sendJsonCompressed(req, res, { peersByTicker });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to load cached stock details.';
       res.status(500).json({ error: msg });
     }
   });

@@ -315,3 +315,40 @@ test('SharedStockService coalesces concurrent requests for the same key into one
   assert.deepEqual(r1, r2);
   assert.deepEqual(r2, r3);
 });
+
+test('getAllStockSummaries projects lightweight summary fields without heavy blobs and getStocksByTickers hydrates full records', async () => {
+  const ctx = await createDbContext({ url: ':memory:' });
+  const repo = new WorkspaceRepository(ctx.db);
+
+  const trent = makeMockPeer('TRENT', 5200);
+  trent.screener.basicIndustry = 'Speciality Retail';
+  trent.screener.quarters = {
+    columns: ['Sep 2024', 'Dec 2024', 'Mar 2025'],
+    rows: [
+      {
+        label: 'Sales',
+        values: [3000, 3400, 3900],
+        rawValues: ['3,000', '3,400', '3,900'],
+        isStrong: false,
+        isPercent: false,
+      },
+    ],
+  };
+  await repo.upsertStock(trent);
+  await repo.upsertStock(makeMockPeer('DMART', 4100));
+
+  const summaries = await repo.getAllStockSummaries();
+  assert.equal(Object.keys(summaries).length, 2);
+  assert.equal(summaries.TRENT.isSummaryOnly, true);
+  assert.equal(summaries.TRENT.weeklyPrices.length, 0);
+  assert.equal(summaries.TRENT.screener.basicIndustry, 'Speciality Retail');
+  assert.equal(summaries.TRENT.screener.topRatios.marketCapCr, 50000);
+  assert.deepEqual(summaries.TRENT.screener.quarters.columns, ['Mar 2025']);
+  assert.equal(summaries.TRENT.screener.quarters.rows.length, 0);
+
+  const fullBatch = await repo.getStocksByTickers(['trent', 'NONEXISTENT']);
+  assert.deepEqual(Object.keys(fullBatch), ['TRENT']);
+  assert.equal(fullBatch.TRENT.isSummaryOnly, undefined);
+  assert.equal(fullBatch.TRENT.weeklyPrices.length, 1);
+  assert.equal(fullBatch.TRENT.screener.quarters.rows.length, 1);
+});
