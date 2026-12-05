@@ -1448,12 +1448,12 @@ export function MultiPaneCharts({
                   onWheel={(e) => handlePaneWheel(pane.id, e)}
                   className={`flex items-stretch ${paneHeightClass}`}
                 >
-                  <div className="flex-1 min-w-0 px-2 pt-3 pb-2">
+                  <div className="flex-1 min-w-0 pl-1 pr-1.5 pt-3 pb-2">
                   <ResponsiveContainer width="100%" height="100%">
                   <LineChart
                     data={data}
                     syncId="peer-lens-weekly"
-                    margin={{ top: 8, right: useMultiYAxis ? 14 : 28, left: 6, bottom: 4 }}
+                    margin={{ top: 8, right: useMultiYAxis ? 6 : 16, left: 2, bottom: 4 }}
                     onClick={(chartState) => {
                       const activePayload = (
                         chartState as {

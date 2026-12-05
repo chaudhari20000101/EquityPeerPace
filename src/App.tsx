@@ -3385,154 +3385,168 @@ export default function App() {
         }
       />
 
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 space-y-8">
-        {authError && (
-          <div
-            role="alert"
-            className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 rounded-md"
-          >
-            <span>{authError}</span>
-            <button
-              type="button"
-              onClick={clearAuthError}
-              className="text-xs font-semibold underline cursor-pointer shrink-0"
-            >
-              Dismiss
-            </button>
+      <main className="flex-1 w-full py-6 space-y-8">
+        {(authError || fetchProgress) && (
+          <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 space-y-4">
+            {authError && (
+              <div
+                role="alert"
+                className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 rounded-md"
+              >
+                <span>{authError}</span>
+                <button
+                  type="button"
+                  onClick={clearAuthError}
+                  className="text-xs font-semibold underline cursor-pointer shrink-0"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            <FetchProgressBanner progress={fetchProgress} onStop={handleStopFetching} />
           </div>
         )}
 
-        <FetchProgressBanner progress={fetchProgress} onStop={handleStopFetching} />
-
         {!isLauncherOpen && isLoadingPeers && peers.length === 0 ? (
           /* Clean Skeleton Loading State shown only while an explicitly triggered study fetch resolves its first stock */
-          <div className="space-y-6" aria-busy="true" aria-label="Loading live peer financial data">
+          <div
+            className="w-full px-2 sm:px-3 lg:px-4 space-y-6"
+            aria-busy="true"
+            aria-label="Loading live peer financial data"
+          >
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-5 space-y-3">
               <div className="h-5 w-64 bg-slate-200 dark:bg-slate-800 rounded animate-pulse" />
-              <div className="h-[290px] w-full bg-slate-100 dark:bg-slate-800/60 rounded animate-pulse" />
+              <div className="h-[360px] w-full bg-slate-100 dark:bg-slate-800/60 rounded animate-pulse" />
             </div>
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-5 space-y-3">
               <div className="h-5 w-52 bg-slate-200 dark:bg-slate-800 rounded animate-pulse" />
-              <div className="h-[195px] w-full bg-slate-100 dark:bg-slate-800/60 rounded animate-pulse" />
+              <div className="h-[340px] w-full bg-slate-100 dark:bg-slate-800/60 rounded animate-pulse" />
             </div>
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="max-w-[1440px] mx-auto grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className="h-56 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-5 animate-pulse" />
               <div className="h-56 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-5 animate-pulse" />
             </div>
           </div>
         ) : isLauncherOpen || peers.length === 0 ? (
-          <PeerStudyLauncher
-            savedPeerLists={effectivePeerLists}
-            publicPeerLists={publicPeerLists}
-            publicGalleryLoaded={publicGalleryLoaded}
-            isSignedIn={Boolean(user)}
-            isAdminAuthenticated={adminStatus.authenticated}
-            currentUserId={user?.uid ?? null}
-            currentUserName={user?.displayName || user?.email?.split('@')[0] || null}
-            isSigningIn={isSigningIn}
-            localOnlyListCount={localOnlyLists.length}
-            cachedPeersByTicker={cachedPeersByTicker}
-            guidanceByTicker={guidanceByTicker}
-            activeStudyPeerCount={peers.length}
-            fetchProgress={fetchProgress}
-            onReturnToActiveStudy={peers.length > 0 ? () => setIsLauncherOpen(false) : undefined}
-            onOpenScreenerMarket={(initialTickers) =>
-              setMarketExplorerModal({ open: true, initialTickers })
-            }
-            onOpenStudyList={handleOpenStudyList}
-            onFetchPeerList={handleFetchPeerList}
-            onStopFetching={handleStopFetching}
-            onRequestStockFetch={(requestedTicker) =>
-              setFeedbackModal({
-                open: true,
-                tab: 'submit',
-                category: 'stock_request',
-                ticker: requestedTicker ?? null,
-              })
-            }
-            onCreatePeerList={handleCreatePeerList}
-            onUpdatePeerList={handleUpdatePeerList}
-            onDeletePeerList={handleDeletePeerList}
-            onDuplicatePeerList={handleDuplicatePeerList}
-            onTogglePinPeerList={handleTogglePinPeerList}
-            onClonePublicPeerList={handleClonePublicPeerList}
-            onSignInWithGoogle={() => void signInWithGoogle()}
-            onSyncLocalListsToCloud={handleSyncLocalListsToCloud}
-            onLoadWorkspaceJson={handleLoadWorkspaceJson}
-            onOpenImportHtml={() => handleOpenImportHtml()}
-          />
+          <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-6">
+            <PeerStudyLauncher
+              savedPeerLists={effectivePeerLists}
+              publicPeerLists={publicPeerLists}
+              publicGalleryLoaded={publicGalleryLoaded}
+              isSignedIn={Boolean(user)}
+              isAdminAuthenticated={adminStatus.authenticated}
+              currentUserId={user?.uid ?? null}
+              currentUserName={user?.displayName || user?.email?.split('@')[0] || null}
+              isSigningIn={isSigningIn}
+              localOnlyListCount={localOnlyLists.length}
+              cachedPeersByTicker={cachedPeersByTicker}
+              guidanceByTicker={guidanceByTicker}
+              activeStudyPeerCount={peers.length}
+              fetchProgress={fetchProgress}
+              onReturnToActiveStudy={peers.length > 0 ? () => setIsLauncherOpen(false) : undefined}
+              onOpenScreenerMarket={(initialTickers) =>
+                setMarketExplorerModal({ open: true, initialTickers })
+              }
+              onOpenStudyList={handleOpenStudyList}
+              onFetchPeerList={handleFetchPeerList}
+              onStopFetching={handleStopFetching}
+              onRequestStockFetch={(requestedTicker) =>
+                setFeedbackModal({
+                  open: true,
+                  tab: 'submit',
+                  category: 'stock_request',
+                  ticker: requestedTicker ?? null,
+                })
+              }
+              onCreatePeerList={handleCreatePeerList}
+              onUpdatePeerList={handleUpdatePeerList}
+              onDeletePeerList={handleDeletePeerList}
+              onDuplicatePeerList={handleDuplicatePeerList}
+              onTogglePinPeerList={handleTogglePinPeerList}
+              onClonePublicPeerList={handleClonePublicPeerList}
+              onSignInWithGoogle={() => void signInWithGoogle()}
+              onSyncLocalListsToCloud={handleSyncLocalListsToCloud}
+              onLoadWorkspaceJson={handleLoadWorkspaceJson}
+              onOpenImportHtml={() => handleOpenImportHtml()}
+            />
+          </div>
         ) : (
           <>
-            <MultiPaneCharts
-              peers={peers}
-              panes={panes}
-              timeframe={timeframe}
-              fairComparison={fairComparison}
-              multiYAxis={multiYAxis}
-              reportingLagDays={reportingLagDays}
-              focalTicker={focalTicker}
-              soloTicker={activeSoloTicker}
-              hiddenTickers={hiddenTickers}
-              guidanceByTicker={guidanceByTicker}
-              showGuidanceOverlay={showGuidanceOverlay}
-              onToggleGuidanceOverlay={() => setShowGuidanceOverlay((v) => !v)}
-              onOpenGuidanceTrail={(ticker, entryId) =>
-                setActiveTrailSelection({ ticker, entryId })
-              }
-              onTogglePeerVisibility={handleTogglePeerVisibility}
-              onSelectSolo={handleSelectSolo}
-              onPaneMetricChange={handlePaneMetricChange}
-              onAddPane={handleAddPane}
-              onRemovePane={handleRemovePane}
-              onMovePane={handleMovePane}
-              onReorderPanes={handleReorderPanes}
-              isDefaultPanes={isDefaultPanes}
-              onResetDefaultPanes={handleResetDefaultPanes}
-            />
+            <div className="w-full px-2 sm:px-3 lg:px-4" data-testid="charts-full-width-container">
+              <MultiPaneCharts
+                peers={peers}
+                panes={panes}
+                timeframe={timeframe}
+                fairComparison={fairComparison}
+                multiYAxis={multiYAxis}
+                reportingLagDays={reportingLagDays}
+                focalTicker={focalTicker}
+                soloTicker={activeSoloTicker}
+                hiddenTickers={hiddenTickers}
+                guidanceByTicker={guidanceByTicker}
+                showGuidanceOverlay={showGuidanceOverlay}
+                onToggleGuidanceOverlay={() => setShowGuidanceOverlay((v) => !v)}
+                onOpenGuidanceTrail={(ticker, entryId) =>
+                  setActiveTrailSelection({ ticker, entryId })
+                }
+                onTogglePeerVisibility={handleTogglePeerVisibility}
+                onSelectSolo={handleSelectSolo}
+                onPaneMetricChange={handlePaneMetricChange}
+                onAddPane={handleAddPane}
+                onRemovePane={handleRemovePane}
+                onMovePane={handleMovePane}
+                onReorderPanes={handleReorderPanes}
+                isDefaultPanes={isDefaultPanes}
+                onResetDefaultPanes={handleResetDefaultPanes}
+              />
+            </div>
 
-            <PeerComparisonMatrix
-              peers={peers}
-              credibilityByTicker={credibilityByTicker}
-              focalTicker={focalTicker}
-              onFocusPeer={handleFocusPeer}
-            />
+            <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 space-y-8">
+              <PeerComparisonMatrix
+                peers={peers}
+                credibilityByTicker={credibilityByTicker}
+                focalTicker={focalTicker}
+                onFocusPeer={handleFocusPeer}
+              />
 
-            <GuidanceSection
-              peers={peers}
-              guidanceByTicker={guidanceByTicker}
-              credibilityByTicker={credibilityByTicker}
-              guidanceLoading={guidanceLoading}
-              guidanceErrors={guidanceErrors}
-              focalTicker={focalTicker}
-              onFocusPeer={handleFocusPeer}
-              onFetchGuidance={(peer, refresh) => void handleFetchGuidance(peer, refresh)}
-              onAddGuidanceEntry={handleAddGuidanceEntry}
-              onDeleteGuidanceEntry={handleDeleteGuidanceEntry}
-              onAddGuidanceDriver={handleAddGuidanceDriver}
-              onDeleteGuidanceDriver={handleDeleteGuidanceDriver}
-              onOpenGuidanceTrail={(ticker, entryId) =>
-                setActiveTrailSelection({ ticker, entryId })
-              }
-              onExportGuidanceJson={handleExportGuidanceJson}
-              onExportGuidancePdf={handleExportGuidancePdf}
-              onImportGuidanceJson={handleImportGuidanceJson}
-              onOpenExternalPrompt={(ticker, reason) =>
-                handleOpenExternalPrompt(ticker, reason, 'single')
-              }
-              externalNotice={externalImportNotice}
-              onDismissExternalNotice={() => setExternalImportNotice(null)}
-              archivedSnapshots={snapshotsByTicker[activeGuidanceTicker] ?? []}
-              onLoadSnapshots={(ticker) => void handleLoadGuidanceSnapshots(ticker)}
-              onRestoreSnapshot={handleRestoreGuidanceSnapshot}
-              isAdmin={adminStatus.authenticated}
-            />
+              <GuidanceSection
+                peers={peers}
+                guidanceByTicker={guidanceByTicker}
+                credibilityByTicker={credibilityByTicker}
+                guidanceLoading={guidanceLoading}
+                guidanceErrors={guidanceErrors}
+                focalTicker={focalTicker}
+                onFocusPeer={handleFocusPeer}
+                onFetchGuidance={(peer, refresh) => void handleFetchGuidance(peer, refresh)}
+                onAddGuidanceEntry={handleAddGuidanceEntry}
+                onDeleteGuidanceEntry={handleDeleteGuidanceEntry}
+                onAddGuidanceDriver={handleAddGuidanceDriver}
+                onDeleteGuidanceDriver={handleDeleteGuidanceDriver}
+                onOpenGuidanceTrail={(ticker, entryId) =>
+                  setActiveTrailSelection({ ticker, entryId })
+                }
+                onExportGuidanceJson={handleExportGuidanceJson}
+                onExportGuidancePdf={handleExportGuidancePdf}
+                onImportGuidanceJson={handleImportGuidanceJson}
+                onOpenExternalPrompt={(ticker, reason) =>
+                  handleOpenExternalPrompt(ticker, reason, 'single')
+                }
+                externalNotice={externalImportNotice}
+                onDismissExternalNotice={() => setExternalImportNotice(null)}
+                archivedSnapshots={snapshotsByTicker[activeGuidanceTicker] ?? []}
+                onLoadSnapshots={(ticker) => void handleLoadGuidanceSnapshots(ticker)}
+                onRestoreSnapshot={handleRestoreGuidanceSnapshot}
+                isAdmin={adminStatus.authenticated}
+              />
 
-            <ScreenerTables
-              peers={peers}
-              activeTicker={focalTicker}
-              projectedColumnsByTicker={projectedColumnsByTicker}
-              onSelectTicker={handleFocusPeer}
-            />
+              <ScreenerTables
+                peers={peers}
+                activeTicker={focalTicker}
+                projectedColumnsByTicker={projectedColumnsByTicker}
+                onSelectTicker={handleFocusPeer}
+              />
+            </div>
           </>
         )}
       </main>
