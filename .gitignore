@@ -5,11 +5,10 @@ node_modules/
 dist/
 build/
 
-# Environment secrets (keep .env.example & firebase-applet-config.example.json committed)
+# Environment secrets (keep .env.example committed)
 .env
 .env.local
 .env.*.local
-firebase-applet-config.json
 
 # Logs & runtime artifacts
 *.log

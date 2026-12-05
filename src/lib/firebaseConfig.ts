@@ -32,7 +32,7 @@ export interface ResolvedFirebaseClientConfig {
  */
 export const DEFAULT_FIREBASE_PUBLIC_CONFIG: Omit<FirebaseAppletConfig, 'apiKey'> = {
   projectId: 'herculian-ruler-8drm3',
-  appId: '1:375427302342:web:81d2b26307054d24f3e8c7',
+  appId: '1:375427302342:web:ee4a367cd0d0a270f3e8c7',
   authDomain: 'herculian-ruler-8drm3.firebaseapp.com',
   firestoreDatabaseId: 'ai-studio-equitypeerpace-c1c7619d-a94c-4a97-90aa-03ee16b44373',
   storageBucket: 'herculian-ruler-8drm3.firebasestorage.app',
