@@ -728,7 +728,14 @@ export function PeerBasketBar({
                 <button
                   type="button"
                   onClick={() => {
-                    setSaveListName(activeSavedList?.name || '');
+                    const baseName = activeSavedList?.name || '';
+                    const isReadOnlyAdminList =
+                      activeSavedList?.source === 'admin' && !adminStatus.authenticated;
+                    setSaveListName(
+                      isReadOnlyAdminList && baseName
+                        ? `${baseName.replace(/\s*\((?:Custom|Copy)\)\s*$/i, '').trim()} (Custom)`
+                        : baseName,
+                    );
                     setSaveListSector(activeSavedList?.sectorTag || '');
                     setIsSaveListOpen((v) => !v);
                   }}

@@ -93,7 +93,9 @@ function rowToSavedPeerList(row: typeof peerLists.$inferSelect): SavedPeerList {
     ...(row.sectorTag ? { sectorTag: row.sectorTag } : {}),
     ...(row.notes ? { notes: row.notes } : {}),
     visibility: row.visibility === 'private' ? 'private' : 'public',
-    ownerLabel: row.ownerLabel || 'Workspace',
+    ...(row.ownerId ? { ownerId: row.ownerId } : {}),
+    ownerLabel: row.ownerLabel || 'Admin',
+    source: 'admin',
     pinned: row.pinned === 1,
     ...(row.sourceIndustryPath ? { sourceIndustryPath: row.sourceIndustryPath } : {}),
     ...(row.sourceIndustryName ? { sourceIndustryName: row.sourceIndustryName } : {}),
@@ -620,11 +622,11 @@ export class WorkspaceRepository {
 
     const visibility: PeerListVisibility = input.visibility === 'private' ? 'private' : 'public';
     const ownerLabel =
-      (owner?.ownerLabel || input.ownerLabel || 'Workspace').trim().slice(0, 60) || 'Workspace';
+      (owner?.ownerLabel || input.ownerLabel || 'Admin').trim().slice(0, 60) || 'Admin';
 
     const record = {
       id: normalized.id,
-      ownerId: owner?.ownerId ?? null,
+      ownerId: owner?.ownerId ?? input.ownerId ?? null,
       ownerLabel,
       name: normalized.name,
       tickersJson: JSON.stringify(normalized.tickers),
@@ -659,7 +661,9 @@ export class WorkspaceRepository {
     return {
       ...normalized,
       visibility,
+      ...(record.ownerId ? { ownerId: record.ownerId } : {}),
       ownerLabel,
+      source: 'admin',
     };
   }
 

@@ -229,11 +229,15 @@ async function startServer(): Promise<void> {
           repo.getDbStats(),
         ]);
 
+      const visiblePeerLists = adminStatus.authenticated
+        ? savedPeerLists
+        : savedPeerLists.filter((list) => list.visibility !== 'private');
+
       const payload: WorkspaceBootstrapResponse = {
         driver: dbCtx.driver,
         peersByTicker,
         guidanceByTicker,
-        savedPeerLists,
+        savedPeerLists: visiblePeerLists,
         chartSettings,
         adminStatus,
         lastUpdatedAt: stats.lastUpdatedAt,
@@ -1056,33 +1060,51 @@ async function startServer(): Promise<void> {
   // Saved Peer Lists (Default visibility = 'public') & Chart Settings
   // ---------------------------------------------------------------------------
 
-  app.get('/api/peer-lists', async (_req: Request, res: Response) => {
+  app.get('/api/peer-lists', async (req: Request, res: Response) => {
     try {
-      res.json({ savedPeerLists: await repo.getAllPeerLists() });
+      const [allLists, adminVerification] = await Promise.all([
+        repo.getAllPeerLists(),
+        adminAuth.verifyRequestAdmin(req),
+      ]);
+      const visibleLists = adminVerification.authenticated
+        ? allLists
+        : allLists.filter((list) => list.visibility !== 'private');
+      res.json({ savedPeerLists: visibleLists });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to load saved peer lists.';
       res.status(500).json({ error: msg });
     }
   });
 
-  app.post('/api/peer-lists', async (req: Request, res: Response) => {
-    try {
-      const body = req.body as Partial<SavedPeerList>;
-      const saved = await repo.upsertPeerList(body);
-      if (!saved) {
-        res.status(400).json({
-          error: 'Provide a valid list name and at least 1 valid Indian stock ticker.',
+  app.post(
+    '/api/peer-lists',
+    adminAuth.requireAdminMiddleware,
+    async (req: Request, res: Response) => {
+      try {
+        const body = req.body as Partial<SavedPeerList>;
+        const adminVerification = await adminAuth.verifyRequestAdmin(req);
+        const saved = await repo.upsertPeerList(body, {
+          ownerId: adminVerification.email || 'admin',
+          ownerLabel: 'Admin',
         });
-        return;
+        if (!saved) {
+          res.status(400).json({
+            error: 'Provide a valid list name and at least 1 valid Indian stock ticker.',
+          });
+          return;
+        }
+        res.status(201).json({ peerList: saved });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to save peer list.';
+        res.status(500).json({ error: msg });
       }
-      res.status(201).json({ peerList: saved });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to save peer list.';
-      res.status(500).json({ error: msg });
-    }
-  });
+    },
+  );
 
-  app.delete('/api/peer-lists/:id', async (req: Request, res: Response) => {
+  app.delete(
+    '/api/peer-lists/:id',
+    adminAuth.requireAdminMiddleware,
+    async (req: Request, res: Response) => {
     try {
       const id = String(req.params.id || '').trim();
       if (!id) {

@@ -70,6 +70,11 @@ import {
   getSnapshotExportFilename,
 } from './utils/htmlSnapshotExport.ts';
 import { exportGuidanceToPdf } from './utils/guidancePdfExport.ts';
+import {
+  canModifyPeerList,
+  isAdminManagedPeerList,
+  mergeEffectivePeerLists,
+} from './utils/peerListPermissions.ts';
 import { TopBar } from './components/TopBar.tsx';
 import { PeerBasketBar } from './components/PeerBasketBar.tsx';
 import { PeerStudyLauncher } from './components/PeerStudyLauncher.tsx';
@@ -384,7 +389,12 @@ export default function App() {
   const reportingLagDays = reportingLagEnabled ? 45 : 0;
 
   const effectivePeerLists = useMemo(
-    () => (user ? myPeerLists : savedPeerLists),
+    () =>
+      mergeEffectivePeerLists({
+        isSignedIn: Boolean(user),
+        cloudPeerLists: myPeerLists,
+        workspacePeerLists: savedPeerLists,
+      }),
     [user, myPeerLists, savedPeerLists],
   );
 
@@ -393,7 +403,10 @@ export default function App() {
     const cloudIds = new Set(myPeerLists.map((l) => l.id));
     const cloudNames = new Set(myPeerLists.map((l) => l.name.toLowerCase()));
     return savedPeerLists.filter(
-      (l) => !cloudIds.has(l.id) && !cloudNames.has(l.name.toLowerCase()),
+      (l) =>
+        !isAdminManagedPeerList(l) &&
+        !cloudIds.has(l.id) &&
+        !cloudNames.has(l.name.toLowerCase()),
     );
   }, [user, myPeerLists, savedPeerLists]);
 
@@ -950,10 +963,19 @@ export default function App() {
 
         const mergedListsById = new Map<string, SavedPeerList>();
         for (const l of localStored.savedPeerLists) {
-          mergedListsById.set(l.id, { ...l, visibility: l.visibility ?? 'public' });
+          mergedListsById.set(l.id, {
+            ...l,
+            source: 'local',
+            visibility: l.visibility ?? 'public',
+          });
         }
         for (const l of serverBoot.savedPeerLists) {
-          mergedListsById.set(l.id, { ...l, visibility: l.visibility ?? 'public' });
+          mergedListsById.set(l.id, {
+            ...l,
+            source: 'admin',
+            ownerLabel: l.ownerLabel || 'Admin',
+            visibility: l.visibility ?? 'public',
+          });
         }
         const mergedLists = sortSavedPeerLists(Array.from(mergedListsById.values()));
         setSavedPeerLists(mergedLists);
@@ -1018,6 +1040,58 @@ export default function App() {
       cancelled = true;
     };
   }, []);
+
+  // Re-sync Admin catalog lists whenever Admin authentication transitions (loads private Admin lists on sign-in and clears them on sign-out)
+  const prevAdminAuthRef = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (prevAdminAuthRef.current === null) {
+      prevAdminAuthRef.current = adminStatus.authenticated;
+      if (!adminStatus.authenticated) return;
+    } else if (prevAdminAuthRef.current === adminStatus.authenticated) {
+      return;
+    } else {
+      prevAdminAuthRef.current = adminStatus.authenticated;
+    }
+
+    let cancelled = false;
+    async function syncAdminPeerLists() {
+      try {
+        const headers: HeadersInit = {};
+        if (adminStatus.authenticated) {
+          const token = await resolveActiveAdminToken();
+          if (token) headers.Authorization = `Bearer ${token}`;
+        }
+        const res = await fetch('/api/peer-lists', { headers });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as { savedPeerLists?: SavedPeerList[] };
+        if (!Array.isArray(data.savedPeerLists) || cancelled) return;
+
+        setSavedPeerLists((prev) => {
+          const localOnly = prev.filter((l) => !isAdminManagedPeerList(l));
+          const mergedById = new Map<string, SavedPeerList>();
+          for (const l of localOnly) {
+            mergedById.set(l.id, l);
+          }
+          for (const l of data.savedPeerLists ?? []) {
+            mergedById.set(l.id, {
+              ...l,
+              source: 'admin',
+              ownerLabel: l.ownerLabel || 'Admin',
+              visibility: l.visibility ?? 'public',
+            });
+          }
+          return sortSavedPeerLists(Array.from(mergedById.values()));
+        });
+      } catch {
+        // Non-fatal background refresh
+      }
+    }
+
+    void syncAdminPeerLists();
+    return () => {
+      cancelled = true;
+    };
+  }, [adminStatus.authenticated, resolveActiveAdminToken]);
 
   const availableMetrics = useMemo(() => getAvailableMetricOptions(peers), [peers]);
 
@@ -1433,7 +1507,7 @@ export default function App() {
     [resolveActiveAdminToken, refreshAdminStatusFromServer],
   );
 
-  const upsertLocalPeerList = (list: SavedPeerList, noticeMessage?: string): SavedPeerList => {
+  const upsertLocalOnlyPeerList = (list: SavedPeerList, noticeMessage?: string): SavedPeerList => {
     const normalized: SavedPeerList = {
       ...list,
       visibility: list.visibility ?? 'public',
@@ -1452,15 +1526,59 @@ export default function App() {
       return next;
     });
     void savePeerListToLocalDb(normalized);
-    void fetch('/api/peer-lists', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(normalized),
-    })
-      .then(() => refreshAdminStatusFromServer())
-      .catch(() => {
-        // Offline local mirror already saved
-      });
+    if (noticeMessage) {
+      setPeerImportNotice({ kind: 'success', message: noticeMessage });
+    }
+    return normalized;
+  };
+
+  const upsertAdminPeerList = (list: SavedPeerList, noticeMessage?: string): SavedPeerList => {
+    const normalized: SavedPeerList = {
+      ...list,
+      visibility: list.visibility ?? 'public',
+      ownerLabel: list.ownerLabel || 'Admin',
+      source: 'admin',
+    };
+    setSavedPeerLists((prev) => {
+      const next = sortSavedPeerLists([
+        ...prev.filter((item) => item.id !== normalized.id),
+        normalized,
+      ]);
+      setLocalCacheStatus((status) => ({
+        ...status,
+        savedListCount: next.length,
+        lastSavedAt: normalized.updatedAt,
+      }));
+      return next;
+    });
+
+    void resolveActiveAdminToken().then(async (token) => {
+      if (!token) {
+        setValidationError('Admin sign-in is required to save changes to Admin peer lists.');
+        return;
+      }
+      try {
+        const res = await fetch('/api/peer-lists', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(normalized),
+        });
+        if (!res.ok) {
+          const data = (await res.json().catch(() => ({}))) as { error?: string };
+          setValidationError(
+            data.error || 'Admin authorization is required to modify shared Admin peer lists.',
+          );
+          return;
+        }
+        await refreshAdminStatusFromServer(token);
+      } catch {
+        setValidationError('Unable to reach server to save Admin peer list.');
+      }
+    });
+
     if (noticeMessage) {
       setPeerImportNotice({ kind: 'success', message: noticeMessage });
     }
@@ -1498,16 +1616,31 @@ export default function App() {
       visibility,
       pinned: false,
       cloneCount: 0,
-      ...(user
+      ...(adminStatus.authenticated
         ? {
-            ownerId: user.uid,
-            ownerName: user.displayName || user.email?.split('@')[0] || 'Investor',
-            source: 'firestore' as const,
+            ownerId: user?.uid ?? 'admin',
+            ownerLabel: 'Admin',
+            source: 'admin' as const,
           }
-        : { source: 'local' as const }),
+        : user
+          ? {
+              ownerId: user.uid,
+              ownerName: user.displayName || user.email?.split('@')[0] || 'Investor',
+              source: 'firestore' as const,
+            }
+          : { source: 'local' as const }),
       createdAt: now,
       updatedAt: now,
     };
+
+    if (adminStatus.authenticated) {
+      return upsertAdminPeerList(
+        newList,
+        `Saved ${visibility} Admin peer list "${newList.name}" (${newList.tickers.length} ${
+          newList.tickers.length === 1 ? 'stock' : 'stocks'
+        }).`,
+      );
+    }
 
     if (user) {
       void createPeerListInCloud({
@@ -1524,9 +1657,9 @@ export default function App() {
         .then(() => {
           setPeerImportNotice({
             kind: 'success',
-            message: `Saved ${visibility} peer list "${newList.name}" (${newList.tickers.length} ${
+            message: `Saved custom ${visibility} peer list "${newList.name}" (${newList.tickers.length} ${
               newList.tickers.length === 1 ? 'stock' : 'stocks'
-            }) to your cloud account.`,
+            }) to your Google account.`,
           });
         })
         .catch(() => {
@@ -1537,11 +1670,11 @@ export default function App() {
       return newList;
     }
 
-    return upsertLocalPeerList(
+    return upsertLocalOnlyPeerList(
       newList,
-      `Saved ${visibility} peer list "${newList.name}" (${newList.tickers.length} ${
+      `Saved custom peer list "${newList.name}" (${newList.tickers.length} ${
         newList.tickers.length === 1 ? 'stock' : 'stocks'
-      }) locally.`,
+      }) locally in this browser.`,
     );
   };
 
@@ -1591,6 +1724,22 @@ export default function App() {
   };
 
   const handleUpdatePeerList = (updated: SavedPeerList) => {
+    const allowed = canModifyPeerList(updated, {
+      isAdminAuthenticated: adminStatus.authenticated,
+      currentUserId: user?.uid ?? null,
+    });
+    if (!allowed) {
+      setValidationError(
+        `Peer list "${updated.name}" is managed by Admin and cannot be modified. Use "Copy & Edit" to save your own custom peer list.`,
+      );
+      return;
+    }
+
+    if (isAdminManagedPeerList(updated)) {
+      upsertAdminPeerList(updated, `Updated Admin peer list "${updated.name}".`);
+      return;
+    }
+
     if (user && updated.source === 'firestore') {
       void updatePeerListInCloud(updated)
         .then(() => {
@@ -1604,16 +1753,29 @@ export default function App() {
         });
       return;
     }
-    upsertLocalPeerList(updated, `Updated peer list "${updated.name}".`);
+    upsertLocalOnlyPeerList(updated, `Updated custom peer list "${updated.name}".`);
   };
 
   const handleDeletePeerList = (id: string) => {
     const target = effectivePeerLists.find((l) => l.id === id);
+    if (!target) return;
+
+    const allowed = canModifyPeerList(target, {
+      isAdminAuthenticated: adminStatus.authenticated,
+      currentUserId: user?.uid ?? null,
+    });
+    if (!allowed) {
+      setValidationError(
+        `Peer list "${target.name}" is managed by Admin and cannot be deleted.`,
+      );
+      return;
+    }
+
     if (activeListId === id) {
       setActiveListId(null);
     }
 
-    if (user && target?.source === 'firestore') {
+    if (user && target.source === 'firestore') {
       void deletePeerListInCloud(id)
         .then(() => {
           setPeerImportNotice({
@@ -1627,6 +1789,39 @@ export default function App() {
       return;
     }
 
+    if (isAdminManagedPeerList(target)) {
+      setSavedPeerLists((prev) => {
+        const next = prev.filter((item) => item.id !== id);
+        setLocalCacheStatus((status) => ({
+          ...status,
+          savedListCount: next.length,
+        }));
+        return next;
+      });
+      void resolveActiveAdminToken().then(async (token) => {
+        if (!token) {
+          setValidationError('Admin sign-in is required to delete Admin peer lists.');
+          return;
+        }
+        try {
+          const res = await fetch(`/api/peer-lists/${encodeURIComponent(id)}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (!res.ok) {
+            const data = (await res.json().catch(() => ({}))) as { error?: string };
+            setValidationError(data.error || 'Unable to delete Admin peer list.');
+            return;
+          }
+          await refreshAdminStatusFromServer(token);
+        } catch {
+          setValidationError('Unable to reach server to delete Admin peer list.');
+        }
+      });
+      setPeerImportNotice({ kind: 'success', message: `Deleted Admin list "${target.name}".` });
+      return;
+    }
+
     setSavedPeerLists((prev) => {
       const next = prev.filter((item) => item.id !== id);
       setLocalCacheStatus((status) => ({
@@ -1636,12 +1831,7 @@ export default function App() {
       return next;
     });
     void deletePeerListFromLocalDb(id);
-    void fetch(`/api/peer-lists/${encodeURIComponent(id)}`, { method: 'DELETE' })
-      .then(() => refreshAdminStatusFromServer())
-      .catch(() => {});
-    if (target) {
-      setPeerImportNotice({ kind: 'success', message: `Deleted saved list "${target.name}".` });
-    }
+    setPeerImportNotice({ kind: 'success', message: `Deleted custom list "${target.name}".` });
   };
 
   const handleDuplicatePeerList = (id: string) => {
@@ -1654,7 +1844,7 @@ export default function App() {
       notes: original.notes,
       sourceIndustryPath: original.sourceIndustryPath,
       sourceIndustryName: original.sourceIndustryName,
-      visibility: original.visibility ?? 'public',
+      visibility: adminStatus.authenticated ? (original.visibility ?? 'public') : 'private',
     });
   };
 

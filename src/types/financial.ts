@@ -35,6 +35,7 @@ export interface ScreenerData {
   companyName: string;
   sourceType: 'consolidated' | 'standalone';
   screenerUrl: string;
+  basicIndustry?: string;
   topRatios: ScreenerTopRatios;
   quarters: FinancialTable;
   profitLoss: FinancialTable;
@@ -643,7 +644,7 @@ export interface SavedPeerList {
   ownerName?: string;
   ownerLabel?: string;
   cloneCount?: number;
-  source?: 'firestore' | 'local';
+  source?: 'admin' | 'firestore' | 'local';
   pinned?: boolean;
   sourceIndustryPath?: string;
   sourceIndustryName?: string;

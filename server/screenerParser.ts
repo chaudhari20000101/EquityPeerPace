@@ -221,6 +221,26 @@ function extractTopRatios($: CheerioAPI): ScreenerTopRatios {
   return ratios;
 }
 
+function extractScreenerBasicIndustry($: CheerioAPI): string | undefined {
+  const explicitBasic = $('#peers a[href*="/market/"][title*="Basic Industry" i]')
+    .first()
+    .text()
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (explicitBasic) return explicitBasic;
+
+  const marketLinks = $('#peers a[href*="/market/"]');
+  if (marketLinks.length > 0) {
+    const lastText = marketLinks
+      .last()
+      .text()
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (lastText) return lastText;
+  }
+  return undefined;
+}
+
 /**
  * Parses a Screener.in company HTML page extracting strictly 1st-level line items
  * across the 6 requested sections (Shareholding Pattern strictly Quarterly only).
@@ -234,6 +254,7 @@ export function parseScreenerHtml(
 
   const companyName =
     $('h1').first().text().replace(/\s+/g, ' ').trim() || ticker;
+  const basicIndustry = extractScreenerBasicIndustry($);
 
   const topRatios = extractTopRatios($);
   const quarters = extractFirstLevelTable($, $('#quarters table.data-table').first(), 'quarters');
@@ -274,6 +295,7 @@ export function parseScreenerHtml(
     companyName,
     sourceType,
     screenerUrl,
+    ...(basicIndustry ? { basicIndustry } : {}),
     topRatios,
     quarters,
     profitLoss,

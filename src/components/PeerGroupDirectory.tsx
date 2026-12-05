@@ -17,6 +17,7 @@ import {
   LayoutGrid,
   List as ListIcon,
   Loader2,
+  Lock,
   LogIn,
   Pencil,
   Pin,
@@ -47,6 +48,10 @@ import {
   getTableColumnSortDirection,
   queryPeerLists,
 } from '../utils/peerListCatalog.ts';
+import {
+  canModifyPeerList,
+  isAdminManagedPeerList,
+} from '../utils/peerListPermissions.ts';
 
 const VIEW_MODE_STORAGE_KEY = 'equitypeerpace_peer_dir_view_v1';
 const PAGE_SIZE_OPTIONS = [12, 25, 50] as const;
@@ -56,6 +61,7 @@ interface PeerGroupDirectoryProps {
   lists: SavedPeerList[];
   isLoaded?: boolean;
   isSignedIn: boolean;
+  isAdminAuthenticated?: boolean;
   currentUserId: string | null;
   cachedPeersByTicker: Record<string, CompanyPeerData>;
   cloningListId?: string | null;
@@ -73,6 +79,7 @@ interface PeerGroupDirectoryProps {
   onStopFetching?: () => void;
   onUpdatePeerList?: (list: SavedPeerList) => void;
   onEditPeerList?: (list: SavedPeerList) => void;
+  onCopyAndCustomizeList?: (list: SavedPeerList) => void;
   onDeletePeerList?: (id: string) => void;
   onDuplicatePeerList?: (id: string) => void;
   onTogglePinPeerList?: (id: string) => void;
@@ -97,6 +104,7 @@ export function PeerGroupDirectory({
   lists,
   isLoaded = true,
   isSignedIn,
+  isAdminAuthenticated = false,
   currentUserId,
   cachedPeersByTicker,
   cloningListId = null,
@@ -106,6 +114,7 @@ export function PeerGroupDirectory({
   onStopFetching,
   onUpdatePeerList,
   onEditPeerList,
+  onCopyAndCustomizeList,
   onDeletePeerList,
   onDuplicatePeerList,
   onTogglePinPeerList,
@@ -860,6 +869,10 @@ export function PeerGroupDirectory({
                         : 0.06;
                     const visibleTickers = list.tickers.slice(0, 5);
                     const hiddenTickerCount = Math.max(0, list.tickers.length - visibleTickers.length);
+                    const isAdminList = isAdminManagedPeerList(list);
+                    const canModify =
+                      mode === 'my' &&
+                      canModifyPeerList(list, { isAdminAuthenticated, currentUserId });
 
                     return (
                       <tr
@@ -874,80 +887,98 @@ export function PeerGroupDirectory({
                         {/* Column 1: Peer Group Name + Quiet Unboxed Metadata */}
                         <td className="px-3.5 py-2.5 align-middle max-w-[300px]">
                           <div className="flex items-start gap-2 min-w-0">
-                            {mode === 'my' && onTogglePinPeerList && (
-                              <button
-                                type="button"
-                                onClick={() => onTogglePinPeerList(list.id)}
-                                aria-label={
-                                  list.pinned ? `Unpin ${list.name}` : `Pin ${list.name}`
-                                }
-                                title={list.pinned ? 'Unpin list' : 'Pin list to top'}
-                                className={`mt-0.5 p-0.5 rounded cursor-pointer shrink-0 transition-colors ${
-                                  list.pinned
-                                    ? 'text-blue-700 dark:text-blue-400'
-                                    : 'text-slate-300 dark:text-slate-600 hover:text-slate-600 dark:hover:text-slate-300'
-                                }`}
-                              >
-                                {list.pinned ? (
-                                  <Pin className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                                ) : (
-                                  <Pin className="w-3.5 h-3.5" aria-hidden="true" />
-                                )}
-                              </button>
-                            )}
+                            {canModify && onTogglePinPeerList ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onTogglePinPeerList(list.id)}
+                                    aria-label={
+                                      list.pinned ? `Unpin ${list.name}` : `Pin ${list.name}`
+                                    }
+                                    title={list.pinned ? 'Unpin list' : 'Pin list to top'}
+                                    className={`mt-0.5 p-0.5 rounded cursor-pointer shrink-0 transition-colors ${
+                                      list.pinned
+                                        ? 'text-blue-700 dark:text-blue-400'
+                                        : 'text-slate-300 dark:text-slate-600 hover:text-slate-600 dark:hover:text-slate-300'
+                                    }`}
+                                  >
+                                    {list.pinned ? (
+                                      <Pin className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                                    ) : (
+                                      <Pin className="w-3.5 h-3.5" aria-hidden="true" />
+                                    )}
+                                  </button>
+                                ) : mode === 'my' && isAdminList ? (
+                                  <span
+                                    title="Admin curated list (read-only) — use Copy & Edit to save a custom peer list"
+                                    className="mt-0.5 p-0.5 text-slate-400 dark:text-slate-500 shrink-0"
+                                  >
+                                    <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </span>
+                                ) : null}
 
-                            <div className="min-w-0 flex-1">
-                              <button
-                                type="button"
-                                onClick={() => openListPrimary(entry)}
-                                className="text-left font-display text-[13px] font-semibold text-slate-900 dark:text-slate-100 hover:text-blue-700 dark:hover:text-blue-400 truncate block max-w-full cursor-pointer"
-                              >
-                                {list.name}
-                              </button>
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap leading-tight mt-0.5">
-                                {mode === 'public' && (
-                                  <>
-                                    <span>by {list.ownerName || 'Community Member'}</span>
-                                    <span aria-hidden="true">·</span>
-                                  </>
-                                )}
-                                <span>{entry.normalizedSectorLabel}</span>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-mono tabular-nums">
-                                  {list.tickers.length}{' '}
-                                  {list.tickers.length === 1 ? 'stock' : 'stocks'}
-                                </span>
-                                {mode === 'my' && list.visibility === 'private' && (
-                                  <>
-                                    <span aria-hidden="true">·</span>
-                                    <span>Private</span>
-                                  </>
-                                )}
-                                {mode === 'public' && isOwnList && (
-                                  <>
-                                    <span aria-hidden="true">·</span>
-                                    <span className="text-blue-700 dark:text-blue-400 font-medium">
-                                      Yours
-                                    </span>
-                                  </>
-                                )}
-                                {(list.cloneCount ?? 0) > 0 && (
-                                  <>
+                                <div className="min-w-0 flex-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => openListPrimary(entry)}
+                                    className="text-left font-display text-[13px] font-semibold text-slate-900 dark:text-slate-100 hover:text-blue-700 dark:hover:text-blue-400 truncate block max-w-full cursor-pointer"
+                                  >
+                                    {list.name}
+                                  </button>
+                                  <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap leading-tight mt-0.5">
+                                    {mode === 'my' && isAdminList && !isAdminAuthenticated && (
+                                      <>
+                                        <span
+                                          data-testid={`admin-readonly-tag-${list.id}`}
+                                          className="font-medium text-slate-600 dark:text-slate-300"
+                                        >
+                                          Admin · Read-only
+                                        </span>
+                                        <span aria-hidden="true">·</span>
+                                      </>
+                                    )}
+                                    {mode === 'public' && (
+                                      <>
+                                        <span>by {list.ownerName || 'Community Member'}</span>
+                                        <span aria-hidden="true">·</span>
+                                      </>
+                                    )}
+                                    <span>{entry.normalizedSectorLabel}</span>
                                     <span aria-hidden="true">·</span>
                                     <span className="font-mono tabular-nums">
-                                      {list.cloneCount}{' '}
-                                      {list.cloneCount === 1 ? 'clone' : 'clones'}
+                                      {list.tickers.length}{' '}
+                                      {list.tickers.length === 1 ? 'stock' : 'stocks'}
                                     </span>
-                                  </>
-                                )}
+                                    {mode === 'my' && list.visibility === 'private' && (
+                                      <>
+                                        <span aria-hidden="true">·</span>
+                                        <span>Private</span>
+                                      </>
+                                    )}
+                                    {mode === 'public' && isOwnList && (
+                                      <>
+                                        <span aria-hidden="true">·</span>
+                                        <span className="text-blue-700 dark:text-blue-400 font-medium">
+                                          Yours
+                                        </span>
+                                      </>
+                                    )}
+                                    {(list.cloneCount ?? 0) > 0 && (
+                                      <>
+                                        <span aria-hidden="true">·</span>
+                                        <span className="font-mono tabular-nums">
+                                          {list.cloneCount}{' '}
+                                          {list.cloneCount === 1 ? 'clone' : 'clones'}
+                                        </span>
+                                      </>
+                                    )}
+                                  </div>
+                                  {list.notes && (
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                      {list.notes}
+                                    </p>
+                                  )}
+                                </div>
                               </div>
-                              {list.notes && (
-                                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                                  {list.notes}
-                                </p>
-                              )}
-                            </div>
-                          </div>
                         </td>
 
                         {/* Column 2: Clean Monospace Ticker List (Zero Pill Explosion) */}
@@ -1057,7 +1088,7 @@ export function PeerGroupDirectory({
 
                         {/* Column 5: Compact Single-Line Actions */}
                         <td className="px-3.5 py-2.5 align-middle text-right whitespace-nowrap">
-                          {isDeleting && mode === 'my' && onDeletePeerList ? (
+                          {isDeleting && canModify && mode === 'my' && onDeletePeerList ? (
                             <div className="inline-flex items-center gap-1.5">
                               <span className="text-[11px] text-red-700 dark:text-red-300 font-medium">
                                 Delete?
@@ -1178,89 +1209,119 @@ export function PeerGroupDirectory({
                               )}
 
                               {mode === 'my' ? (
-                                <div className="inline-flex items-center gap-0.5 pl-1 border-l border-slate-200 dark:border-slate-800 ml-0.5">
-                                  {onUpdatePeerList && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        onUpdatePeerList({
-                                          ...list,
-                                          visibility:
-                                            list.visibility === 'private' ? 'public' : 'private',
-                                          updatedAt: new Date().toISOString(),
-                                        })
-                                      }
-                                      data-testid={`toggle-visibility-${list.id}`}
-                                      aria-label={`Toggle visibility for ${list.name}`}
-                                      title={
-                                        list.visibility === 'private'
-                                          ? 'Private — click to make Public'
-                                          : 'Public — click to make Private'
-                                      }
-                                      className="p-1.5 text-slate-400 hover:text-blue-700 dark:hover:text-blue-400 rounded cursor-pointer"
-                                    >
-                                      {list.visibility === 'private' ? (
-                                        <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
-                                      ) : (
-                                        <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-                                      )}
-                                    </button>
-                                  )}
-                                  {onEditPeerList && (
-                                    <button
-                                      type="button"
-                                      onClick={() => onEditPeerList(list)}
-                                      aria-label={`Edit ${list.name}`}
-                                      title="Edit list"
-                                      className="p-1.5 text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 rounded cursor-pointer"
-                                    >
-                                      <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                                    </button>
-                                  )}
-                                  {onDuplicatePeerList && (
-                                    <button
-                                      type="button"
-                                      onClick={() => onDuplicatePeerList(list.id)}
-                                      aria-label={`Duplicate ${list.name}`}
-                                      title="Duplicate list"
-                                      className="p-1.5 text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 rounded cursor-pointer"
-                                    >
-                                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                                    </button>
-                                  )}
-                                  {onDeletePeerList && (
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmDeleteId(list.id)}
-                                      aria-label={`Delete ${list.name}`}
-                                      title="Delete list"
-                                      className="p-1.5 text-slate-400 hover:text-red-700 dark:hover:text-red-400 rounded cursor-pointer"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                    </button>
-                                  )}
-                                </div>
-                              ) : (
-                                !isOwnList &&
-                                onClonePublicPeerList && (
+                                canModify ? (
+                                  <div className="inline-flex items-center gap-0.5 pl-1 border-l border-slate-200 dark:border-slate-800 ml-0.5">
+                                    {onUpdatePeerList && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onUpdatePeerList({
+                                            ...list,
+                                            visibility:
+                                              list.visibility === 'private' ? 'public' : 'private',
+                                            updatedAt: new Date().toISOString(),
+                                          })
+                                        }
+                                        data-testid={`toggle-visibility-${list.id}`}
+                                        aria-label={`Toggle visibility for ${list.name}`}
+                                        title={
+                                          list.visibility === 'private'
+                                            ? 'Private — click to make Public'
+                                            : 'Public — click to make Private'
+                                        }
+                                        className="p-1.5 text-slate-400 hover:text-blue-700 dark:hover:text-blue-400 rounded cursor-pointer"
+                                      >
+                                        {list.visibility === 'private' ? (
+                                          <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                                        ) : (
+                                          <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                                        )}
+                                      </button>
+                                    )}
+                                    {onEditPeerList && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onEditPeerList(list)}
+                                        aria-label={`Edit ${list.name}`}
+                                        title="Edit list"
+                                        className="p-1.5 text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 rounded cursor-pointer"
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                      </button>
+                                    )}
+                                    {onDuplicatePeerList && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onDuplicatePeerList(list.id)}
+                                        aria-label={`Duplicate ${list.name}`}
+                                        title="Duplicate list"
+                                        className="p-1.5 text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 rounded cursor-pointer"
+                                      >
+                                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                                      </button>
+                                    )}
+                                    {onDeletePeerList && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteId(list.id)}
+                                        aria-label={`Delete ${list.name}`}
+                                        title="Delete list"
+                                        className="p-1.5 text-slate-400 hover:text-red-700 dark:hover:text-red-400 rounded cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                      </button>
+                                    )}
+                                  </div>
+                                ) : onCopyAndCustomizeList ? (
                                   <button
                                     type="button"
-                                    onClick={() => void onClonePublicPeerList(list)}
-                                    disabled={isCloning}
-                                    data-testid={`clone-public-list-${list.id}`}
-                                    aria-label={`Clone ${list.name}`}
-                                    className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded cursor-pointer disabled:opacity-60"
+                                    onClick={() => onCopyAndCustomizeList(list)}
+                                    data-testid={`copy-custom-list-${list.id}`}
+                                    aria-label={`Copy and customize ${list.name}`}
+                                    title="Copy this Admin list to modify and save as your own custom peer list"
+                                    className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded cursor-pointer"
                                   >
-                                    {isCloning ? (
-                                      <Loader2
-                                        className="w-3 h-3 animate-spin"
-                                        aria-hidden="true"
-                                      />
-                                    ) : (
-                                      <Copy className="w-3 h-3" aria-hidden="true" />
-                                    )}
-                                    <span>{isCloning ? 'Cloning…' : 'Clone'}</span>
+                                    <Copy className="w-3 h-3" aria-hidden="true" />
+                                    <span>Copy &amp; Edit</span>
                                   </button>
+                                ) : null
+                              ) : (
+                                !isOwnList && (
+                                  <div className="inline-flex items-center gap-1">
+                                    {onCopyAndCustomizeList && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onCopyAndCustomizeList(list)}
+                                        data-testid={`copy-custom-list-${list.id}`}
+                                        aria-label={`Copy and customize ${list.name}`}
+                                        title="Copy this list to modify and save as your own custom peer list"
+                                        className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded cursor-pointer"
+                                      >
+                                        <Copy className="w-3 h-3" aria-hidden="true" />
+                                        <span>Copy &amp; Edit</span>
+                                      </button>
+                                    )}
+                                    {onClonePublicPeerList && (
+                                      <button
+                                        type="button"
+                                        onClick={() => void onClonePublicPeerList(list)}
+                                        disabled={isCloning}
+                                        data-testid={`clone-public-list-${list.id}`}
+                                        aria-label={`Clone ${list.name}`}
+                                        className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded cursor-pointer disabled:opacity-60"
+                                      >
+                                        {isCloning ? (
+                                          <Loader2
+                                            className="w-3 h-3 animate-spin"
+                                            aria-hidden="true"
+                                          />
+                                        ) : (
+                                          <Copy className="w-3 h-3" aria-hidden="true" />
+                                        )}
+                                        <span>{isCloning ? 'Cloning…' : 'Clone'}</span>
+                                      </button>
+                                    )}
+                                  </div>
                                 )
                               )}
                             </div>
@@ -1303,6 +1364,11 @@ export function PeerGroupDirectory({
                     ? Math.max(0.06, Math.min(1, fetchProgress.completed / fetchProgress.total))
                     : 0.06;
 
+                const isAdminList = isAdminManagedPeerList(list);
+                const canModify =
+                  mode === 'my' &&
+                  canModifyPeerList(list, { isAdminAuthenticated, currentUserId });
+
                 return (
                   <article
                     key={list.id}
@@ -1318,6 +1384,18 @@ export function PeerGroupDirectory({
                             {list.name}
                           </h3>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap mt-0.5">
+                            {mode === 'my' && isAdminList && !isAdminAuthenticated && (
+                              <>
+                                <span
+                                  data-testid={`admin-readonly-tag-${list.id}`}
+                                  className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300"
+                                >
+                                  <Lock className="w-3 h-3" aria-hidden="true" />
+                                  <span>Admin · Read-only</span>
+                                </span>
+                                <span aria-hidden="true">·</span>
+                              </>
+                            )}
                             {mode === 'public' && (
                               <>
                                 <span>by {list.ownerName || 'Community Member'}</span>
@@ -1337,7 +1415,7 @@ export function PeerGroupDirectory({
                                 </span>
                               </>
                             )}
-                            {mode === 'my' && (
+                            {mode === 'my' && canModify && (
                               <>
                                 <span aria-hidden="true">·</span>
                                 <button
@@ -1370,61 +1448,77 @@ export function PeerGroupDirectory({
 
                         {mode === 'my' && (
                           <div className="flex items-center gap-0.5 shrink-0">
-                            {onTogglePinPeerList && (
-                              <button
-                                type="button"
-                                onClick={() => onTogglePinPeerList(list.id)}
-                                aria-label={
-                                  list.pinned ? `Unpin ${list.name}` : `Pin ${list.name}`
-                                }
-                                title={list.pinned ? 'Unpin list' : 'Pin list to top'}
-                                className="p-1 text-slate-400 hover:text-blue-700 dark:hover:text-blue-400 rounded cursor-pointer"
-                              >
-                                {list.pinned ? (
-                                  <PinOff className="w-3.5 h-3.5" aria-hidden="true" />
-                                ) : (
-                                  <Pin className="w-3.5 h-3.5" aria-hidden="true" />
+                            {canModify ? (
+                              <>
+                                {onTogglePinPeerList && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onTogglePinPeerList(list.id)}
+                                    aria-label={
+                                      list.pinned ? `Unpin ${list.name}` : `Pin ${list.name}`
+                                    }
+                                    title={list.pinned ? 'Unpin list' : 'Pin list to top'}
+                                    className="p-1 text-slate-400 hover:text-blue-700 dark:hover:text-blue-400 rounded cursor-pointer"
+                                  >
+                                    {list.pinned ? (
+                                      <PinOff className="w-3.5 h-3.5" aria-hidden="true" />
+                                    ) : (
+                                      <Pin className="w-3.5 h-3.5" aria-hidden="true" />
+                                    )}
+                                  </button>
                                 )}
-                              </button>
-                            )}
-                            {onEditPeerList && (
+                                {onEditPeerList && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onEditPeerList(list)}
+                                    aria-label={`Edit ${list.name}`}
+                                    title="Edit list"
+                                    className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 rounded cursor-pointer"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </button>
+                                )}
+                                {onDuplicatePeerList && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onDuplicatePeerList(list.id)}
+                                    aria-label={`Duplicate ${list.name}`}
+                                    title="Duplicate list"
+                                    className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 rounded cursor-pointer"
+                                  >
+                                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </button>
+                                )}
+                                {onDeletePeerList && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(isDeleting ? null : list.id)}
+                                    aria-label={`Delete ${list.name}`}
+                                    title="Delete list"
+                                    className="p-1 text-slate-400 hover:text-red-700 dark:hover:text-red-400 rounded cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </button>
+                                )}
+                              </>
+                            ) : onCopyAndCustomizeList ? (
                               <button
                                 type="button"
-                                onClick={() => onEditPeerList(list)}
-                                aria-label={`Edit ${list.name}`}
-                                title="Edit list"
-                                className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 rounded cursor-pointer"
+                                onClick={() => onCopyAndCustomizeList(list)}
+                                data-testid={`copy-custom-list-${list.id}`}
+                                aria-label={`Copy and customize ${list.name}`}
+                                title="Copy this Admin list to modify and save as your own custom peer list"
+                                className="inline-flex items-center gap-1 h-6 px-2 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded cursor-pointer"
                               >
-                                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                <Copy className="w-3 h-3" aria-hidden="true" />
+                                <span>Copy &amp; Edit</span>
                               </button>
-                            )}
-                            {onDuplicatePeerList && (
-                              <button
-                                type="button"
-                                onClick={() => onDuplicatePeerList(list.id)}
-                                aria-label={`Duplicate ${list.name}`}
-                                title="Duplicate list"
-                                className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 rounded cursor-pointer"
-                              >
-                                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                              </button>
-                            )}
-                            {onDeletePeerList && (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(isDeleting ? null : list.id)}
-                                aria-label={`Delete ${list.name}`}
-                                title="Delete list"
-                                className="p-1 text-slate-400 hover:text-red-700 dark:hover:text-red-400 rounded cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                              </button>
-                            )}
+                            ) : null}
                           </div>
                         )}
                       </div>
 
-                      {isDeleting && mode === 'my' && onDeletePeerList && (
+                      {isDeleting && canModify && onDeletePeerList && (
                         <div className="p-2 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded flex items-center justify-between gap-2 text-xs">
                           <span className="text-red-800 dark:text-red-200 font-medium">
                             Delete this saved list?
@@ -1636,21 +1730,36 @@ export function PeerGroupDirectory({
                           </button>
                         )}
 
-                        {mode === 'public' && !isOwnList && onClonePublicPeerList && (
-                          <button
-                            type="button"
-                            onClick={() => void onClonePublicPeerList(list)}
-                            disabled={isCloning}
-                            data-testid={`clone-public-list-${list.id}`}
-                            className="inline-flex items-center justify-center gap-1 h-8 px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-md transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                          >
-                            {isCloning ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        {mode === 'public' && !isOwnList && (
+                          <>
+                            {onCopyAndCustomizeList && (
+                              <button
+                                type="button"
+                                onClick={() => onCopyAndCustomizeList(list)}
+                                data-testid={`copy-custom-list-${list.id}`}
+                                className="inline-flex items-center justify-center gap-1 h-8 px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                              >
+                                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Copy &amp; Edit</span>
+                              </button>
                             )}
-                            <span>{isCloning ? 'Cloning…' : 'Clone'}</span>
-                          </button>
+                            {onClonePublicPeerList && (
+                              <button
+                                type="button"
+                                onClick={() => void onClonePublicPeerList(list)}
+                                disabled={isCloning}
+                                data-testid={`clone-public-list-${list.id}`}
+                                className="inline-flex items-center justify-center gap-1 h-8 px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-md transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                              >
+                                {isCloning ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                                )}
+                                <span>{isCloning ? 'Cloning…' : 'Clone'}</span>
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>

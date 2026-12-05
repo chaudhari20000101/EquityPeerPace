@@ -216,3 +216,24 @@ test('parseUploadedScreenerHtml parses valid saved Screener HTML, supports ticke
   );
 });
 
+test('parseScreenerHtml extracts basicIndustry from #peers market taxonomy breadcrumb links', () => {
+  const htmlWithPeers = `
+    <html>
+      <body>
+        <h1>Trent Ltd</h1>
+        <section id="peers">
+          <p class="sub">
+            <a href="/market/IN02/" title="Broad Sector">Consumer Discretionary</a> &gt;
+            <a href="/market/IN02/IN0206/" title="Sector">Consumer Services</a> &gt;
+            <a href="/market/IN02/IN0206/IN020601/" title="Industry">Retailing</a> &gt;
+            <a href="/market/IN02/IN0206/IN020601/IN020601001/" title="Basic Industry">Speciality Retail</a>
+          </p>
+        </section>
+      </body>
+    </html>
+  `;
+  const parsed = parseScreenerHtml(htmlWithPeers, 'TRENT', 'consolidated');
+  assert.equal(parsed.basicIndustry, 'Speciality Retail');
+});
+
+
