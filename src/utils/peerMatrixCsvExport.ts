@@ -1,8 +1,14 @@
 import type {
   CompanyPeerData,
   GuidanceCredibilitySummary,
+  ManagementGuidance,
 } from '../types/financial.ts';
-import { computePeerRadarMetrics, getLatestTtmBaseline } from './valuation.ts';
+import { computePeerForwardValuation } from './guidance.ts';
+import {
+  computePeerRadarMetrics,
+  computeTrailingEvEbitda,
+  getLatestTtmBaseline,
+} from './valuation.ts';
 
 export const PEER_MATRIX_CSV_HEADERS = [
   'Ticker',
@@ -13,6 +19,10 @@ export const PEER_MATRIX_CSV_HEADERS = [
   '52W High (INR)',
   '52W Low (INR)',
   'P/E (x)',
+  'EV/EBITDA (x)',
+  'Forward Horizon',
+  'Forward P/E (x)',
+  'Forward EV/EBITDA (x)',
   'Book Value (INR)',
   'Dividend Yield (%)',
   'TTM Sales (Cr)',
@@ -67,6 +77,7 @@ export function escapeCsvCell(value: PeerMatrixCsvCellValue): string {
 export function buildPeerMatrixCsvRows(
   peers: CompanyPeerData[],
   credibilityByTicker: Record<string, GuidanceCredibilitySummary>,
+  guidanceByTicker: Record<string, ManagementGuidance> = {},
 ): PeerMatrixCsvCellValue[][] {
   const radar = computePeerRadarMetrics(peers);
   const radarByTicker = new Map(radar.peerMetrics.map((m) => [m.ticker, m]));
@@ -75,6 +86,15 @@ export function buildPeerMatrixCsvRows(
     const baseline = getLatestTtmBaseline(peer);
     const r = peer.screener.topRatios;
     const cred = credibilityByTicker[peer.ticker];
+    const guid = guidanceByTicker[peer.ticker] ?? null;
+    const fwd = guid
+      ? computePeerForwardValuation(peer, guid)
+      : {
+          horizonLabel: null,
+          forwardPe: null,
+          forwardEvEbitda: null,
+          trailingEvEbitda: computeTrailingEvEbitda(peer),
+        };
     const radarMetrics = radarByTicker.get(peer.ticker);
 
     const salesRange = cred?.latestSalesGrowthRange ?? null;
@@ -97,6 +117,10 @@ export function buildPeerMatrixCsvRows(
       roundNumber(r.high52W, 2),
       roundNumber(r.low52W, 2),
       roundNumber(r.stockPE, 2),
+      roundNumber(fwd.trailingEvEbitda, 2),
+      fwd.horizonLabel ?? '',
+      roundNumber(fwd.forwardPe?.mid, 2),
+      roundNumber(fwd.forwardEvEbitda?.mid, 2),
       roundNumber(r.bookValue, 2),
       roundNumber(r.dividendYieldPct, 2),
       roundNumber(baseline.sales, 2),
@@ -124,13 +148,15 @@ export function buildPeerMatrixCsvRows(
 export function generatePeerMatrixCsv(
   peers: CompanyPeerData[],
   credibilityByTicker: Record<string, GuidanceCredibilitySummary>,
-  options?: { includeBom?: boolean },
+  options?: { includeBom?: boolean; guidanceByTicker?: Record<string, ManagementGuidance> },
 ): string {
   const includeBom = options?.includeBom !== false;
   const headerLine = PEER_MATRIX_CSV_HEADERS.map((h) => escapeCsvCell(h)).join(',');
-  const dataLines = buildPeerMatrixCsvRows(peers, credibilityByTicker).map((row) =>
-    row.map((cell) => escapeCsvCell(cell)).join(','),
-  );
+  const dataLines = buildPeerMatrixCsvRows(
+    peers,
+    credibilityByTicker,
+    options?.guidanceByTicker ?? {},
+  ).map((row) => row.map((cell) => escapeCsvCell(cell)).join(','));
   const csvBody = [headerLine, ...dataLines].join('\r\n');
   return includeBom ? `\uFEFF${csvBody}` : csvBody;
 }

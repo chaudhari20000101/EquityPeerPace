@@ -1,7 +1,7 @@
 # EquityPeerPace — User Manual (UM)
 
 **Document ID:** EPP-UM-001  
-**Version:** 2.3  
+**Version:** 2.5  
 **Product:** EquityPeerPace — Indian Equity Peer Comparison Workbench
 
 ---
@@ -62,26 +62,50 @@
 
 ---
 
-## 4. Reading the Multi-Pane Charts
+## 4. Reading the Multi-Pane Charts & Navigating Sections
 
-- **Sector-Adaptive 24-Metric Default Stack:** Opens with up to **24 synchronized charts** across **Stock Price**, **Quarterly Results** (`Sales`, `Operating Profit`, `OPM %`, `PBT`, `EPS`, `Gross/Net NPA %`), **Balance Sheet**, **Cash Flows**, **Ratios** (`Inventory Days`), **Shareholding Pattern**, and **Quarterly Valuation** (`Quarterly P/E`, `P/B`, `EV/EBITDA`, `Market Cap / Sales`). Use the numbered **Panes** strip to jump anywhere or click **Reset Defaults**.
+- **Quick Section Jump Bar & Collapsible Panels:** Use the sticky jump bar directly below the Top Bar to hop straight to **Charts**, **Peer Matrix**, **Guidance**, or **Financials** (automatically expanding collapsed sections). Use **Expand All / Collapse All** to declutter long sessions; collapse preferences persist locally.
+- **Sector-Adaptive 24-Metric Default Stack:** Opens with up to **24 synchronized charts** across **Stock Price**, **Quarterly Results** (`Sales`, `Operating Profit`, `OPM %`, `PBT`, `EPS`, `Gross/Net NPA %`), **Balance Sheet**, **Cash Flows**, **Ratios** (`Inventory Days`), **Shareholding Pattern**, and **Quarterly Valuation** (`Quarterly P/E`, `P/B`, `EV/EBITDA`, `Market Cap / Sales`). Use the numbered **Panes** strip to jump anywhere, minimize/expand individual panes, or click **Reset Defaults**.
+- **Historical Valuation Bands (`Bands: On/Off`):** Toggle **`Bands`** to overlay **Median (`P50`)**, **`+1σ`**, and **`-1σ`** reference lines plus a summary strip (`Curr`, `Med`, `-1σ`, `+1σ`, `Z-score`) on supported historical and forward valuation panes.
+- **Custom Formula Ratios (`Custom Ratio`) & Saved Layouts (`Layouts`):** Click **`Custom Ratio`** to define sandboxed arithmetic formulas using templates or built-in metric chips with live peer previews, then pick them under **Custom Ratios** in any dropdown. Use **`Layouts`** to apply built-in institutional presets (**Valuation vs. Growth**, **Cash & Capital Efficiency**, **Valuation Multiples & Debt**) or save your own layout locally.
+- **Inline Events (`Events: On/Off`):** Toggle **`Events`** to show dashed vertical markers for earnings releases and guidance revisions (`↑`, `↓`, `↔`, `→`) and inspect full details inside chart tooltips.
 - **Searchable Metric Selector & Hover Guides:** Open any pane's metric dropdown to search metrics, navigate with keyboard arrows (`↑`/`↓`/`PageUp`/`PageDown`/`Home`/`End`/`Enter`), and inspect the **What / Peer check / Direction** popup or **`(i)`** button. Derived TTM and Valuation panes display inline **"How it's derived"** banners.
 - **Default Zoom (Last 13Q → Next 4Q) & Analytical Toggles:** Drag zoom handles or switch `1Y`/`3Y`/`5Y`, **Fair Comparison (0% Indexed)**, **Multi Y-Axis (Fit Peers)**, and **Reporting Lag (+45d)**. Signed-in users sync pane layouts and toggles automatically across devices.
 
 ---
 
-## 5. Side-by-Side Peer Matrix, Radar & D3 Correlation Heatmap
+## 5. Side-by-Side Peer Matrix, Relative Valuation, Cash & WC, Scenarios, Thesis Memo & D3 Correlation
 
-The **Side-by-Side Peer Matrix** section (`#comparison`) provides two synchronized tabs plus global toolbar tools:
+The **Side-by-Side Peer Matrix** section (`#comparison`) provides **seven synchronized tabs** plus global toolbar tools:
 
 ### Tab 1: `Metrics & Radar`
-- **Left Panel (Metrics Table) + `Heatmap` Toggle:** Compares Market Cap, CMP, P/E, TTM Sales, TTM OPM, TTM PAT, ROCE/ROE, Guided Sales %, and Management Credibility. Click **`Heatmap`** (with 2+ peers) to shade cells across 5 basket-relative quintile tiers (`Bottom 0–19th` crimson → `Mid 40–59th` amber → `Top 80–100th` emerald). **P/E** is automatically inverted (`lower = greener`), and hovering any shaded cell reveals its exact percentile rank.
+- **Left Panel (Metrics Table) + `Heatmap` Toggle:** Compares Market Cap, CMP, P/E, TTM Sales, TTM OPM, TTM PAT, ROCE/ROE, Guided Sales %, and Management Credibility—displaying inline conviction badges (`H`/`M`/`L`/`W`) beside tickers when set in **Thesis & Memo**. Click **`Heatmap`** (with 2+ peers) to shade cells across 5 basket-relative quintile tiers (`Bottom 0–19th` crimson → `Mid 40–59th` amber → `Top 80–100th` emerald). **P/E** is automatically inverted (`lower = greener`), and hovering any shaded cell reveals its exact percentile rank.
 - **`Export CSV (N)` Button:** Downloads a clean spreadsheet-ready `.csv` file covering 28 fundamental, valuation, growth, margin, and guidance columns across all active peers.
 - **Right Panel (5-Axis Fundamental Strength Radar):** Compares stocks across **OPM %**, **Sales Growth (YoY)**, **EPS Growth (YoY)**, **RoCE %**, and **ROE %** normalized to `0–100`:
   - **`vs Peer Avg` (Default):** Benchmarks your selected focal stock directly against the dashed **Peer Group Average** polygon, displaying exact `%` deltas and how many of the 5 metrics beat the peer average.
   - **`All Peers`:** Overlays every stock in the basket on one chart. Hover axes for exact `%` values and `0–100` scores; click any legend chip to switch the focal company.
 
-### Tab 2: `Correlation Matrix` (D3 Heatmap)
+### Tab 2: `Valuation vs Growth`
+- Choose from **5 quick presets** (`P/E vs Sales YoY`, `Fwd P/E vs Guided Sales`, `EV/EBITDA vs OPM %`, `P/B vs ROE %`, `P/E vs 3Y PAT CAGR`) or pick any of 15 X/Y metrics across Valuation, Growth, and Profitability.
+- Bubbles scale by `sqrt(Market Cap)` across basket-median quadrant crosshairs. Check the omitted-ticker note when any peer lacks data, click any bubble to focus that company, or click **CSV** to download coordinates.
+
+### Tab 3: `Bull / Base / Bear`
+- Switch between **`Forward P/E`** and **`Forward EV/EBITDA`** exit modes (banks/NBFCs are automatically excluded in EV/EBITDA mode).
+- Edit Bear, Base, or Bull growth `%` and exit multiples inline (saved locally and synced to your signed-in Google account with a live status indicator), compare CMP against the visual **Bear–Base–Bull range bar**, review the **Risk/Reward ratio**, reset individual rows or all overrides, and export **CSV** or a landscape **PDF**.
+
+### Tab 4: `Relative Ratio`
+- Select **Stock A** (numerator) and **Stock B** (denominator), click the **Swap A↔B** icon anytime, switch between **P/E**, **EV/EBITDA**, **P/B**, and **MCap/Sales**, and adjust lookback (**`1Y` | `3Y` | `5Y` | `All`**).
+- Inspect the summary strip (**Current**, **Median**, **`-1σ / +1σ`**, **Z-Score**, **% vs Median**, and rich/cheap verdict), hover points for exact individual multiples and spread, and click **CSV** to export the aligned series.
+
+### Tab 5: `Cash & WC`
+- Review the sortable latest-FY table covering **CFO**, **Capex\***, **FCF**, **CFO/EBITDA %**, **CFO/PAT %**, **3Y Avg CFO/PAT**, **FCF/PAT %**, **Debtor**, **Inventory**, **Payable**, **CCC** (with YoY Δ badge), and **WC Days** (banks/NBFCs are excluded from WC benchmarks).
+- Compare peers via the **Cash Conversion Benchmark** bar chart, click any row to inspect that stock's multi-year **CFO / Capex / FCF + CCC Trend** chart, and click **CSV** to export.
+
+### Tab 6: `Thesis & Memo`
+- Record per-stock **Conviction** (`High` / `Medium` / `Low` / `Watchlist` / `None`), **Stance** (`Bullish` / `Neutral` / `Bearish`), **Buy Zone**, and **Exit Target** with live `%` distance to CMP, plus structured **Core Thesis**, **Key Catalysts**, and **Key Risks** notes (saved locally and synced per stock to Firestore when signed in).
+- Review the live scenario & guidance context strip, export a **Basket CSV**, or download a one-page per-stock **Research Memo PDF** (`equitypeerpace-memo-<ticker>.pdf`).
+
+### Tab 7: `Correlation Matrix` (D3 Heatmap)
 - Switch to **`Correlation Matrix`** to inspect an interactive **D3.js** heatmap of pairwise weekly return correlations (**Pearson `r`, `-1.00` to `+1.00`**) anchored on ISO-week Monday closes:
   - **Reading Colors:** Deep **Emerald (`+1.0`)** means two stocks tend to move up and down together in the same weeks; **Slate (`0.0`)** means uncorrelated movement; deep **Crimson (`-1.0`)** means inverse weekly movement (potential portfolio diversifiers).
   - **Order Switcher:** Toggle between **`Basket`** (current ticker order), **`Clustered`** (automatically groups strongly co-moving stocks into green blocks along the diagonal with smooth 300ms animations), and **`Avg r`** (ranks stocks from highest to lowest average correlation).
@@ -91,12 +115,15 @@ The **Side-by-Side Peer Matrix** section (`#comparison`) provides two synchroniz
 
 ---
 
-## 6. Tracking Management Guidance, Reliability & Snapshots
+## 6. Tracking Management Guidance, Cross-Peer Scorecard & Screener Growth
 
+- **Cross-Peer Beat/Miss Scorecard (`Peer Cards` | `Cross-Peer Scorecard`):** Switch from individual peer cards to the side-by-side scorecard to compare Reliability Tier, Hit Rate %, B/In/M counts, Avg Drift %, management style, per-metric verdict cells (`Sales`, `OPM %`, `EBITDA`, `PAT`, `EPS`), and forward sales revision arrows. Filter by metric/verdict, sort columns, or click any 4Q pill to open the Revision Trail Drawer.
 - **10 Fundamental Metrics & Direction-Aware Verdicts:** Track Higher-is-Better (`Sales`, `OPM / NIM %`, `EBITDA`, `Net Profit`, `EPS`, `Capex`) and Lower-is-Better (`Borrowings`, `Gross NPA %`, `Net NPA %`, `Inventory Days`) metrics. Lower-is-better actuals below guidance score as a **Beat** with inverted **Guidance Drift** and revision styling.
 - **Direct vs. Estimated & H1/H2 Mapping:** Tag entries `Direct` or `Estimated` with `Derivation Basis`, filter via `All · Direct · Estimated`, and enter `H1 FYxx` / `H2 FYxx` targets directly (automatically mapped to ending quarters `Sep` / `Mar`).
+- **Sector-Specific External LLM Prompt Templates (`LLM Prompt`):** Choose **Auto-Detect** or any of **10 Indian equity sector archetypes** (including Pharma/Healthcare, FMCG/Staples, Auto/Mobility, and Infra/Energy/Capital Goods), toggle `2Y`/`3Y` horizon, simple-math derivation, and 4Q promise-vs-delivery context, or add optional custom focus notes (preferences save locally).
 - **Dynamic Reliability Heatmap, Drift & Snapshot History:** Heatmap & Drift dynamically expand when expanded metrics are logged. If an Admin re-scans AI guidance (`Extract Guidance` / `Refetch Guidance`), open **Snapshot History** anytime to inspect or restore earlier AI versions while keeping manual entries untouched.
 - **Exporting a Guidance & Revision History PDF (`PDF`):** Click **`PDF`** beside `JSON` and `Import` in the Guidance toolbar to download `EquityPeerPace_Guidance_<TICKER>_<YYYY-MM-DD>.pdf`. The report automatically fetches the latest archived AI snapshots and organizes credibility KPIs, current targets vs. actuals, complete Q1→Q4 revision trails, operational drivers, archived snapshots, commentary, and sources for the focused stock.
+- **Screener Statements (`Abs` | `YoY %` | `QoQ %` + CSV):** On the **Financials** section, switch any of the 6 statement tabs between absolute values, **YoY %**, and **QoQ %** growth (percentage rows show `pp` basis-point changes and zero bases display `NM`), then click **CSV** to download the exact visible table.
 
 ---
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Download, ExternalLink } from 'lucide-react';
 import type {
   CompanyPeerData,
   FinancialRow,
@@ -17,6 +17,12 @@ import {
   formatPercent,
   getPeerColor,
 } from '../utils/formatters.ts';
+import { triggerCsvDownload } from '../utils/peerMatrixCsvExport.ts';
+import {
+  computeScreenerGrowthCell,
+  generateScreenerTableCsv,
+  type StatementDisplayMode,
+} from '../utils/researchThesis.ts';
 import { useTheme } from '../context/ThemeContext.tsx';
 
 interface ScreenerTablesProps {
@@ -24,6 +30,8 @@ interface ScreenerTablesProps {
   activeTicker: string | null;
   projectedColumnsByTicker: Record<string, ProjectedPeriodColumn[]>;
   onSelectTicker: (ticker: string) => void;
+  isCollapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
 const SECTION_TABS: { key: 'all' | ScreenerSectionKey; label: string }[] = [
@@ -106,14 +114,19 @@ function ScreenerDataTableCard({
   table,
   projectedColumns = [],
   tickerKey,
+  displayMode = 'abs',
+  isQuarterlyTable = false,
 }: {
   title: string;
   subtitle: string;
   table: FinancialTable;
   projectedColumns?: ProjectedPeriodColumn[];
   tickerKey: string;
+  displayMode?: StatementDisplayMode;
+  isQuarterlyTable?: boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [exported, setExported] = useState(false);
 
   // Auto-scroll to show the most recent years/quarters + TTM + Forward Guided columns immediately
   useEffect(() => {
@@ -137,19 +150,60 @@ function ScreenerDataTableCard({
   const hasProjected = projectedColumns.length > 0;
   const stickySingleProjected = projectedColumns.length === 1;
 
+  const handleExportTableCsv = () => {
+    const csv = generateScreenerTableCsv(table, displayMode, isQuarterlyTable);
+    const slug = `${tickerKey}-${title}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    triggerCsvDownload(csv, `equitypeerpace-${slug}-${displayMode}.csv`);
+    setExported(true);
+    window.setTimeout(() => setExported(false), 1800);
+  };
+
   return (
     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md overflow-hidden">
-      <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-baseline justify-between gap-2">
+      <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">{title}</h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{subtitle}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            {displayMode === 'abs'
+              ? subtitle
+              : displayMode === 'yoy'
+                ? isQuarterlyTable
+                  ? 'Year-over-Year % change vs same quarter last year (percentage rows shown in pp delta)'
+                  : 'Year-over-Year % change vs prior FY (percentage rows shown in pp delta)'
+                : isQuarterlyTable
+                  ? 'Quarter-over-Quarter sequential % change vs prior quarter (percentage rows in pp delta)'
+                  : 'Sequential % change vs preceding column (percentage rows shown in pp delta)'}
+          </p>
         </div>
-        {hasProjected && (
-          <span className="text-xs text-blue-700 dark:text-blue-400 font-medium">
-            Guided Range ({projectedColumns.map((c) => c.horizonLabel).join(', ')}) · Mid with
-            Low–High band
-          </span>
-        )}
+        <div className="flex items-center gap-2.5">
+          {hasProjected && displayMode === 'abs' && (
+            <span className="hidden sm:inline text-xs text-blue-700 dark:text-blue-400 font-medium">
+              Guided Range ({projectedColumns.map((c) => c.horizonLabel).join(', ')}) · Mid with
+              Low–High band
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={handleExportTableCsv}
+            title={`Export ${title} (${displayMode.toUpperCase()}) as CSV`}
+            className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded cursor-pointer whitespace-nowrap"
+          >
+            {exported ? (
+              <>
+                <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                <span>CSV</span>
+              </>
+            ) : (
+              <>
+                <Download className="w-3 h-3" />
+                <span>CSV</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       <div ref={scrollRef} className="overflow-x-auto screener-scroll">
@@ -226,17 +280,49 @@ function ScreenerDataTableCard({
 
                 {table.columns.map((col, cIdx) => {
                   const isTtm = col.trim().toUpperCase() === 'TTM';
-                  const raw = row.rawValues[cIdx] || '—';
+                  if (displayMode === 'abs') {
+                    const raw = row.rawValues[cIdx] || '—';
+                    return (
+                      <td
+                        key={`${col}-${cIdx}`}
+                        className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                          isTtm
+                            ? 'bg-slate-100/70 dark:bg-slate-800/80 font-medium text-slate-900 dark:text-slate-100'
+                            : 'text-slate-700 dark:text-slate-300'
+                        } ${row.isStrong ? 'font-semibold text-slate-900 dark:text-slate-100' : ''}`}
+                      >
+                        {raw}
+                      </td>
+                    );
+                  }
+                  const growth = computeScreenerGrowthCell(
+                    row,
+                    table.columns,
+                    cIdx,
+                    displayMode,
+                    isQuarterlyTable,
+                  );
+                  const toneClass =
+                    growth.numeric === null
+                      ? 'text-slate-400 dark:text-slate-500'
+                      : growth.numeric > 0.05
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : growth.numeric < -0.05
+                          ? 'text-red-700 dark:text-red-400'
+                          : 'text-slate-600 dark:text-slate-400';
                   return (
                     <td
                       key={`${col}-${cIdx}`}
+                      title={
+                        growth.compareLabel
+                          ? `${col} vs ${growth.compareLabel} (${row.rawValues[cIdx] || '—'})`
+                          : undefined
+                      }
                       className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
-                        isTtm
-                          ? 'bg-slate-100/70 dark:bg-slate-800/80 font-medium text-slate-900 dark:text-slate-100'
-                          : 'text-slate-700 dark:text-slate-300'
-                      } ${row.isStrong ? 'font-semibold text-slate-900 dark:text-slate-100' : ''}`}
+                        isTtm ? 'bg-slate-100/70 dark:bg-slate-800/80' : ''
+                      } ${toneClass} ${row.isStrong ? 'font-semibold' : ''}`}
                     >
-                      {raw}
+                      {growth.text}
                     </td>
                   );
                 })}
@@ -285,9 +371,12 @@ export function ScreenerTables({
   activeTicker,
   projectedColumnsByTicker,
   onSelectTicker,
+  isCollapsed = false,
+  onToggleCollapse,
 }: ScreenerTablesProps) {
   const { isDark } = useTheme();
   const [selectedSection, setSelectedSection] = useState<'all' | ScreenerSectionKey>('all');
+  const [displayMode, setDisplayMode] = useState<StatementDisplayMode>('abs');
 
   const activePeer =
     peers.find((p) => p.ticker === activeTicker) ?? peers[0] ?? null;
@@ -304,21 +393,41 @@ export function ScreenerTables({
     <section
       id="financials"
       aria-label="Authentic Screener-style financial tables"
-      className="space-y-4 scroll-mt-20"
+      className="space-y-4 scroll-mt-28"
     >
       {/* Header + Company Switcher Tabs */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
-        <div>
-          <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
-            Screener-Style Financial Statements
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            1st-level main statement items retrieved live from Screener.in · All figures in ₹ Crores
-            unless specified
-          </p>
+        <div className="flex items-start gap-2 min-w-0">
+          {onToggleCollapse && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              data-testid="collapse-section-financials-btn"
+              aria-expanded={!isCollapsed}
+              title={isCollapsed ? 'Expand Financials section' : 'Collapse Financials section'}
+              className="mt-0.5 p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer shrink-0"
+            >
+              {isCollapsed ? (
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+            </button>
+          )}
+          <div className="min-w-0">
+            <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
+              Screener-Style Financial Statements
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {isCollapsed
+                ? `Collapsed · ${activePeer.companyName} (${activePeer.ticker})`
+                : '1st-level main statement items retrieved live from Screener.in · All figures in ₹ Crores unless specified'}
+            </p>
+          </div>
         </div>
 
         {/* Company Switcher */}
+        {!isCollapsed && (
         <div
           className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-md"
           role="tablist"
@@ -349,7 +458,11 @@ export function ScreenerTables({
             );
           })}
         </div>
+        )}
       </div>
+
+      {!isCollapsed && (
+        <>
 
       {/* Active Company Key Ratios Strip (Unboxed Typography) */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -413,31 +526,63 @@ export function ScreenerTables({
         </dl>
       </div>
 
-      {/* Statement Section Filter Tabs */}
-      <div
-        className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-md overflow-x-auto"
-        role="tablist"
-        aria-label="Financial statement sections"
-      >
-        {SECTION_TABS.map((tab) => {
-          const isSelected = selectedSection === tab.key;
-          return (
+      {/* Statement Section Filter Tabs + Abs / YoY % / QoQ % Toggle */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div
+          className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-md overflow-x-auto"
+          role="tablist"
+          aria-label="Financial statement sections"
+        >
+          {SECTION_TABS.map((tab) => {
+            const isSelected = selectedSection === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                onClick={() => setSelectedSection(tab.key)}
+                className={`px-3 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  isSelected
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div
+          className="inline-flex items-center gap-0.5 p-1 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-md self-start sm:self-auto shrink-0"
+          role="group"
+          aria-label="Statement value display mode"
+          data-testid="screener-growth-mode-toggle"
+        >
+          {(
+            [
+              { key: 'abs', label: 'Abs' },
+              { key: 'yoy', label: 'YoY %' },
+              { key: 'qoq', label: 'QoQ %' },
+            ] as const
+          ).map((opt) => (
             <button
-              key={tab.key}
+              key={opt.key}
               type="button"
-              role="tab"
-              aria-selected={isSelected}
-              onClick={() => setSelectedSection(tab.key)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                isSelected
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              data-testid={`screener-mode-${opt.key}-btn`}
+              onClick={() => setDisplayMode(opt.key)}
+              aria-pressed={displayMode === opt.key}
+              className={`px-2.5 py-1.5 text-xs font-mono font-semibold rounded transition-colors whitespace-nowrap cursor-pointer ${
+                displayMode === opt.key
+                  ? 'bg-blue-700 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
-              {tab.label}
+              {opt.label}
             </button>
-          );
-        })}
+          ))}
+        </div>
       </div>
 
       {/* Statement Tables */}
@@ -448,6 +593,8 @@ export function ScreenerTables({
             title="Quarterly Results"
             subtitle={`${activePeer.screener.sourceType === 'consolidated' ? 'Consolidated' : 'Standalone'} Figures in Rs. Crores · Top-level reported quarters chronologically`}
             table={activePeer.screener.quarters}
+            displayMode={displayMode}
+            isQuarterlyTable
           />
         )}
 
@@ -466,6 +613,7 @@ export function ScreenerTables({
             }
             table={activePeer.screener.profitLoss}
             projectedColumns={activeProjectedCols}
+            displayMode={displayMode}
           />
         )}
 
@@ -475,6 +623,7 @@ export function ScreenerTables({
             title="Balance Sheet"
             subtitle="1st-level liabilities and asset structure in Rs. Crores"
             table={activePeer.screener.balanceSheet}
+            displayMode={displayMode}
           />
         )}
 
@@ -484,6 +633,7 @@ export function ScreenerTables({
             title="Cash Flows"
             subtitle="Operating, investing, financing, and net cash flow in Rs. Crores"
             table={activePeer.screener.cashFlow}
+            displayMode={displayMode}
           />
         )}
 
@@ -493,6 +643,7 @@ export function ScreenerTables({
             title="Ratios"
             subtitle="Working capital efficiency and return on capital employed (ROCE %)"
             table={activePeer.screener.ratios}
+            displayMode={displayMode}
           />
         )}
 
@@ -502,9 +653,13 @@ export function ScreenerTables({
             title="Shareholding Pattern (Quarterly)"
             subtitle="Quarterly ownership breakdown across Promoters, FIIs, DIIs, Government, and Public"
             table={activePeer.screener.shareholdingQuarterly}
+            displayMode={displayMode}
+            isQuarterlyTable
           />
         )}
       </div>
+        </>
+      )}
     </section>
   );
 }

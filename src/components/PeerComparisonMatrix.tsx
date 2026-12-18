@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Download, Flame } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Download, Flame } from 'lucide-react';
 import type {
   CompanyPeerData,
   GuidanceCredibilitySummary,
   GuidanceRevisionDirection,
+  ManagementGuidance,
 } from '../types/financial.ts';
 import {
   formatCrores,
@@ -12,6 +13,7 @@ import {
   formatPercent,
   getPeerColor,
 } from '../utils/formatters.ts';
+import { computePeerForwardValuation } from '../utils/guidance.ts';
 import { getLatestTtmBaseline } from '../utils/valuation.ts';
 import {
   generatePeerMatrixCsv,
@@ -27,13 +29,31 @@ import {
 } from '../utils/peerMatrixHeatmap.ts';
 import { PeerRadarChart } from './PeerRadarChart.tsx';
 import { PriceCorrelationMatrix } from './PriceCorrelationMatrix.tsx';
+import { ValuationGrowthScatter } from './ValuationGrowthScatter.tsx';
+import { ScenarioValuationTable } from './ScenarioValuationTable.tsx';
+import { RelativeValuationChart } from './RelativeValuationChart.tsx';
+import { CashConversionPanel } from './CashConversionPanel.tsx';
+import { ThesisMemoPanel, getConvictionTone } from './ThesisMemoPanel.tsx';
+import {
+  createEmptyThesisNote,
+  hasThesisContent,
+  loadThesisNotes,
+  saveThesisNotes,
+  type StockThesisNote,
+  type ThesisNotesMap,
+} from '../utils/researchThesis.ts';
 import { useTheme } from '../context/ThemeContext.tsx';
+import { useAuth } from '../context/AuthContext.tsx';
 
 interface PeerComparisonMatrixProps {
   peers: CompanyPeerData[];
   credibilityByTicker: Record<string, GuidanceCredibilitySummary>;
+  guidanceByTicker?: Record<string, ManagementGuidance>;
   focalTicker: string | null;
+  reportingLagDays?: number;
   onFocusPeer: (ticker: string) => void;
+  isCollapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
 function renderDirectionSymbol(dir: GuidanceRevisionDirection | null): {
@@ -51,21 +71,164 @@ function renderDirectionSymbol(dir: GuidanceRevisionDirection | null): {
 export function PeerComparisonMatrix({
   peers,
   credibilityByTicker,
+  guidanceByTicker = {},
   focalTicker,
+  reportingLagDays = 45,
   onFocusPeer,
+  isCollapsed = false,
+  onToggleCollapse,
 }: PeerComparisonMatrixProps) {
   const { isDark } = useTheme();
-  const [activeTab, setActiveTab] = useState<'metrics' | 'correlation'>('metrics');
+  const {
+    user,
+    cloudThesisNotes,
+    cloudThesesLoaded,
+    researchSyncStatus,
+    saveUserThesisInCloud,
+    deleteUserThesisInCloud,
+  } = useAuth();
+  const [activeTab, setActiveTab] = useState<
+    'metrics' | 'scatter' | 'scenarios' | 'relative' | 'cash_wc' | 'thesis' | 'correlation'
+  >('metrics');
+  const [thesisNotes, setThesisNotes] = useState<ThesisNotesMap>(() => loadThesisNotes());
   const [recentlyExported, setRecentlyExported] = useState(false);
   const [heatmapEnabled, setHeatmapEnabled] = useState(false);
   const resetTimerRef = useRef<number | null>(null);
+  const appliedCloudThesisUidRef = useRef<string | null>(null);
+  const thesisSaveTimersRef = useRef<Record<string, number>>({});
+
+  // Merge per-user Firestore thesis notes once per signed-in session (and upload any local-only notes)
+  useEffect(() => {
+    if (!user) {
+      appliedCloudThesisUidRef.current = null;
+      return;
+    }
+    if (!cloudThesesLoaded) return;
+    if (appliedCloudThesisUidRef.current === user.uid) return;
+    appliedCloudThesisUidRef.current = user.uid;
+
+    const merged: ThesisNotesMap = { ...loadThesisNotes() };
+    const localOnlyToPush: StockThesisNote[] = [];
+
+    for (const [ticker, note] of Object.entries(cloudThesisNotes)) {
+      merged[ticker] = {
+        ticker: note.ticker,
+        conviction: note.conviction,
+        stance: note.stance,
+        targetBuyPrice: note.targetBuyPrice,
+        targetExitPrice: note.targetExitPrice,
+        thesis: note.thesis,
+        catalysts: note.catalysts,
+        risks: note.risks,
+        updatedAt: note.updatedAt,
+      };
+    }
+
+    for (const [ticker, localNote] of Object.entries(merged)) {
+      if (!cloudThesisNotes[ticker] && hasThesisContent(localNote)) {
+        localOnlyToPush.push(localNote);
+      }
+    }
+
+    setThesisNotes(merged);
+    saveThesisNotes(merged);
+
+    for (const note of localOnlyToPush.slice(0, 25)) {
+      void saveUserThesisInCloud({
+        ticker: note.ticker,
+        conviction: note.conviction,
+        stance: note.stance,
+        targetBuyPrice: note.targetBuyPrice,
+        targetExitPrice: note.targetExitPrice,
+        thesis: note.thesis,
+        catalysts: note.catalysts,
+        risks: note.risks,
+      });
+    }
+  }, [user, cloudThesesLoaded, cloudThesisNotes, saveUserThesisInCloud]);
+
+  useEffect(() => {
+    const timers = thesisSaveTimersRef.current;
+    return () => {
+      for (const id of Object.values(timers)) {
+        window.clearTimeout(id);
+      }
+    };
+  }, []);
+
+  const handleUpdateThesisNote = (ticker: string, patch: Partial<StockThesisNote>) => {
+    setThesisNotes((prev) => {
+      const existing = prev[ticker] ?? createEmptyThesisNote(ticker);
+      const updatedNote: StockThesisNote = {
+        ...existing,
+        ...patch,
+        ticker,
+        updatedAt: new Date().toISOString(),
+      };
+      const next: ThesisNotesMap = {
+        ...prev,
+        [ticker]: updatedNote,
+      };
+      saveThesisNotes(next);
+
+      if (user) {
+        if (thesisSaveTimersRef.current[ticker]) {
+          window.clearTimeout(thesisSaveTimersRef.current[ticker]);
+        }
+        thesisSaveTimersRef.current[ticker] = window.setTimeout(() => {
+          void saveUserThesisInCloud({
+            ticker: updatedNote.ticker,
+            conviction: updatedNote.conviction,
+            stance: updatedNote.stance,
+            targetBuyPrice: updatedNote.targetBuyPrice,
+            targetExitPrice: updatedNote.targetExitPrice,
+            thesis: updatedNote.thesis,
+            catalysts: updatedNote.catalysts,
+            risks: updatedNote.risks,
+          });
+        }, 1200);
+      }
+
+      return next;
+    });
+  };
+
+  const handleClearThesisNote = (ticker: string) => {
+    setThesisNotes((prev) => {
+      const next = { ...prev };
+      delete next[ticker];
+      saveThesisNotes(next);
+      return next;
+    });
+    if (thesisSaveTimersRef.current[ticker]) {
+      window.clearTimeout(thesisSaveTimersRef.current[ticker]);
+      delete thesisSaveTimersRef.current[ticker];
+    }
+    if (user) {
+      void deleteUserThesisInCloud(ticker);
+    }
+  };
 
   const canShowHeatmap = peers.length >= 2;
   const isHeatmapActive = heatmapEnabled && canShowHeatmap;
 
+  const forwardValuationByTicker = useMemo(() => {
+    const map: Record<string, ReturnType<typeof computePeerForwardValuation>> = {};
+    for (const peer of peers) {
+      map[peer.ticker] = computePeerForwardValuation(
+        peer,
+        guidanceByTicker[peer.ticker] ?? null,
+      );
+    }
+    return map;
+  }, [peers, guidanceByTicker]);
+
   const heatmapByTicker = useMemo(
-    () => (isHeatmapActive ? computePeerMatrixHeatmap(peers, credibilityByTicker) : null),
-    [isHeatmapActive, peers, credibilityByTicker]
+    () =>
+      isHeatmapActive
+        ? computePeerMatrixHeatmap(peers, credibilityByTicker, guidanceByTicker)
+        : null,
+    [isHeatmapActive, peers, credibilityByTicker, guidanceByTicker]
   );
 
   useEffect(() => {
@@ -78,7 +241,7 @@ export function PeerComparisonMatrix({
 
   const handleExportCsv = () => {
     if (peers.length === 0) return;
-    const csvText = generatePeerMatrixCsv(peers, credibilityByTicker);
+    const csvText = generatePeerMatrixCsv(peers, credibilityByTicker, { guidanceByTicker });
     const filename = getPeerMatrixCsvFilename(peers.map((p) => p.ticker));
     triggerCsvDownload(csvText, filename);
 
@@ -96,20 +259,51 @@ export function PeerComparisonMatrix({
     <section
       id="comparison"
       aria-label="Side-by-side peer comparison matrix"
-      className="space-y-3 scroll-mt-20"
+      className="space-y-3 scroll-mt-28"
     >
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
-            Side-by-Side Peer Matrix
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            {activeTab === 'metrics'
-              ? 'Click any company row or radar legend item to highlight it across charts, financial statements, and fundamental radar'
-              : 'Inspect pairwise weekly price performance correlations across the active peer basket with D3 cluster ordering'}
-          </p>
+        <div className="flex items-start gap-2 min-w-0">
+          {onToggleCollapse && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              data-testid="collapse-section-comparison-btn"
+              aria-expanded={!isCollapsed}
+              title={isCollapsed ? 'Expand Peer Matrix section' : 'Collapse Peer Matrix section'}
+              className="mt-0.5 p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer shrink-0"
+            >
+              {isCollapsed ? (
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+            </button>
+          )}
+          <div className="min-w-0">
+            <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
+              Side-by-Side Peer Matrix
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {isCollapsed
+                ? `Collapsed · ${peers.length} ${peers.length === 1 ? 'company' : 'companies'} compared`
+                : activeTab === 'metrics'
+                  ? 'Click any company row or radar legend item to highlight it across charts, financial statements, and fundamental radar'
+                  : activeTab === 'scatter'
+                    ? 'Compare valuation multiples against historical or guided growth across peer median quadrants'
+                    : activeTab === 'scenarios'
+                      ? 'Stress-test Bear, Base, and Bull target prices from guidance or custom growth & multiple assumptions'
+                      : activeTab === 'relative'
+                        ? 'Track historical P/E, EV/EBITDA, P/B, and MCap/Sales ratio between any two stocks with ±1σ bands'
+                        : activeTab === 'cash_wc'
+                          ? 'Compare CFO/EBITDA, CFO/PAT, FCF conversion, and working capital cycle efficiency across peers'
+                          : activeTab === 'thesis'
+                            ? 'Track conviction, buy/exit zones, catalysts, risks, and export one-page research memos'
+                            : 'Inspect pairwise weekly price performance correlations across the active peer basket with D3 cluster ordering'}
+            </p>
+          </div>
         </div>
 
+        {!isCollapsed && (
         <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
           {activeTab === 'metrics' && (
             <button
@@ -162,13 +356,17 @@ export function PeerComparisonMatrix({
             )}
           </button>
         </div>
+        )}
       </div>
 
-      {/* Section View Tabs: Metrics & Radar | Correlation Matrix */}
+      {!isCollapsed && (
+        <>
+
+      {/* Section View Tabs: Metrics & Radar | Valuation vs Growth | Bull / Base / Bear | Correlation Matrix */}
       <div
         role="tablist"
         aria-label="Peer comparison matrix views"
-        className="flex items-center gap-6 border-b border-slate-200 dark:border-slate-800"
+        className="flex items-center gap-5 overflow-x-auto border-b border-slate-200 dark:border-slate-800"
       >
         <button
           type="button"
@@ -185,6 +383,86 @@ export function PeerComparisonMatrix({
           }`}
         >
           Metrics &amp; Radar
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'scatter'}
+          aria-controls="peer-matrix-panel-scatter"
+          id="peer-matrix-tab-scatter"
+          data-testid="peer-matrix-tab-scatter"
+          onClick={() => setActiveTab('scatter')}
+          className={`pb-2.5 text-xs font-semibold border-b-2 -mb-px transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 rounded-t-xs ${
+            activeTab === 'scatter'
+              ? 'border-blue-600 dark:border-blue-400 text-blue-700 dark:text-blue-400'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700'
+          }`}
+        >
+          Valuation vs Growth
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'scenarios'}
+          aria-controls="peer-matrix-panel-scenarios"
+          id="peer-matrix-tab-scenarios"
+          data-testid="peer-matrix-tab-scenarios"
+          onClick={() => setActiveTab('scenarios')}
+          className={`pb-2.5 text-xs font-semibold border-b-2 -mb-px transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 rounded-t-xs ${
+            activeTab === 'scenarios'
+              ? 'border-blue-600 dark:border-blue-400 text-blue-700 dark:text-blue-400'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700'
+          }`}
+        >
+          Bull / Base / Bear
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'relative'}
+          aria-controls="peer-matrix-panel-relative"
+          id="peer-matrix-tab-relative"
+          data-testid="peer-matrix-tab-relative"
+          onClick={() => setActiveTab('relative')}
+          className={`pb-2.5 text-xs font-semibold border-b-2 -mb-px transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 rounded-t-xs ${
+            activeTab === 'relative'
+              ? 'border-blue-600 dark:border-blue-400 text-blue-700 dark:text-blue-400'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700'
+          }`}
+        >
+          Relative Ratio
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'cash_wc'}
+          aria-controls="peer-matrix-panel-cash-wc"
+          id="peer-matrix-tab-cash-wc"
+          data-testid="peer-matrix-tab-cash-wc"
+          onClick={() => setActiveTab('cash_wc')}
+          className={`pb-2.5 text-xs font-semibold border-b-2 -mb-px transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 rounded-t-xs ${
+            activeTab === 'cash_wc'
+              ? 'border-blue-600 dark:border-blue-400 text-blue-700 dark:text-blue-400'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700'
+          }`}
+        >
+          Cash &amp; WC
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'thesis'}
+          aria-controls="peer-matrix-panel-thesis"
+          id="peer-matrix-tab-thesis"
+          data-testid="peer-matrix-tab-thesis"
+          onClick={() => setActiveTab('thesis')}
+          className={`pb-2.5 text-xs font-semibold border-b-2 -mb-px transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 rounded-t-xs ${
+            activeTab === 'thesis'
+              ? 'border-blue-600 dark:border-blue-400 text-blue-700 dark:text-blue-400'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700'
+          }`}
+        >
+          Thesis &amp; Memo
         </button>
         <button
           type="button"
@@ -220,34 +498,55 @@ export function PeerComparisonMatrix({
             <table className="w-full text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
-                  <th scope="col" className="py-3 pl-4 pr-3 text-left font-semibold whitespace-nowrap">
+                  <th scope="col" className="py-3 pl-4 pr-2.5 text-left font-semibold whitespace-nowrap">
                     Company
                   </th>
-                  <th scope="col" className="py-3 px-2.5 text-right font-semibold whitespace-nowrap">
+                  <th scope="col" className="py-3 px-2 text-right font-semibold whitespace-nowrap">
                     Mkt Cap
                   </th>
-                  <th scope="col" className="py-3 px-2.5 text-right font-semibold whitespace-nowrap">
+                  <th scope="col" className="py-3 px-2 text-right font-semibold whitespace-nowrap">
                     CMP (₹)
                   </th>
-                  <th scope="col" className="py-3 px-2.5 text-right font-semibold whitespace-nowrap">
+                  <th scope="col" className="py-3 px-2 text-right font-semibold whitespace-nowrap">
                     P/E
                   </th>
-                  <th scope="col" className="py-3 px-2.5 text-right font-semibold whitespace-nowrap">
+                  <th
+                    scope="col"
+                    title="Trailing EV/EBITDA = (Market Cap + Borrowings) ÷ TTM EBITDA"
+                    className="py-3 px-2 text-right font-semibold whitespace-nowrap"
+                  >
+                    EV/EBITDA
+                  </th>
+                  <th
+                    scope="col"
+                    title="Forward P/E derived from management-guided FY+1E earnings"
+                    className="py-3 px-2 text-right font-semibold whitespace-nowrap"
+                  >
+                    Fwd P/E
+                  </th>
+                  <th
+                    scope="col"
+                    title="Forward EV/EBITDA derived from guided FY+1E EBITDA (non-bank peers)"
+                    className="py-3 px-2 text-right font-semibold whitespace-nowrap"
+                  >
+                    Fwd EV/EBITDA
+                  </th>
+                  <th scope="col" className="py-3 px-2 text-right font-semibold whitespace-nowrap">
                     TTM Sales
                   </th>
-                  <th scope="col" className="py-3 px-2.5 text-right font-semibold whitespace-nowrap">
+                  <th scope="col" className="py-3 px-2 text-right font-semibold whitespace-nowrap">
                     TTM OPM
                   </th>
-                  <th scope="col" className="py-3 px-2.5 text-right font-semibold whitespace-nowrap">
+                  <th scope="col" className="py-3 px-2 text-right font-semibold whitespace-nowrap">
                     TTM PAT
                   </th>
-                  <th scope="col" className="py-3 px-2.5 text-right font-semibold whitespace-nowrap">
+                  <th scope="col" className="py-3 px-2 text-right font-semibold whitespace-nowrap">
                     ROCE / ROE
                   </th>
-                  <th scope="col" className="py-3 px-2.5 text-right font-semibold whitespace-nowrap">
+                  <th scope="col" className="py-3 px-2 text-right font-semibold whitespace-nowrap">
                     Guided Sales
                   </th>
-                  <th scope="col" className="py-3 pl-2.5 pr-4 text-right font-semibold whitespace-nowrap">
+                  <th scope="col" className="py-3 pl-2 pr-4 text-right font-semibold whitespace-nowrap">
                     Credibility
                   </th>
                 </tr>
@@ -256,12 +555,16 @@ export function PeerComparisonMatrix({
                 {peers.map((peer, idx) => {
                   const baseline = getLatestTtmBaseline(peer);
                   const cred = credibilityByTicker[peer.ticker];
+                  const fwd = forwardValuationByTicker[peer.ticker];
                   const r = peer.screener.topRatios;
                   const isFocal = focalTicker === peer.ticker;
                   const hm = heatmapByTicker?.[peer.ticker] ?? null;
 
                   const mktCapStyle = hm ? getHeatmapCellStyle(hm.marketCapCr) : null;
                   const peStyle = hm ? getHeatmapCellStyle(hm.stockPE) : null;
+                  const trailingEvStyle = hm ? getHeatmapCellStyle(hm.trailingEvEbitda) : null;
+                  const fwdPeStyle = hm ? getHeatmapCellStyle(hm.forwardPE) : null;
+                  const fwdEvStyle = hm ? getHeatmapCellStyle(hm.forwardEvEbitda) : null;
                   const salesStyle = hm ? getHeatmapCellStyle(hm.ttmSales) : null;
                   const opmStyle = hm ? getHeatmapCellStyle(hm.ttmOpmPct) : null;
                   const patStyle = hm ? getHeatmapCellStyle(hm.ttmPat) : null;
@@ -276,6 +579,29 @@ export function PeerComparisonMatrix({
                     if (hm.roePct != null) parts.push(`ROE: ${formatOrdinalPercentile(hm.roePct)} pct`);
                     roceRoeTitle = parts.join(' · ');
                   }
+
+                  const fwdPeRangeText = fwd?.forwardPe
+                    ? `${fwd.horizonLabel ?? 'Fwd'}: ${formatMultiple(fwd.forwardPe.low, 1)}–${formatMultiple(fwd.forwardPe.high, 1)}`
+                    : undefined;
+                  const fwdPeTooltip =
+                    hm && hm.forwardPE != null
+                      ? [formatHeatmapTooltip('Forward P/E', hm.forwardPE, 'lower'), fwdPeRangeText]
+                          .filter(Boolean)
+                          .join(' · ')
+                      : fwdPeRangeText;
+
+                  const fwdEvRangeText = fwd?.forwardEvEbitda
+                    ? `${fwd.horizonLabel ?? 'Fwd'}: ${formatMultiple(fwd.forwardEvEbitda.low, 1)}–${formatMultiple(fwd.forwardEvEbitda.high, 1)}`
+                    : undefined;
+                  const fwdEvTooltip =
+                    hm && hm.forwardEvEbitda != null
+                      ? [
+                          formatHeatmapTooltip('Forward EV/EBITDA', hm.forwardEvEbitda, 'lower'),
+                          fwdEvRangeText,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')
+                      : fwdEvRangeText;
 
                   const salesRange = cred?.latestSalesGrowthRange ?? null;
                   const salesArrow = renderDirectionSymbol(cred?.latestSalesDirection ?? null);
@@ -307,7 +633,7 @@ export function PeerComparisonMatrix({
                       }`}
                     >
                       <td
-                        className={`py-2.5 pl-4 pr-3 whitespace-nowrap ${
+                        className={`py-2.5 pl-4 pr-2.5 whitespace-nowrap ${
                           isFocal
                             ? 'border-l-2 border-l-blue-600 dark:border-l-blue-400 pl-3.5'
                             : ''
@@ -326,7 +652,20 @@ export function PeerComparisonMatrix({
                           <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                             {peer.ticker}
                           </span>
-                          <span className="text-slate-500 dark:text-slate-400 truncate max-w-[110px]">
+                          {thesisNotes[peer.ticker]?.conviction &&
+                            thesisNotes[peer.ticker].conviction !== 'None' && (
+                              <span
+                                title={`Conviction: ${thesisNotes[peer.ticker].conviction} (${thesisNotes[peer.ticker].stance})`}
+                                className={`px-1 py-0.5 text-[9px] font-semibold leading-none rounded border ${getConvictionTone(
+                                  thesisNotes[peer.ticker].conviction,
+                                )}`}
+                              >
+                                {thesisNotes[peer.ticker].conviction === 'Watchlist'
+                                  ? 'W'
+                                  : thesisNotes[peer.ticker].conviction[0]}
+                              </span>
+                            )}
+                          <span className="text-slate-500 dark:text-slate-400 truncate max-w-[100px]">
                             {peer.companyName}
                           </span>
                         </button>
@@ -334,7 +673,7 @@ export function PeerComparisonMatrix({
                       <td
                         data-heatmap-tier={mktCapStyle?.tier}
                         title={hm ? formatHeatmapTooltip('Market Cap', hm.marketCapCr) : undefined}
-                        className={`py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
+                        className={`py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
                           mktCapStyle
                             ? mktCapStyle.className
                             : 'text-slate-800 dark:text-slate-200'
@@ -342,22 +681,88 @@ export function PeerComparisonMatrix({
                       >
                         {formatCrores(r.marketCapCr, 0)}
                       </td>
-                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                      <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                         {formatCurrencyInr(peer.latestPrice ?? r.currentPrice, 1)}
                       </td>
                       <td
                         data-heatmap-tier={peStyle?.tier}
                         title={hm ? formatHeatmapTooltip('P/E', hm.stockPE, 'lower') : undefined}
-                        className={`py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
+                        className={`py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
                           peStyle ? peStyle.className : 'text-slate-800 dark:text-slate-200'
                         }`}
                       >
                         {formatMultiple(r.stockPE, 1)}
                       </td>
                       <td
+                        data-heatmap-tier={trailingEvStyle?.tier}
+                        data-testid={`peer-matrix-ev-ebitda-${peer.ticker}`}
+                        title={
+                          hm && hm.trailingEvEbitda != null
+                            ? formatHeatmapTooltip('EV/EBITDA', hm.trailingEvEbitda, 'lower')
+                            : undefined
+                        }
+                        className={`py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
+                          trailingEvStyle
+                            ? trailingEvStyle.className
+                            : 'text-slate-800 dark:text-slate-200'
+                        }`}
+                      >
+                        {formatMultiple(fwd?.trailingEvEbitda ?? null, 1)}
+                      </td>
+                      <td
+                        data-heatmap-tier={fwdPeStyle?.tier}
+                        data-testid={`peer-matrix-fwd-pe-${peer.ticker}`}
+                        title={fwdPeTooltip}
+                        className={`py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
+                          fwdPeStyle ? fwdPeStyle.className : 'text-slate-900 dark:text-slate-100'
+                        }`}
+                      >
+                        {fwd?.forwardPe ? (
+                          <span>
+                            {formatMultiple(fwd.forwardPe.mid, 1)}
+                            {fwd.horizonLabel && (
+                              <span
+                                className={`ml-1 text-[10px] font-sans ${
+                                  fwdPeStyle ? 'opacity-80' : 'text-slate-500 dark:text-slate-400'
+                                }`}
+                              >
+                                {fwd.horizonLabel}
+                              </span>
+                            )}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 dark:text-slate-500">—</span>
+                        )}
+                      </td>
+                      <td
+                        data-heatmap-tier={fwdEvStyle?.tier}
+                        data-testid={`peer-matrix-fwd-ev-ebitda-${peer.ticker}`}
+                        title={fwdEvTooltip}
+                        className={`py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
+                          fwdEvStyle ? fwdEvStyle.className : 'text-slate-900 dark:text-slate-100'
+                        }`}
+                      >
+                        {fwd?.forwardEvEbitda ? (
+                          <span>
+                            {formatMultiple(fwd.forwardEvEbitda.mid, 1)}
+                            {fwd.horizonLabel && (
+                              <span
+                                className={`ml-1 text-[10px] font-sans ${
+                                  fwdEvStyle ? 'opacity-80' : 'text-slate-500 dark:text-slate-400'
+                                }`}
+                              >
+                                {fwd.horizonLabel}
+                              </span>
+                            )}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 dark:text-slate-500">—</span>
+                        )}
+                      </td>
+                      <td
                         data-heatmap-tier={salesStyle?.tier}
                         title={hm ? formatHeatmapTooltip('TTM Sales', hm.ttmSales) : undefined}
-                        className={`py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
+                        className={`py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
                           salesStyle ? salesStyle.className : 'text-slate-800 dark:text-slate-200'
                         }`}
                       >
@@ -366,7 +771,7 @@ export function PeerComparisonMatrix({
                       <td
                         data-heatmap-tier={opmStyle?.tier}
                         title={hm ? formatHeatmapTooltip('TTM OPM', hm.ttmOpmPct) : undefined}
-                        className={`py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
+                        className={`py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
                           opmStyle ? opmStyle.className : 'text-slate-800 dark:text-slate-200'
                         }`}
                       >
@@ -375,7 +780,7 @@ export function PeerComparisonMatrix({
                       <td
                         data-heatmap-tier={patStyle?.tier}
                         title={hm ? formatHeatmapTooltip('TTM PAT', hm.ttmPat) : undefined}
-                        className={`py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
+                        className={`py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
                           patStyle ? patStyle.className : 'text-slate-800 dark:text-slate-200'
                         }`}
                       >
@@ -384,7 +789,7 @@ export function PeerComparisonMatrix({
                       <td
                         data-heatmap-tier={roceRoeStyle?.tier}
                         title={roceRoeTitle}
-                        className={`py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
+                        className={`py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
                           roceRoeStyle
                             ? roceRoeStyle.className
                             : 'text-slate-700 dark:text-slate-300'
@@ -398,7 +803,7 @@ export function PeerComparisonMatrix({
                         title={
                           hm ? formatHeatmapTooltip('Guided Sales', hm.guidedSalesMid) : undefined
                         }
-                        className={`py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
+                        className={`py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
                           guidedSalesStyle
                             ? guidedSalesStyle.className
                             : 'text-slate-900 dark:text-slate-100'
@@ -418,7 +823,7 @@ export function PeerComparisonMatrix({
                             ? formatHeatmapTooltip('Guidance Credibility', hm.credibilityHitRate)
                             : undefined
                         }
-                        className={`py-2.5 pl-2.5 pr-4 text-right whitespace-nowrap transition-colors ${
+                        className={`py-2.5 pl-2 pr-4 text-right whitespace-nowrap transition-colors ${
                           credibilityStyle ? credibilityStyle.className : ''
                         }`}
                       >
@@ -473,7 +878,7 @@ export function PeerComparisonMatrix({
                 </div>
               </div>
               <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                P/E inverted (lower = greener) · CMP unshaded
+                P/E &amp; EV/EBITDA multiples inverted (lower = greener) · CMP unshaded
               </span>
             </div>
           )}
@@ -487,6 +892,75 @@ export function PeerComparisonMatrix({
           />
         </div>
       </div>
+      ) : activeTab === 'scatter' ? (
+        <div
+          id="peer-matrix-panel-scatter"
+          role="tabpanel"
+          aria-labelledby="peer-matrix-tab-scatter"
+        >
+          <ValuationGrowthScatter
+            peers={peers}
+            guidanceByTicker={guidanceByTicker}
+            credibilityByTicker={credibilityByTicker}
+            focalTicker={focalTicker}
+            onFocusPeer={onFocusPeer}
+          />
+        </div>
+      ) : activeTab === 'scenarios' ? (
+        <div
+          id="peer-matrix-panel-scenarios"
+          role="tabpanel"
+          aria-labelledby="peer-matrix-tab-scenarios"
+        >
+          <ScenarioValuationTable
+            peers={peers}
+            guidanceByTicker={guidanceByTicker}
+            focalTicker={focalTicker}
+            onFocusPeer={onFocusPeer}
+          />
+        </div>
+      ) : activeTab === 'relative' ? (
+        <div
+          id="peer-matrix-panel-relative"
+          role="tabpanel"
+          aria-labelledby="peer-matrix-tab-relative"
+        >
+          <RelativeValuationChart
+            peers={peers}
+            focalTicker={focalTicker}
+            reportingLagDays={reportingLagDays}
+          />
+        </div>
+      ) : activeTab === 'cash_wc' ? (
+        <div
+          id="peer-matrix-panel-cash-wc"
+          role="tabpanel"
+          aria-labelledby="peer-matrix-tab-cash-wc"
+        >
+          <CashConversionPanel
+            peers={peers}
+            focalTicker={focalTicker}
+            onFocusPeer={onFocusPeer}
+          />
+        </div>
+      ) : activeTab === 'thesis' ? (
+        <div
+          id="peer-matrix-panel-thesis"
+          role="tabpanel"
+          aria-labelledby="peer-matrix-tab-thesis"
+        >
+          <ThesisMemoPanel
+            peers={peers}
+            notes={thesisNotes}
+            onUpdateNote={handleUpdateThesisNote}
+            onClearNote={handleClearThesisNote}
+            guidanceByTicker={guidanceByTicker}
+            credibilityByTicker={credibilityByTicker}
+            focalTicker={focalTicker}
+            onFocusPeer={onFocusPeer}
+            syncStatus={user ? researchSyncStatus : 'local'}
+          />
+        </div>
       ) : (
         <div
           id="peer-matrix-panel-correlation"
@@ -499,6 +973,8 @@ export function PeerComparisonMatrix({
             onFocusPeer={onFocusPeer}
           />
         </div>
+      )}
+        </>
       )}
     </section>
   );

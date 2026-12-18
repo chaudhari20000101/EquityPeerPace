@@ -8,7 +8,11 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Info, Search, X } from 'lucide-react';
-import type { MetricDefinition, MetricKey } from '../types/financial.ts';
+import type {
+  CustomFormulaMetric,
+  MetricDefinition,
+  MetricKey,
+} from '../types/financial.ts';
 import { getMetricDefinition } from '../utils/valuation.ts';
 import {
   filterMetricCategories,
@@ -23,6 +27,7 @@ interface MetricSelectorDropdownProps {
   paneNumber: number;
   value: MetricKey;
   availableCategories: MetricCategoryGroup[];
+  customMetrics?: CustomFormulaMetric[];
   onChange: (metric: MetricKey) => void;
 }
 
@@ -49,12 +54,14 @@ function GuideCardContent({
   title,
   category,
   metricKey,
+  customMetrics = [],
 }: {
   title: string;
   category: string;
   metricKey: MetricKey;
+  customMetrics?: CustomFormulaMetric[];
 }) {
-  const guide = getMetricGuide(metricKey);
+  const guide = getMetricGuide(metricKey, customMetrics);
 
   return (
     <div className="space-y-2.5 text-left">
@@ -90,6 +97,7 @@ export function MetricSelectorDropdown({
   paneNumber,
   value,
   availableCategories,
+  customMetrics = [],
   onChange,
 }: MetricSelectorDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -124,7 +132,8 @@ export function MetricSelectorDropdown({
     return map;
   }, [availableCategories]);
 
-  const selectedOption = allAvailableOptions.get(value) ?? getMetricDefinition(value);
+  const selectedOption =
+    allAvailableOptions.get(value) ?? getMetricDefinition(value, customMetrics);
 
   const filteredCategories = useMemo(
     () => filterMetricCategories(availableCategories, searchQuery),
@@ -770,6 +779,7 @@ export function MetricSelectorDropdown({
                     title={activeGuideOption.label}
                     category={activeGuideOption.category}
                     metricKey={activeGuideOption.key}
+                    customMetrics={customMetrics}
                   />
                 </div>
               )}
@@ -792,6 +802,7 @@ export function MetricSelectorDropdown({
                   title={activeGuideOption.label}
                   category={activeGuideOption.category}
                   metricKey={activeGuideOption.key}
+                  customMetrics={customMetrics}
                 />
               </div>
             )}
@@ -823,6 +834,7 @@ export function MetricSelectorDropdown({
               title={selectedOption.label}
               category={selectedOption.category}
               metricKey={selectedOption.key}
+              customMetrics={customMetrics}
             />
           </div>,
           document.body,

@@ -18,16 +18,23 @@ import {
   ReferenceLine,
 } from 'recharts';
 import {
+  Activity,
   ArrowDown,
   ArrowUp,
+  Bookmark,
+  Calculator,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Eye,
   EyeOff,
   FileDown,
+  Flag,
   Focus,
   GripVertical,
   Info,
+  Maximize2,
+  Minimize2,
   Plus,
   RotateCcw,
   Trash2,
@@ -38,6 +45,7 @@ import type {
   ChartGuidanceMarkerMeta,
   ChartPaneConfig,
   CompanyPeerData,
+  CustomFormulaMetric,
   GuidanceMetric,
   GuidanceRevisionDirection,
   GuidanceVerdict,
@@ -45,6 +53,7 @@ import type {
   MetricKey,
   MetricUnit,
   PriceDataSource,
+  SavedChartLayout,
   TimeframeRange,
 } from '../types/financial.ts';
 import {
@@ -62,12 +71,23 @@ import {
   type ZoomWindow,
 } from '../utils/valuation.ts';
 import {
+  BUILT_IN_CHART_LAYOUTS,
+  computeValuationBandStats,
+  isValuationBandSupportedMetric,
+} from '../utils/chartEnhancements.ts';
+import {
+  buildChartEventMarkers,
+  loadShowChartEvents,
+  saveShowChartEvents,
+  type ChartEventMarker,
+} from '../utils/valuationScenarios.ts';
+import {
   applyMultiPeerGuidanceOverlayToPaneRows,
-  getGuidanceMappingForChartMetric,
   getGuidanceSourceLabel,
   getMaxForwardGuidanceDateMsForPeers,
   getPeerGuidanceDataKeys,
   isGuidanceDataKey,
+  isGuidanceOverlaySupportedMetric,
   isLowerBetterMetric,
 } from '../utils/guidance.ts';
 import {
@@ -82,7 +102,9 @@ import {
 } from '../utils/formatters.ts';
 import { TimelineZoomBar } from './TimelineZoomBar.tsx';
 import { MetricSelectorDropdown } from './MetricSelectorDropdown.tsx';
+import { CustomFormulaModal } from './CustomFormulaModal.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
+import { useAuth } from '../context/AuthContext.tsx';
 import { exportChartsToPdf } from '../utils/pdfChartExport.ts';
 import {
   DEFAULT_VERTICAL_WINDOW,
@@ -125,6 +147,16 @@ interface MultiPaneChartsProps {
   onReorderPanes: (fromIdx: number, toIdx: number) => void;
   isDefaultPanes: boolean;
   onResetDefaultPanes: () => void;
+  customMetrics?: CustomFormulaMetric[];
+  onSaveCustomMetric?: (metric: CustomFormulaMetric) => void;
+  onDeleteCustomMetric?: (key: CustomFormulaMetric['key']) => void;
+  onAddPaneWithMetric?: (metric: MetricKey) => void;
+  savedLayouts?: SavedChartLayout[];
+  onApplyLayout?: (layout: SavedChartLayout) => void;
+  onSaveLayout?: (name: string) => void;
+  onDeleteLayout?: (id: string) => void;
+  isCollapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
 // Multi-peer guidance lines use namespaced keys checked via isGuidanceDataKey()
@@ -368,6 +400,7 @@ function ChartTooltipContent({
   peerColorByTicker,
   priceSourceByTicker,
   showPriceSource,
+  eventMarkersByDate,
 }: {
   active?: boolean;
   payload?: CustomTooltipPayloadItem[];
@@ -377,11 +410,13 @@ function ChartTooltipContent({
   peerColorByTicker: Record<string, string>;
   priceSourceByTicker: Record<string, PriceDataSource | undefined>;
   showPriceSource: boolean;
+  eventMarkersByDate?: Record<string, ChartEventMarker>;
 }) {
   if (!active || !payload || payload.length === 0) return null;
 
   const rowMeta = payload[0]?.payload;
   const dateLabel = rowMeta?.date ? formatFullDate(rowMeta.date) : '';
+  const eventAtDate = rowMeta?.date ? eventMarkersByDate?.[rowMeta.date] : undefined;
 
   const markerMap = rowMeta?.guidMarkers;
   const visibleMarkers: ChartGuidanceMarkerMeta[] = [];
@@ -585,6 +620,28 @@ function ChartTooltipContent({
           </div>
         </div>
       )}
+
+      {eventAtDate && (
+        <div className="mt-2 pt-2 border-t border-slate-200 dark:border-slate-700 space-y-0.5">
+          <div className="flex items-center gap-1.5 text-[10.5px] font-semibold">
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                eventAtDate.kind === 'guidance_revision'
+                  ? eventAtDate.direction === 'raised'
+                    ? 'bg-emerald-500'
+                    : eventAtDate.direction === 'lowered'
+                      ? 'bg-red-500'
+                      : 'bg-blue-500'
+                  : 'bg-slate-400'
+              }`}
+            />
+            <span className="text-slate-800 dark:text-slate-100">{eventAtDate.title}</span>
+          </div>
+          <div className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+            {eventAtDate.detail}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -612,14 +669,80 @@ export function MultiPaneCharts({
   onReorderPanes,
   isDefaultPanes,
   onResetDefaultPanes,
+  customMetrics = [],
+  onSaveCustomMetric,
+  onDeleteCustomMetric,
+  onAddPaneWithMetric,
+  savedLayouts = [],
+  onApplyLayout,
+  onSaveLayout,
+  onDeleteLayout,
+  isCollapsed = false,
+  onToggleCollapse,
 }: MultiPaneChartsProps) {
   const { isDark } = useTheme();
+  const {
+    user,
+    cloudResearchState,
+    cloudResearchLoaded,
+    patchUserResearchStateInCloud,
+  } = useAuth();
   const [draggedPaneIdx, setDraggedPaneIdx] = useState<number | null>(null);
   const [dragOverPaneIdx, setDragOverPaneIdx] = useState<number | null>(null);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [showValuationBands, setShowValuationBands] = useState(true);
+  const [showEvents, setShowEvents] = useState<boolean>(() => loadShowChartEvents());
+  const appliedCloudEventsUidRef = useRef<string | null>(null);
+  const eventsPatchTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!user) {
+      appliedCloudEventsUidRef.current = null;
+      return;
+    }
+    if (!cloudResearchLoaded || !cloudResearchState) return;
+    if (appliedCloudEventsUidRef.current === user.uid) return;
+    appliedCloudEventsUidRef.current = user.uid;
+    setShowEvents(cloudResearchState.showChartEvents);
+    saveShowChartEvents(cloudResearchState.showChartEvents);
+  }, [user, cloudResearchLoaded, cloudResearchState]);
+
+  useEffect(() => {
+    return () => {
+      if (eventsPatchTimerRef.current !== null) {
+        window.clearTimeout(eventsPatchTimerRef.current);
+      }
+    };
+  }, []);
+
+  const [isCustomModalOpen, setIsCustomModalOpen] = useState(false);
+  const [isLayoutsOpen, setIsLayoutsOpen] = useState(false);
+  const [newLayoutName, setNewLayoutName] = useState('');
+  const [collapsedPaneIds, setCollapsedPaneIds] = useState<Set<string>>(() => new Set());
+  const layoutsPopoverRef = useRef<HTMLDivElement | null>(null);
   const [verticalWindowsByPaneId, setVerticalWindowsByPaneId] = useState<
     Record<string, VerticalWindow>
   >({});
+
+  useEffect(() => {
+    if (!isLayoutsOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (layoutsPopoverRef.current && !layoutsPopoverRef.current.contains(e.target as Node)) {
+        setIsLayoutsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [isLayoutsOpen]);
+
+  const togglePaneMinimized = (paneId: string) => {
+    setCollapsedPaneIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(paneId)) next.delete(paneId);
+      else next.add(paneId);
+      return next;
+    });
+  };
 
   const updatePaneVerticalWindow = (
     paneId: string,
@@ -728,7 +851,7 @@ export function MultiPaneCharts({
 
   // Extend the shared weekly timeline to the furthest forward guidance horizon across ALL visible guided peers
   const hasGuidedFundamentalPane = useMemo(
-    () => panes.some((p) => getGuidanceMappingForChartMetric(p.metric) !== null),
+    () => panes.some((p) => isGuidanceOverlaySupportedMetric(p.metric)),
     [panes],
   );
 
@@ -784,6 +907,7 @@ export function MultiPaneCharts({
         metric: pane.metric,
         fairComparison: effectiveFairComparison,
         reportingLagDays,
+        customMetrics,
       });
 
       if (!showGuidanceOverlay || !hasAnyGuidanceEntries) {
@@ -822,6 +946,7 @@ export function MultiPaneCharts({
     showGuidanceOverlay,
     hasAnyGuidanceEntries,
     guidanceByTicker,
+    customMetrics,
   ]);
 
   const handleChartWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
@@ -833,8 +958,13 @@ export function MultiPaneCharts({
   };
 
   const availableMetricOptions = useMemo(
-    () => getAvailableMetricOptions(peers),
-    [peers],
+    () => getAvailableMetricOptions(peers, customMetrics),
+    [peers, customMetrics],
+  );
+
+  const hasAnyValuationPane = useMemo(
+    () => panes.some((p) => isValuationBandSupportedMetric(p.metric)),
+    [panes],
   );
 
   const availableCategories = useMemo(
@@ -879,34 +1009,195 @@ export function MultiPaneCharts({
     <section
       id="charts"
       aria-label="Synchronized multi-pane comparison charts"
-      className="space-y-4 scroll-mt-20"
+      className="space-y-4 scroll-mt-28"
     >
       {/* Section Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
-            Synchronized Multi-Pane Line Charts
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Weekly aligned timeline
-            {' · '}
-            {isSingleVisible
-              ? activeSoloTicker
-                ? `Solo view (${activeSoloTicker}) · actual values`
-                : 'Single-stock view · actual values'
-              : effectiveFairComparison
-                ? 'Indexed to 0% at zoomed window start'
-                : useMultiYAxis
-                  ? 'Independent Y-axis per peer (auto-fit to pane height)'
-                  : 'Absolute values (shared Y-axis)'}
-            {' · '}
-            {reportingLagDays > 0
-              ? `Quarterly results offset +${reportingLagDays}d for realistic announcement lag`
-              : 'Quarterly results aligned to raw quarter-end dates'}
-          </p>
+        <div className="flex items-start gap-2 min-w-0">
+          {onToggleCollapse && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              data-testid="collapse-section-charts-btn"
+              aria-expanded={!isCollapsed}
+              title={isCollapsed ? 'Expand Charts section' : 'Collapse Charts section'}
+              className="mt-0.5 p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer shrink-0"
+            >
+              {isCollapsed ? (
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+            </button>
+          )}
+          <div className="min-w-0">
+            <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
+              Synchronized Multi-Pane Line Charts
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Weekly aligned timeline ({panes.length} {panes.length === 1 ? 'pane' : 'panes'})
+              {' · '}
+              {isSingleVisible
+                ? activeSoloTicker
+                  ? `Solo view (${activeSoloTicker}) · actual values`
+                  : 'Single-stock view · actual values'
+                : effectiveFairComparison
+                  ? 'Indexed to 0% at zoomed window start'
+                  : useMultiYAxis
+                    ? 'Independent Y-axis per peer (auto-fit to pane height)'
+                    : 'Absolute values (shared Y-axis)'}
+              {' · '}
+              {reportingLagDays > 0
+                ? `Quarterly results offset +${reportingLagDays}d for realistic announcement lag`
+                : 'Quarterly results aligned to raw quarter-end dates'}
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Saved & Preset Chart Layouts Menu */}
+          {onApplyLayout && (
+            <div ref={layoutsPopoverRef} className="relative">
+              <button
+                type="button"
+                data-testid="chart-layouts-menu-btn"
+                aria-expanded={isLayoutsOpen}
+                onClick={() => setIsLayoutsOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Bookmark className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
+                <span>Layouts</span>
+                <ChevronDown className="w-3 h-3 text-slate-400" aria-hidden="true" />
+              </button>
+
+              {isLayoutsOpen && (
+                <div
+                  data-testid="chart-layouts-popover"
+                  className="absolute right-0 mt-1.5 w-80 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md shadow-xl z-50 p-3 space-y-3"
+                >
+                  {onSaveLayout && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const trimmed = newLayoutName.trim();
+                        if (!trimmed) return;
+                        onSaveLayout(trimmed);
+                        setNewLayoutName('');
+                      }}
+                      className="flex items-center gap-1.5"
+                    >
+                      <input
+                        type="text"
+                        data-testid="save-chart-layout-input"
+                        value={newLayoutName}
+                        onChange={(e) => setNewLayoutName(e.target.value)}
+                        placeholder="Save current panes as..."
+                        className="flex-1 min-w-0 h-7 px-2 text-xs bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded focus:outline-none focus:ring-1 focus:ring-blue-600"
+                      />
+                      <button
+                        type="submit"
+                        data-testid="save-chart-layout-btn"
+                        disabled={!newLayoutName.trim()}
+                        className="h-7 px-2.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-45 rounded cursor-pointer whitespace-nowrap"
+                      >
+                        Save
+                      </button>
+                    </form>
+                  )}
+
+                  {savedLayouts.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                        Your Saved Layouts
+                      </div>
+                      <div className="space-y-1 max-h-36 overflow-y-auto">
+                        {savedLayouts.map((layout) => (
+                          <div
+                            key={layout.id}
+                            className="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded hover:bg-slate-50 dark:hover:bg-slate-800/70"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onApplyLayout(layout);
+                                setIsLayoutsOpen(false);
+                              }}
+                              className="flex-1 min-w-0 text-left cursor-pointer"
+                            >
+                              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                {layout.name}
+                              </div>
+                              <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                                {layout.metrics.length} panes
+                              </div>
+                            </button>
+                            {onDeleteLayout && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteLayout(layout.id)}
+                                aria-label={`Delete layout ${layout.name}`}
+                                className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-1 pt-1 border-t border-slate-100 dark:border-slate-800">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                      Institutional Presets
+                    </div>
+                    <div className="space-y-1">
+                      {BUILT_IN_CHART_LAYOUTS.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          data-testid={`apply-layout-${preset.id}`}
+                          onClick={() => {
+                            onApplyLayout(preset);
+                            setIsLayoutsOpen(false);
+                          }}
+                          className="w-full text-left px-2 py-1.5 rounded hover:bg-blue-50/70 dark:hover:bg-blue-950/50 transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                              {preset.name}
+                            </span>
+                            <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                              {preset.metrics.length} panes
+                            </span>
+                          </div>
+                          {preset.description && (
+                            <div className="text-[10.5px] text-slate-500 dark:text-slate-400 line-clamp-1 mt-0.5">
+                              {preset.description}
+                            </div>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {onSaveCustomMetric && (
+            <button
+              type="button"
+              data-testid="open-custom-ratio-btn"
+              onClick={() => setIsCustomModalOpen(true)}
+              title="Define custom ratio formulas across metrics (e.g. P/E ÷ ROE or FCF conversion)"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Calculator className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
+              <span>Custom Ratio{customMetrics.length > 0 ? ` (${customMetrics.length})` : ''}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleExportPdf}
@@ -941,7 +1232,9 @@ export function MultiPaneCharts({
         </div>
       </div>
 
-      {/* Interactive Peer Series Legend + Guidance Overlay Toggle + Solo Dropdown */}
+      {!isCollapsed && (
+      <>
+      {/* Interactive Peer Series Legend + Valuation Bands + Guidance Overlay Toggle + Solo Dropdown */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md">
         <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
           {activeSoloTicker ? 'Solo Stock:' : 'Toggle Series:'}
@@ -979,6 +1272,59 @@ export function MultiPaneCharts({
         })}
 
         <div className="sm:ml-auto flex flex-wrap items-center gap-2.5 shrink-0">
+          {hasAnyValuationPane && (
+            <button
+              type="button"
+              data-testid="toggle-valuation-bands-btn"
+              aria-pressed={showValuationBands && !effectiveFairComparison}
+              disabled={effectiveFairComparison}
+              onClick={() => setShowValuationBands((v) => !v)}
+              title={
+                effectiveFairComparison
+                  ? 'Disable Fair Comparison % mode to overlay Median and ±1 SD valuation bands'
+                  : 'Show or hide historical Median and ±1 SD valuation bands for the focal/sole peer'
+              }
+              className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold rounded-md border transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
+                showValuationBands && !effectiveFairComparison
+                  ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-500 dark:border-amber-600 text-amber-900 dark:text-amber-200'
+                  : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
+              }`}
+            >
+              <Activity className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Bands: {showValuationBands && !effectiveFairComparison ? 'On' : 'Off'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            data-testid="toggle-chart-events-btn"
+            aria-pressed={showEvents}
+            onClick={() =>
+              setShowEvents((prev) => {
+                const next = !prev;
+                saveShowChartEvents(next);
+                if (user) {
+                  if (eventsPatchTimerRef.current !== null) {
+                    window.clearTimeout(eventsPatchTimerRef.current);
+                  }
+                  eventsPatchTimerRef.current = window.setTimeout(() => {
+                    void patchUserResearchStateInCloud({ showChartEvents: next });
+                  }, 1000);
+                }
+                return next;
+              })
+            }
+            title="Show or hide inline earnings release & guidance revision event markers on all chart panes"
+            className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
+              showEvents
+                ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-400 dark:border-indigo-600 text-indigo-800 dark:text-indigo-200'
+                : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
+            }`}
+          >
+            <Flag className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Events: {showEvents ? 'On' : 'Off'}</span>
+          </button>
+
           {hasAnyGuidanceEntries && (
             <button
               type="button"
@@ -1069,7 +1415,7 @@ export function MultiPaneCharts({
             Panes ({panes.length}):
           </span>
           {panes.map((pane, idx) => {
-            const def = getMetricDefinition(pane.metric);
+            const def = getMetricDefinition(pane.metric, customMetrics);
             return (
               <button
                 key={`jump-${pane.id}`}
@@ -1097,8 +1443,13 @@ export function MultiPaneCharts({
         onWheel={handleChartWheel}
       >
         {paneDatasets.map(({ pane, data, hasGuidanceSeries, guidedTickers }, idx) => {
-          const metricDef = getMetricDefinition(pane.metric);
-          const derivationNote = getMetricDerivationNote(pane.metric, reportingLagDays);
+          const metricDef = getMetricDefinition(pane.metric, customMetrics);
+          const derivationNote = getMetricDerivationNote(
+            pane.metric,
+            reportingLagDays,
+            customMetrics,
+          );
+          const isPaneMinimized = collapsedPaneIds.has(pane.id);
           // Sized so 2 chart panes comfortably fill a 1080p desktop viewport while staying agile on mobile
           const paneHeightClass =
             pane.metric === 'stock_price'
@@ -1106,6 +1457,30 @@ export function MultiPaneCharts({
               : 'h-[270px] md:h-[405px]';
 
           const visibleTickers = visiblePeersWithIdx.map(({ peer }) => peer.ticker);
+          const bandAnchorTicker =
+            activeSoloTicker ??
+            (focalTicker && visibleTickers.includes(focalTicker) ? focalTicker : visibleTickers[0] ?? null);
+          const valuationBandStats =
+            showValuationBands && !effectiveFairComparison && bandAnchorTicker
+              ? computeValuationBandStats(data, bandAnchorTicker, pane.metric)
+              : null;
+
+          const paneEventMarkers =
+            showEvents && data.length > 0
+              ? buildChartEventMarkers({
+                  peers: visiblePeersWithIdx.map(({ peer }) => peer),
+                  visibleDates: data,
+                  guidanceByTicker,
+                  reportingLagDays,
+                  focalTicker: activeSoloTicker ?? focalTicker,
+                  maxMarkers: 9,
+                })
+              : [];
+          const eventMarkersByDate: Record<string, ChartEventMarker> = {};
+          for (const em of paneEventMarkers) {
+            eventMarkersByDate[em.date] = em;
+          }
+
           const hasAnyPlottedValue = data.some((row) =>
             visibleTickers.some((t) => {
               const v = row[t];
@@ -1237,6 +1612,7 @@ export function MultiPaneCharts({
                     paneNumber={idx + 1}
                     value={pane.metric}
                     availableCategories={availableCategories}
+                    customMetrics={customMetrics}
                     onChange={(nextMetric) => handlePaneMetricChangeWithReset(pane.id, nextMetric)}
                   />
 
@@ -1408,11 +1784,80 @@ export function MultiPaneCharts({
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    data-testid={`pane-minimize-btn-${idx}`}
+                    onClick={() => togglePaneMinimized(pane.id)}
+                    aria-label={
+                      isPaneMinimized ? `Expand Chart ${idx + 1}` : `Minimize Chart ${idx + 1}`
+                    }
+                    title={isPaneMinimized ? 'Expand chart pane' : 'Minimize chart pane'}
+                    className="p-1 text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 rounded transition-colors cursor-pointer"
+                  >
+                    {isPaneMinimized ? (
+                      <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    ) : (
+                      <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                  </button>
                 </div>
               </div>
 
+              {/* Historical Valuation Band Stats Strip (Median, ±1 SD, Current Z-score) */}
+              {!isPaneMinimized && valuationBandStats && (
+                <div
+                  data-testid={`pane-valuation-bands-${idx}`}
+                  className="px-4 py-1.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400"
+                >
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">
+                    {valuationBandStats.ticker} Bands
+                  </span>
+                  {valuationBandStats.current !== null && (
+                    <span>
+                      Curr:{' '}
+                      <strong className="text-slate-900 dark:text-slate-100">
+                        {formatMultiple(valuationBandStats.current, 1)}
+                      </strong>
+                    </span>
+                  )}
+                  <span>
+                    Med:{' '}
+                    <strong className="text-amber-700 dark:text-amber-400">
+                      {formatMultiple(valuationBandStats.median, 1)}
+                    </strong>
+                  </span>
+                  <span>
+                    -1σ:{' '}
+                    <strong className="text-emerald-700 dark:text-emerald-400">
+                      {formatMultiple(valuationBandStats.lower1Sd, 1)}
+                    </strong>
+                  </span>
+                  <span>
+                    +1σ:{' '}
+                    <strong className="text-red-700 dark:text-red-400">
+                      {formatMultiple(valuationBandStats.upper1Sd, 1)}
+                    </strong>
+                  </span>
+                  {valuationBandStats.zScore !== null && (
+                    <span
+                      className={`font-semibold ${
+                        valuationBandStats.zScore >= 1
+                          ? 'text-red-700 dark:text-red-400'
+                          : valuationBandStats.zScore <= -1
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      ({valuationBandStats.zScore >= 0 ? '+' : ''}
+                      {valuationBandStats.zScore.toFixed(1)}σ vs Mean)
+                    </span>
+                  )}
+                </div>
+              )}
+
               {/* Derivation Formula Line for Calculated (Non-Screener) Metrics */}
-              {derivationNote && (
+              {!isPaneMinimized && derivationNote && (
                 <div
                   data-testid={`pane-derivation-note-${pane.metric}`}
                   className="px-4 py-1.5 border-b border-slate-100 dark:border-slate-800 bg-amber-50/50 dark:bg-amber-950/20 text-[11px] leading-snug text-slate-600 dark:text-slate-300 flex items-start gap-1.5"
@@ -1431,7 +1876,7 @@ export function MultiPaneCharts({
               )}
 
               {/* Strictly LineChart Surface */}
-              {!hasAnyPlottedValue && !hasGuidanceSeries ? (
+              {isPaneMinimized ? null : !hasAnyPlottedValue && !hasGuidanceSeries ? (
                 <div
                   className="px-4 flex items-center justify-center text-xs text-slate-500 dark:text-slate-400 bg-slate-50/40 dark:bg-slate-900/40"
                   style={{ height: 112 }}
@@ -1573,6 +2018,7 @@ export function MultiPaneCharts({
                             pane.metric === 'hist_pe' ||
                             pane.metric.startsWith('val_')
                           }
+                          eventMarkersByDate={showEvents ? eventMarkersByDate : undefined}
                         />
                       }
                     />
@@ -1584,6 +2030,59 @@ export function MultiPaneCharts({
                         stroke={isDark ? '#64748B' : '#94A3B8'}
                         strokeDasharray="4 4"
                       />
+                    )}
+
+                    {/* Historical Valuation Bands (Median, +1 SD, -1 SD) */}
+                    {valuationBandStats && (
+                      <>
+                        <ReferenceLine
+                          y={valuationBandStats.median}
+                          yAxisId={useMultiYAxis ? valuationBandStats.ticker : undefined}
+                          ifOverflow="hidden"
+                          stroke={isDark ? '#FBBF24' : '#D97706'}
+                          strokeWidth={1.35}
+                          strokeDasharray="6 3"
+                          label={{
+                            value: `Med ${formatMultiple(valuationBandStats.median, 1)}`,
+                            position: 'insideTopRight',
+                            fill: isDark ? '#FBBF24' : '#B45309',
+                            fontSize: 10,
+                            fontFamily: 'IBM Plex Mono',
+                          }}
+                        />
+                        <ReferenceLine
+                          y={valuationBandStats.upper1Sd}
+                          yAxisId={useMultiYAxis ? valuationBandStats.ticker : undefined}
+                          ifOverflow="hidden"
+                          stroke={isDark ? '#F87171' : '#DC2626'}
+                          strokeOpacity={0.65}
+                          strokeWidth={1.1}
+                          strokeDasharray="2 4"
+                          label={{
+                            value: `+1σ ${formatMultiple(valuationBandStats.upper1Sd, 1)}`,
+                            position: 'insideTopLeft',
+                            fill: isDark ? '#F87171' : '#DC2626',
+                            fontSize: 10,
+                            fontFamily: 'IBM Plex Mono',
+                          }}
+                        />
+                        <ReferenceLine
+                          y={valuationBandStats.lower1Sd}
+                          yAxisId={useMultiYAxis ? valuationBandStats.ticker : undefined}
+                          ifOverflow="hidden"
+                          stroke={isDark ? '#34D399' : '#059669'}
+                          strokeOpacity={0.65}
+                          strokeWidth={1.1}
+                          strokeDasharray="2 4"
+                          label={{
+                            value: `-1σ ${formatMultiple(valuationBandStats.lower1Sd, 1)}`,
+                            position: 'insideBottomLeft',
+                            fill: isDark ? '#34D399' : '#059669',
+                            fontSize: 10,
+                            fontFamily: 'IBM Plex Mono',
+                          }}
+                        />
+                      </>
                     )}
 
                     {showBoundaryRef && lastHistoricalDate && (
@@ -1601,6 +2100,45 @@ export function MultiPaneCharts({
                         }}
                       />
                     )}
+
+                    {/* Inline Earnings & Guidance Revision Event Pins */}
+                    {showEvents &&
+                      paneEventMarkers.map((em) => {
+                        const isRev = em.kind === 'guidance_revision';
+                        const strokeColor = isRev
+                          ? em.direction === 'raised'
+                            ? isDark
+                              ? '#34D399'
+                              : '#059669'
+                            : em.direction === 'lowered'
+                              ? isDark
+                                ? '#F87171'
+                                : '#DC2626'
+                              : isDark
+                                ? '#60A5FA'
+                                : '#2563EB'
+                          : isDark
+                            ? '#64748B'
+                            : '#94A3B8';
+                        return (
+                          <ReferenceLine
+                            key={em.id}
+                            x={em.date}
+                            yAxisId={boundaryYAxisId}
+                            stroke={strokeColor}
+                            strokeOpacity={isRev ? 0.85 : 0.45}
+                            strokeDasharray={isRev ? '4 2' : '2 4'}
+                            label={{
+                              value: em.label,
+                              position: isRev ? 'top' : 'insideBottomLeft',
+                              fill: strokeColor,
+                              fontSize: 9,
+                              fontWeight: isRev ? 700 : 500,
+                              fontFamily: 'IBM Plex Mono',
+                            }}
+                          />
+                        );
+                      })}
 
                     {/* Peer Metric Lines */}
                     {visiblePeersWithIdx.map(({ peer, peerIdx }) => {
@@ -1825,6 +2363,22 @@ export function MultiPaneCharts({
           );
         })}
       </div>
+      </>
+      )}
+
+      {onSaveCustomMetric && onDeleteCustomMetric && (
+        <CustomFormulaModal
+          isOpen={isCustomModalOpen}
+          peers={peers}
+          availableBuiltInOptions={availableMetricOptions.filter((m) => !m.key.startsWith('custom_'))}
+          customMetrics={customMetrics}
+          reportingLagDays={reportingLagDays}
+          onClose={() => setIsCustomModalOpen(false)}
+          onSaveCustomMetric={onSaveCustomMetric}
+          onDeleteCustomMetric={onDeleteCustomMetric}
+          onAddPaneWithMetric={onAddPaneWithMetric}
+        />
+      )}
     </section>
   );
 }

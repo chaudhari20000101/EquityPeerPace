@@ -3,6 +3,7 @@ import type {
   AdminAuthStatus,
   ChartPaneConfig,
   CompanyPeerData,
+  CustomFormulaMetric,
   FeedbackCategory,
   GuidanceArchiveSnapshot,
   GuidanceCredibilitySummary,
@@ -20,13 +21,23 @@ import type {
   PeerQueueItemStatus,
   ProjectedPeriodColumn,
   RefetchScope,
+  SavedChartLayout,
   SavedPeerList,
   SinglePeerApiResponse,
   StockRefetchResponse,
+  StudySectionId,
   TimeframeRange,
   UserChartSettings,
   WorkspaceBootstrapResponse,
 } from './types/financial.ts';
+import {
+  loadCollapsedSectionsFromStorage,
+  loadCustomMetricsFromStorage,
+  loadSavedChartLayoutsFromStorage,
+  saveChartLayoutsToStorage,
+  saveCollapsedSectionsToStorage,
+  saveCustomMetricsToStorage,
+} from './utils/chartEnhancements.ts';
 import {
   buildDefaultChartPanes,
   findRowByKeywords,
@@ -91,6 +102,7 @@ import { FetchProgressBanner } from './components/FetchProgressBanner.tsx';
 import { ImportScreenerHtmlModal } from './components/ImportScreenerHtmlModal.tsx';
 import { ImportPriceCsvModal } from './components/ImportPriceCsvModal.tsx';
 import { MultiPaneCharts } from './components/MultiPaneCharts.tsx';
+import { SectionJumpBar } from './components/SectionJumpBar.tsx';
 import {
   GuidanceSection,
   type NewGuidanceDriverInput,
@@ -264,11 +276,14 @@ export default function App() {
     publicPeerLists,
     publicGalleryLoaded,
     cloudChartSettings,
+    cloudResearchState,
+    cloudResearchLoaded,
     createPeerListInCloud,
     updatePeerListInCloud,
     deletePeerListInCloud,
     clonePublicPeerList,
     saveUserChartSettingsInCloud,
+    patchUserResearchStateInCloud,
   } = useAuth();
 
   const [tickers, setTickers] = useState<string[]>([]);
@@ -296,6 +311,15 @@ export default function App() {
 
   const [panes, setPanes] = useState<ChartPaneConfig[]>(DEFAULT_PANES);
   const [hasCustomizedPanes, setHasCustomizedPanes] = useState(false);
+  const [customMetrics, setCustomMetrics] = useState<CustomFormulaMetric[]>(() =>
+    loadCustomMetricsFromStorage(),
+  );
+  const [savedLayouts, setSavedLayouts] = useState<SavedChartLayout[]>(() =>
+    loadSavedChartLayoutsFromStorage(),
+  );
+  const [collapsedSections, setCollapsedSections] = useState<
+    Partial<Record<StudySectionId, boolean>>
+  >(() => loadCollapsedSectionsFromStorage());
   const [hiddenTickers, setHiddenTickers] = useState<Set<string>>(() => new Set());
   const [soloTicker, setSoloTicker] = useState<string | null>(null);
 
@@ -391,6 +415,8 @@ export default function App() {
   }>({ peers: {}, guidance: {}, lists: [] });
   const hasHydratedSettingsRef = useRef<boolean>(false);
   const appliedCloudSettingsUidRef = useRef<string | null>(null);
+  const appliedCloudResearchUidRef = useRef<string | null>(null);
+  const skipNextResearchPatchRef = useRef<boolean>(false);
   const reportingLagDays = reportingLagEnabled ? 45 : 0;
 
   const effectivePeerLists = useMemo(
@@ -538,8 +564,14 @@ export default function App() {
   }, []);
 
   const handleNavigateToSection = useCallback(
-    (sectionId: 'charts' | 'comparison' | 'guidance' | 'financials') => {
+    (sectionId: StudySectionId) => {
       if (peersRef.current.length === 0) return;
+      setCollapsedSections((prev) => {
+        if (!prev[sectionId]) return prev;
+        const next = { ...prev, [sectionId]: false };
+        saveCollapsedSectionsToStorage(next);
+        return next;
+      });
       const scrollToTarget = () => {
         const el = document.getElementById(sectionId);
         el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -550,7 +582,7 @@ export default function App() {
           window.requestAnimationFrame(scrollToTarget);
         });
       } else {
-        scrollToTarget();
+        window.requestAnimationFrame(scrollToTarget);
       }
     },
     [isLauncherOpen],
@@ -610,6 +642,142 @@ export default function App() {
     setReportingLagEnabled(cloudChartSettings.reportingLagEnabled);
     setShowGuidanceOverlay(cloudChartSettings.showGuidanceOverlay);
   }, [user, cloudChartSettings]);
+
+  // Apply per-user Firestore research state (custom ratios, saved layouts, collapsed panels) once per session
+  useEffect(() => {
+    if (!user) {
+      appliedCloudResearchUidRef.current = null;
+      return;
+    }
+    if (!cloudResearchLoaded) return;
+    if (appliedCloudResearchUidRef.current === user.uid) return;
+    appliedCloudResearchUidRef.current = user.uid;
+
+    const validUnits = new Set(['INR', 'Cr', '%', 'x', 'days', 'count']);
+    if (cloudResearchState) {
+      skipNextResearchPatchRef.current = true;
+      const hydratedCustom: CustomFormulaMetric[] = cloudResearchState.customMetrics
+        .filter((m) => typeof m.key === 'string' && m.key.startsWith('custom_'))
+        .map((m) => ({
+          id: m.id,
+          key: m.key as CustomFormulaMetric['key'],
+          label: m.label,
+          shortLabel: m.shortLabel,
+          formula: m.formula,
+          unit: (validUnits.has(m.unit) ? m.unit : 'x') as CustomFormulaMetric['unit'],
+          ...(m.description ? { description: m.description } : {}),
+          createdAt: m.createdAt,
+        }));
+      const hydratedLayouts: SavedChartLayout[] = cloudResearchState.savedLayouts.map((l) => ({
+        id: l.id,
+        name: l.name,
+        metrics: l.metrics as MetricKey[],
+        ...(l.timeframe ? { timeframe: l.timeframe } : {}),
+        ...(typeof l.fairComparison === 'boolean' ? { fairComparison: l.fairComparison } : {}),
+        ...(typeof l.multiYAxis === 'boolean' ? { multiYAxis: l.multiYAxis } : {}),
+        ...(l.description ? { description: l.description } : {}),
+        updatedAt: l.updatedAt,
+      }));
+      setCustomMetrics(hydratedCustom);
+      saveCustomMetricsToStorage(hydratedCustom);
+      setSavedLayouts(hydratedLayouts);
+      saveChartLayoutsToStorage(hydratedLayouts);
+      setCollapsedSections(cloudResearchState.collapsedSections);
+      saveCollapsedSectionsToStorage(cloudResearchState.collapsedSections);
+    } else {
+      // One-time seed from local storage for brand-new cloud research doc
+      let localShowEvents = false;
+      let localScenarios: Record<string, Record<string, number | null>> = {};
+      let localPromptPrefs = {
+        sectorOverride: 'auto',
+        includeSimpleMath: true,
+        includePast4Q: true,
+        horizonYears: 2 as 2 | 3,
+        customFocus: '',
+      };
+      try {
+        localShowEvents = window.localStorage.getItem('equitypeerpace.chartEvents.v1') === 'true';
+      } catch {
+        // ignore
+      }
+      try {
+        const rawSc = window.localStorage.getItem('equitypeerpace.scenarios.v1');
+        if (rawSc) {
+          const parsed = JSON.parse(rawSc);
+          if (parsed && typeof parsed === 'object') localScenarios = parsed;
+        }
+      } catch {
+        // ignore
+      }
+      try {
+        const rawPp = window.localStorage.getItem('equitypeerpace.promptPrefs.v1');
+        if (rawPp) {
+          const parsed = JSON.parse(rawPp);
+          if (parsed && typeof parsed === 'object') {
+            localPromptPrefs = {
+              sectorOverride: typeof parsed.sectorOverride === 'string' ? parsed.sectorOverride : 'auto',
+              includeSimpleMath: parsed.includeSimpleMath !== false,
+              includePast4Q: parsed.includePast4Q !== false,
+              horizonYears: parsed.horizonYears === 3 ? 3 : 2,
+              customFocus: typeof parsed.customFocus === 'string' ? parsed.customFocus : '',
+            };
+          }
+        }
+      } catch {
+        // ignore
+      }
+      const hasAnyLocal =
+        customMetrics.length > 0 ||
+        savedLayouts.length > 0 ||
+        Object.keys(collapsedSections).length > 0 ||
+        Object.keys(localScenarios).length > 0 ||
+        !localShowEvents ||
+        localPromptPrefs.sectorOverride !== 'auto' ||
+        localPromptPrefs.customFocus.length > 0;
+      if (hasAnyLocal) {
+        void patchUserResearchStateInCloud({
+          customMetrics,
+          savedLayouts,
+          collapsedSections,
+          showChartEvents: localShowEvents,
+          promptPrefs: localPromptPrefs,
+          scenarioOverrides: localScenarios,
+        });
+      }
+    }
+  }, [
+    user,
+    cloudResearchLoaded,
+    cloudResearchState,
+    customMetrics,
+    savedLayouts,
+    collapsedSections,
+    patchUserResearchStateInCloud,
+  ]);
+
+  // Debounced cross-device sync whenever customMetrics, savedLayouts, or collapsedSections change
+  useEffect(() => {
+    if (!user || !cloudResearchLoaded || appliedCloudResearchUidRef.current !== user.uid) return;
+    if (skipNextResearchPatchRef.current) {
+      skipNextResearchPatchRef.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void patchUserResearchStateInCloud({
+        customMetrics,
+        savedLayouts,
+        collapsedSections,
+      });
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [
+    user,
+    cloudResearchLoaded,
+    customMetrics,
+    savedLayouts,
+    collapsedSections,
+    patchUserResearchStateInCloud,
+  ]);
 
   const persistGuidanceToServer = useCallback((ticker: string, guidance: ManagementGuidance) => {
     void fetch(`/api/stocks/${encodeURIComponent(ticker)}/guidance/manual`, {
@@ -1154,7 +1322,10 @@ export default function App() {
     };
   }, [adminStatus.authenticated, resolveActiveAdminToken]);
 
-  const availableMetrics = useMemo(() => getAvailableMetricOptions(peers), [peers]);
+  const availableMetrics = useMemo(
+    () => getAvailableMetricOptions(peers, customMetrics),
+    [peers, customMetrics],
+  );
 
   const defaultPanesForBasket = useMemo(
     () => buildDefaultChartPanes(peers.length > 0 ? availableMetrics : undefined),
@@ -2811,6 +2982,105 @@ export default function App() {
     setPanes(defaultPanesForBasket.map((p) => ({ ...p })));
   };
 
+  const handleSaveCustomMetric = (metric: CustomFormulaMetric) => {
+    setCustomMetrics((prev) => {
+      const next = [...prev.filter((m) => m.key !== metric.key), metric];
+      saveCustomMetricsToStorage(next);
+      return next;
+    });
+  };
+
+  const handleDeleteCustomMetric = (key: CustomFormulaMetric['key']) => {
+    setCustomMetrics((prev) => {
+      const next = prev.filter((m) => m.key !== key);
+      saveCustomMetricsToStorage(next);
+      return next;
+    });
+    setPanes((prev) =>
+      prev.map((p, idx) =>
+        p.metric === key ? { ...p, metric: idx === 0 ? 'stock_price' : 'q_sales' } : p,
+      ),
+    );
+  };
+
+  const handleAddPaneWithMetric = (metric: MetricKey) => {
+    setHasCustomizedPanes(true);
+    setPanes((prev) => [...prev, { id: `pane-${Date.now()}-${prev.length}`, metric }]);
+  };
+
+  const handleSaveLayout = (name: string) => {
+    const cleanName = name.trim().slice(0, 80);
+    if (!cleanName || panes.length === 0) return;
+    const layout: SavedChartLayout = {
+      id: `layout-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: cleanName,
+      metrics: panes.map((p) => p.metric),
+      timeframe,
+      fairComparison,
+      multiYAxis,
+      updatedAt: new Date().toISOString(),
+    };
+    setSavedLayouts((prev) => {
+      const next = [layout, ...prev.filter((l) => l.name.toLowerCase() !== cleanName.toLowerCase())];
+      saveChartLayoutsToStorage(next);
+      return next;
+    });
+  };
+
+  const handleApplyLayout = (layout: SavedChartLayout) => {
+    const validKeys = new Set(availableMetrics.map((m) => m.key));
+    const filteredMetrics =
+      validKeys.size > 0
+        ? layout.metrics.filter((m) => validKeys.has(m))
+        : [...layout.metrics];
+    const targetMetrics: MetricKey[] =
+      filteredMetrics.length >= 2 ? filteredMetrics : ['stock_price', 'val_q_pe', 'q_sales'];
+
+    setHasCustomizedPanes(true);
+    setPanes(
+      targetMetrics.map((metric, idx) => ({
+        id: `pane-layout-${Date.now()}-${idx}`,
+        metric,
+      })),
+    );
+    if (layout.timeframe) setTimeframe(layout.timeframe);
+    if (typeof layout.fairComparison === 'boolean') setFairComparison(layout.fairComparison);
+    if (typeof layout.multiYAxis === 'boolean') setMultiYAxis(layout.multiYAxis);
+  };
+
+  const handleDeleteLayout = (id: string) => {
+    setSavedLayouts((prev) => {
+      const next = prev.filter((l) => l.id !== id);
+      saveChartLayoutsToStorage(next);
+      return next;
+    });
+  };
+
+  const handleToggleSectionCollapse = (sectionId: StudySectionId) => {
+    setCollapsedSections((prev) => {
+      const next = { ...prev, [sectionId]: !prev[sectionId] };
+      saveCollapsedSectionsToStorage(next);
+      return next;
+    });
+  };
+
+  const handleExpandAllSections = () => {
+    const next: Partial<Record<StudySectionId, boolean>> = {};
+    setCollapsedSections(next);
+    saveCollapsedSectionsToStorage(next);
+  };
+
+  const handleCollapseAllSections = () => {
+    const next: Partial<Record<StudySectionId, boolean>> = {
+      charts: true,
+      comparison: true,
+      guidance: true,
+      financials: true,
+    };
+    setCollapsedSections(next);
+    saveCollapsedSectionsToStorage(next);
+  };
+
   const isDefaultPanes = useMemo(
     () =>
       panes.length === defaultPanesForBasket.length &&
@@ -3298,6 +3568,7 @@ export default function App() {
       hiddenTickers: Array.from(hiddenTickers),
       showGuidanceOverlay,
       guidanceByTicker,
+      customMetrics,
       exportedAt,
     });
 
@@ -3608,6 +3879,21 @@ export default function App() {
         }
       />
 
+      {!isLauncherOpen && peers.length > 0 && (
+        <SectionJumpBar
+          paneCount={panes.length}
+          peerCount={peers.length}
+          guidedPeerCount={
+            peers.filter((p) => (guidanceByTicker[p.ticker]?.entries?.length ?? 0) > 0).length
+          }
+          focalTicker={focalTicker}
+          collapsedSections={collapsedSections}
+          onJumpToSection={handleNavigateToSection}
+          onExpandAll={handleExpandAllSections}
+          onCollapseAll={handleCollapseAllSections}
+        />
+      )}
+
       <main className="flex-1 w-full py-6 space-y-8">
         {(authError || fetchProgress) && (
           <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 space-y-4">
@@ -3723,6 +4009,16 @@ export default function App() {
                 onReorderPanes={handleReorderPanes}
                 isDefaultPanes={isDefaultPanes}
                 onResetDefaultPanes={handleResetDefaultPanes}
+                customMetrics={customMetrics}
+                onSaveCustomMetric={handleSaveCustomMetric}
+                onDeleteCustomMetric={handleDeleteCustomMetric}
+                onAddPaneWithMetric={handleAddPaneWithMetric}
+                savedLayouts={savedLayouts}
+                onApplyLayout={handleApplyLayout}
+                onSaveLayout={handleSaveLayout}
+                onDeleteLayout={handleDeleteLayout}
+                isCollapsed={Boolean(collapsedSections.charts)}
+                onToggleCollapse={() => handleToggleSectionCollapse('charts')}
               />
             </div>
 
@@ -3730,8 +4026,12 @@ export default function App() {
               <PeerComparisonMatrix
                 peers={peers}
                 credibilityByTicker={credibilityByTicker}
+                guidanceByTicker={guidanceByTicker}
                 focalTicker={focalTicker}
+                reportingLagDays={reportingLagDays}
                 onFocusPeer={handleFocusPeer}
+                isCollapsed={Boolean(collapsedSections.comparison)}
+                onToggleCollapse={() => handleToggleSectionCollapse('comparison')}
               />
 
               <GuidanceSection
@@ -3762,6 +4062,8 @@ export default function App() {
                 onLoadSnapshots={(ticker) => void handleLoadGuidanceSnapshots(ticker)}
                 onRestoreSnapshot={handleRestoreGuidanceSnapshot}
                 isAdmin={adminStatus.authenticated}
+                isCollapsed={Boolean(collapsedSections.guidance)}
+                onToggleCollapse={() => handleToggleSectionCollapse('guidance')}
               />
 
               <ScreenerTables
@@ -3769,6 +4071,8 @@ export default function App() {
                 activeTicker={focalTicker}
                 projectedColumnsByTicker={projectedColumnsByTicker}
                 onSelectTicker={handleFocusPeer}
+                isCollapsed={Boolean(collapsedSections.financials)}
+                onToggleCollapse={() => handleToggleSectionCollapse('financials')}
               />
             </div>
           </>

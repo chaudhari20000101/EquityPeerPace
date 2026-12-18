@@ -28,6 +28,66 @@ import {
   parsePeriodEndMs,
 } from './valuation.ts';
 
+export type PromptSectorArchetype =
+  | 'capital_markets'
+  | 'banks_nbfc'
+  | 'retail'
+  | 'it_tech'
+  | 'pharma_healthcare'
+  | 'fmcg_staples'
+  | 'auto_mobility'
+  | 'infra_energy'
+  | 'manufacturing'
+  | 'general';
+
+export interface SectorTemplateOption {
+  value: PromptSectorArchetype | 'auto';
+  label: string;
+}
+
+export const SECTOR_TEMPLATE_OPTIONS: readonly SectorTemplateOption[] = [
+  { value: 'auto', label: 'Auto-Detect Sector' },
+  { value: 'capital_markets', label: 'Capital Markets & Exchanges' },
+  { value: 'banks_nbfc', label: 'Banks & NBFCs' },
+  { value: 'retail', label: 'Retail, QSR & Consumer' },
+  { value: 'it_tech', label: 'IT Services & Tech' },
+  { value: 'pharma_healthcare', label: 'Pharma, APIs & Hospitals' },
+  { value: 'fmcg_staples', label: 'FMCG & Consumer Staples' },
+  { value: 'auto_mobility', label: 'Auto & Auto Ancillaries' },
+  { value: 'infra_energy', label: 'Infra, Power & Capital Goods' },
+  { value: 'manufacturing', label: 'Manufacturing & Chemicals' },
+  { value: 'general', label: 'General / Diversified' },
+] as const;
+
+export interface PromptTemplateOptions {
+  sectorOverride?: PromptSectorArchetype | 'auto';
+  includeSimpleMath?: boolean;
+  includePast4Q?: boolean;
+  horizonYears?: 2 | 3;
+  customFocus?: string;
+}
+
+export interface PeerSectorProfile {
+  archetype: PromptSectorArchetype;
+  label: string;
+  driverSector: GuidanceDriverSector;
+  priorityMetrics: GuidanceMetric[];
+  metricsGuidanceLine: string;
+  driverExamples: string;
+  sampleMetric: GuidanceMetric;
+  sampleValueType: GuidanceValueType;
+  sampleRawPhrase: string;
+  sampleLow: number;
+  sampleHigh: number;
+  sampleQuote: string;
+  sampleDerivedPeriodMetric: GuidanceMetric;
+  sampleDerivedBasis: string;
+  sampleDriverName: string;
+  sampleDriverValue: string;
+  sampleDriverMetrics: GuidanceMetric[];
+  sampleDriverNote: string;
+}
+
 export interface PeerPromptQuarterRow {
   period: string;
   sales: number | null;
@@ -46,7 +106,10 @@ export interface PeerPromptContext {
   ttmEps: number | null;
   latestFyLabel: string | null;
   recentQuarters: PeerPromptQuarterRow[];
+  primaryForwardYears: [string, string];
+  conditionalThirdYear: string;
   targetForwardYears: string[];
+  sectorProfile: PeerSectorProfile;
 }
 
 export interface ParsedCompanyGuidanceSummary {
@@ -58,6 +121,11 @@ export interface ParsedCompanyGuidanceSummary {
   revisionCount: number;
   driverCount: number;
   sourceCount: number;
+  directCount: number;
+  estimatedCount: number;
+  verifiedCitationCount: number;
+  unverifiedCitationCount: number;
+  analystSourceCount: number;
   horizonLabel: string;
 }
 
@@ -66,6 +134,34 @@ export interface ParsedExternalGuidanceResult {
   importedCount: number;
   summaries: ParsedCompanyGuidanceSummary[];
   warnings: string[];
+}
+
+function isPlaceholderUrlString(url: string): boolean {
+  const lower = url.trim().toLowerCase();
+  if (!lower) return true;
+  if (
+    lower === 'https://...' ||
+    lower === 'http://...' ||
+    lower.includes('...') ||
+    lower.includes('your-url') ||
+    lower.includes('<url>') ||
+    lower.includes('placeholder')
+  ) {
+    return true;
+  }
+  try {
+    const parsed = new URL(url.trim());
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === 'example.com' ||
+      host.endsWith('.example.com') ||
+      host === 'example.org' ||
+      host === 'localhost' ||
+      host === '127.0.0.1'
+    );
+  } catch {
+    return true;
+  }
 }
 
 function isSafeHttpUrl(rawUrl: unknown): rawUrl is string {
@@ -78,6 +174,10 @@ function isSafeHttpUrl(rawUrl: unknown): rawUrl is string {
   } catch {
     return false;
   }
+}
+
+function isVerifiedPrimaryHttpUrl(rawUrl: unknown): rawUrl is string {
+  return isSafeHttpUrl(rawUrl) && !isPlaceholderUrlString(rawUrl);
 }
 
 function toFiniteNumberOrNull(value: unknown): number | null {
@@ -296,9 +396,436 @@ function inferIsHistorical(
   return targetMs <= Date.now();
 }
 
+export function detectPeerSectorProfile(peer: CompanyPeerData): PeerSectorProfile {
+  const ticker = peer.ticker.toUpperCase();
+  const textBlob = [
+    ticker,
+    peer.companyName,
+    peer.screener.basicIndustry ?? '',
+  ]
+    .join(' ')
+    .toLowerCase();
+
+  const hasFinancingMargin = Boolean(
+    findRowByKeywords(peer.screener.quarters, ['financing margin %', 'financing profit']),
+  );
+  const hasDeposits = Boolean(findRowByKeywords(peer.screener.balanceSheet, ['deposits']));
+  const hasGrossNpa = Boolean(findRowByKeywords(peer.screener.quarters, ['gross npa %', 'gross npa']));
+
+  const capitalMarketsTickers = new Set([
+    'BSE',
+    'MCX',
+    'CDSL',
+    'CAMS',
+    'KFINTECH',
+    'ANGELONE',
+    'IEX',
+    'MOTILALOFS',
+    'HDFCAMC',
+    'NAM-INDIA',
+    'UTIAMC',
+    '360ONE',
+    'NUVAMA',
+    'ANANDRATHI',
+    'PRUDENT',
+  ]);
+
+  const isCapitalMarkets =
+    capitalMarketsTickers.has(ticker) ||
+    /(exchange|depository|broking|asset management|\bamc\b|wealth|clearing|mutual fund|registrar|capital market)/i.test(
+      textBlob,
+    );
+
+  if (isCapitalMarkets && !hasDeposits && !hasGrossNpa) {
+    return {
+      archetype: 'capital_markets',
+      label: 'Capital Markets & Exchanges',
+      driverSector: 'general',
+      priorityMetrics: ['sales', 'opm', 'ebitda', 'net_profit', 'eps', 'capex'],
+      metricsGuidanceLine:
+        'sales (Operating Revenue), opm (EBITDA/Operating Margin %), ebitda, net_profit (PAT), eps, capex (Tech / Co-lo Capex)',
+      driverExamples:
+        'ADTO / option premium & contract volume growth, transaction fee realization, market share %, active accounts/clients, co-location racks, tech capex',
+      sampleMetric: 'sales',
+      sampleValueType: 'growth_pct',
+      sampleRawPhrase: 'mid-teens revenue growth',
+      sampleLow: 14,
+      sampleHigh: 16,
+      sampleQuote: 'Transaction and co-location momentum supports mid-teens topline growth.',
+      sampleDerivedPeriodMetric: 'ebitda',
+      sampleDerivedBasis: 'Guided sales growth x guided OPM % from Q3 concall.',
+      sampleDriverName: 'Co-location Racks & Tech Capex',
+      sampleDriverValue: '350-400 racks / FY capex as guided',
+      sampleDriverMetrics: ['sales', 'capex'],
+      sampleDriverNote: 'Additional racks & platform capacity drive recurring transaction & connectivity fees.',
+    };
+  }
+
+  const isBankOrNbfc =
+    hasFinancingMargin ||
+    hasDeposits ||
+    hasGrossNpa ||
+    /(bank|nbfc|housing finance|microfinance|finserv|lending|credit|bajaj finance|chola|shriram fin|muthoot|manappuram)/i.test(
+      textBlob,
+    );
+
+  if (isBankOrNbfc) {
+    return {
+      archetype: 'banks_nbfc',
+      label: 'Banks & NBFCs',
+      driverSector: 'it_banks',
+      priorityMetrics: ['sales', 'opm', 'net_profit', 'eps', 'gross_npa', 'net_npa', 'borrowings'],
+      metricsGuidanceLine:
+        'sales (NII / Total Income), opm (NIM / Financing Margin %), net_profit (PAT), eps, gross_npa (GNPA %), net_npa (NNPA %), borrowings',
+      driverExamples:
+        'AUM / Loan book growth %, NIM bps guidance, Credit cost %, CASA ratio %, Branch expansion',
+      sampleMetric: 'opm',
+      sampleValueType: 'margin_pct',
+      sampleRawPhrase: '3.4-3.6% NIM range',
+      sampleLow: 3.4,
+      sampleHigh: 3.6,
+      sampleQuote: 'Management guided NIM to hold in the 3.4-3.6% band.',
+      sampleDerivedPeriodMetric: 'net_profit',
+      sampleDerivedBasis: 'Only if loan growth + NIM + credit cost were explicitly stated.',
+      sampleDriverName: 'AUM / Loan Growth & Credit Cost',
+      sampleDriverValue: '16-18% AUM growth; <1.0% credit cost',
+      sampleDriverMetrics: ['sales', 'gross_npa', 'net_npa'],
+      sampleDriverNote: 'Loan growth with disciplined underwriting drives NII while containing credit costs.',
+    };
+  }
+
+  const isRetail =
+    /(retail|apparel|fashion|footwear|jewel|supermarket|hypermarket|qsr|restaurant|mall|Trent|DMART|VMART|V2RETAIL|ABFRL|VEDL|KALYANKJIL|TITAN|JUBLFOOD|DEVYANI|METROBRAND|BATAINDIA|RELAXO|ETHOS)/i.test(
+      textBlob,
+    );
+
+  if (isRetail) {
+    return {
+      archetype: 'retail',
+      label: 'Retail, QSR & Consumer',
+      driverSector: 'retail',
+      priorityMetrics: ['sales', 'opm', 'ebitda', 'net_profit', 'capex', 'inventory_days'],
+      metricsGuidanceLine:
+        'sales, opm (OPM %), ebitda, net_profit, eps, capex, inventory_days',
+      driverExamples:
+        'Net store additions, SSSG % (Same-Store Sales Growth), retail area sq. ft. added, store capex & payback',
+      sampleMetric: 'sales',
+      sampleValueType: 'growth_pct',
+      sampleRawPhrase: '20-25% revenue growth',
+      sampleLow: 20,
+      sampleHigh: 25,
+      sampleQuote: 'Targeting 20-25% revenue growth led by network expansion and steady SSSG.',
+      sampleDerivedPeriodMetric: 'ebitda',
+      sampleDerivedBasis: 'Guided sales growth x guided OPM % from earnings call.',
+      sampleDriverName: 'Net Store Additions & SSSG',
+      sampleDriverValue: 'Guided annual net store additions & SSSG %',
+      sampleDriverMetrics: ['sales', 'opm', 'capex'],
+      sampleDriverNote: 'New stores scale revenue while operating leverage lifts store-level EBITDA margins.',
+    };
+  }
+
+  const isItTech =
+    /(software|it services|it consulting|tech services|saas|bpo|digital|infotech|infosys|tcs|wipro|hcltech|techm|ltim|coforge|persistent|kpit|tataelxsi|mphasis|cyient)/i.test(
+      textBlob,
+    );
+
+  if (isItTech) {
+    return {
+      archetype: 'it_tech',
+      label: 'IT Services & Tech',
+      driverSector: 'it_banks',
+      priorityMetrics: ['sales', 'opm', 'ebitda', 'net_profit', 'eps'],
+      metricsGuidanceLine:
+        'sales (Constant-Currency Revenue growth %), opm (EBIT / Operating Margin %), net_profit, eps',
+      driverExamples:
+        'Deal TCV ($M/$B), utilization %, net headcount addition / attrition %, BFSI/discretionary demand commentary',
+      sampleMetric: 'opm',
+      sampleValueType: 'margin_pct',
+      sampleRawPhrase: '20-22% EBIT margin band',
+      sampleLow: 20,
+      sampleHigh: 22,
+      sampleQuote: 'Reiterated full-year operating margin band of 20-22%.',
+      sampleDerivedPeriodMetric: 'ebitda',
+      sampleDerivedBasis: 'Guided CC sales growth x guided EBIT margin %.',
+      sampleDriverName: 'Deal TCV & Utilization',
+      sampleDriverValue: 'Guided quarterly TCV / target utilization %',
+      sampleDriverMetrics: ['sales', 'opm'],
+      sampleDriverNote: 'Large-deal ramp-ups convert TCV backlog into revenue while utilization cushions margins.',
+    };
+  }
+
+  const isManufacturing =
+    Boolean(findRowByKeywords(peer.screener.ratios, ['inventory days'])) ||
+    /(pharma|chemical|auto|ems|electronic|cement|steel|metal|textile|engineering|capital goods|machinery|defense|defence|aerospace|solar|power|infra|cable|polymer|wire|hospital|healthcare|dixon|amber|kaynes|polycab|kei|piind|navin|upl|sunpharma|cipla|drreddy|maruti|tatamotors|bharatforg)/i.test(
+      textBlob,
+    );
+
+  if (isManufacturing) {
+    return {
+      archetype: 'manufacturing',
+      label: 'Manufacturing, Pharma & Industrials',
+      driverSector: 'manufacturing',
+      priorityMetrics: ['sales', 'opm', 'ebitda', 'net_profit', 'eps', 'capex', 'borrowings', 'inventory_days'],
+      metricsGuidanceLine:
+        'sales, opm (OPM %), ebitda, net_profit, eps, capex (Capex/CWIP ₹ Cr), borrowings, inventory_days',
+      driverExamples:
+        'Order book (₹ Cr), capacity utilization %, planned capex & asset turn, new plant/line commissioning timeline',
+      sampleMetric: 'capex',
+      sampleValueType: 'absolute_cr',
+      sampleRawPhrase: '₹450-500 Cr planned FY capex',
+      sampleLow: 450,
+      sampleHigh: 500,
+      sampleQuote: 'Committed ₹450-500 Cr capex for brownfield capacity expansion.',
+      sampleDerivedPeriodMetric: 'ebitda',
+      sampleDerivedBasis: 'Guided sales growth x guided OPM % from Q3 concall.',
+      sampleDriverName: 'Order Book & Capacity Expansion',
+      sampleDriverValue: 'Guided capacity utilization / order inflow',
+      sampleDriverMetrics: ['sales', 'opm', 'capex'],
+      sampleDriverNote: 'Higher plant utilization & new line commissioning drive revenue and fixed-cost absorption.',
+    };
+  }
+
+  return getSectorProfileByArchetype('general');
+}
+
+export function getSectorProfileByArchetype(archetype: PromptSectorArchetype): PeerSectorProfile {
+  switch (archetype) {
+    case 'capital_markets':
+      return {
+        archetype: 'capital_markets',
+        label: 'Capital Markets & Exchanges',
+        driverSector: 'general',
+        priorityMetrics: ['sales', 'opm', 'ebitda', 'net_profit', 'eps', 'capex'],
+        metricsGuidanceLine:
+          'sales (Operating Revenue), opm (EBITDA/Operating Margin %), ebitda, net_profit (PAT), eps, capex (Tech / Co-lo Capex)',
+        driverExamples:
+          'ADTO / option premium & contract volume growth, transaction fee realization, market share %, active accounts/clients, co-location racks, tech capex',
+        sampleMetric: 'sales',
+        sampleValueType: 'growth_pct',
+        sampleRawPhrase: 'mid-teens revenue growth',
+        sampleLow: 14,
+        sampleHigh: 16,
+        sampleQuote: 'Transaction and co-location momentum supports mid-teens topline growth.',
+        sampleDerivedPeriodMetric: 'ebitda',
+        sampleDerivedBasis: 'Guided sales growth x guided OPM % from Q3 concall.',
+        sampleDriverName: 'Co-location Racks & Tech Capex',
+        sampleDriverValue: '350-400 racks / FY capex as guided',
+        sampleDriverMetrics: ['sales', 'capex'],
+        sampleDriverNote: 'Additional racks & platform capacity drive recurring transaction & connectivity fees.',
+      };
+    case 'banks_nbfc':
+      return {
+        archetype: 'banks_nbfc',
+        label: 'Banks & NBFCs',
+        driverSector: 'it_banks',
+        priorityMetrics: ['sales', 'opm', 'net_profit', 'eps', 'gross_npa', 'net_npa', 'borrowings'],
+        metricsGuidanceLine:
+          'sales (NII / Total Income), opm (NIM / Financing Margin %), net_profit (PAT), eps, gross_npa (GNPA %), net_npa (NNPA %), borrowings',
+        driverExamples:
+          'AUM / Loan book growth %, NIM bps guidance, Credit cost %, CASA ratio %, Branch expansion',
+        sampleMetric: 'opm',
+        sampleValueType: 'margin_pct',
+        sampleRawPhrase: '3.4-3.6% NIM range',
+        sampleLow: 3.4,
+        sampleHigh: 3.6,
+        sampleQuote: 'Management guided NIM to hold in the 3.4-3.6% band.',
+        sampleDerivedPeriodMetric: 'net_profit',
+        sampleDerivedBasis: 'Only if loan growth + NIM + credit cost were explicitly stated.',
+        sampleDriverName: 'AUM / Loan Growth & Credit Cost',
+        sampleDriverValue: '16-18% AUM growth; <1.0% credit cost',
+        sampleDriverMetrics: ['sales', 'gross_npa', 'net_npa'],
+        sampleDriverNote: 'Loan growth with disciplined underwriting drives NII while containing credit costs.',
+      };
+    case 'retail':
+      return {
+        archetype: 'retail',
+        label: 'Retail, QSR & Consumer',
+        driverSector: 'retail',
+        priorityMetrics: ['sales', 'opm', 'ebitda', 'net_profit', 'capex', 'inventory_days'],
+        metricsGuidanceLine:
+          'sales, opm (OPM %), ebitda, net_profit, eps, capex, inventory_days',
+        driverExamples:
+          'Net store additions, SSSG % (Same-Store Sales Growth), retail area sq. ft. added, store capex & payback',
+        sampleMetric: 'sales',
+        sampleValueType: 'growth_pct',
+        sampleRawPhrase: '20-25% revenue growth',
+        sampleLow: 20,
+        sampleHigh: 25,
+        sampleQuote: 'Targeting 20-25% revenue growth led by network expansion and steady SSSG.',
+        sampleDerivedPeriodMetric: 'ebitda',
+        sampleDerivedBasis: 'Guided sales growth x guided OPM % from earnings call.',
+        sampleDriverName: 'Net Store Additions & SSSG',
+        sampleDriverValue: 'Guided annual net store additions & SSSG %',
+        sampleDriverMetrics: ['sales', 'opm', 'capex'],
+        sampleDriverNote: 'New stores scale revenue while operating leverage lifts store-level EBITDA margins.',
+      };
+    case 'it_tech':
+      return {
+        archetype: 'it_tech',
+        label: 'IT Services & Tech',
+        driverSector: 'it_banks',
+        priorityMetrics: ['sales', 'opm', 'ebitda', 'net_profit', 'eps'],
+        metricsGuidanceLine:
+          'sales (Constant-Currency Revenue growth %), opm (EBIT / Operating Margin %), net_profit, eps',
+        driverExamples:
+          'Deal TCV ($M/$B), utilization %, net headcount addition / attrition %, BFSI/discretionary demand commentary',
+        sampleMetric: 'opm',
+        sampleValueType: 'margin_pct',
+        sampleRawPhrase: '20-22% EBIT margin band',
+        sampleLow: 20,
+        sampleHigh: 22,
+        sampleQuote: 'Reiterated full-year operating margin band of 20-22%.',
+        sampleDerivedPeriodMetric: 'ebitda',
+        sampleDerivedBasis: 'Guided CC sales growth x guided EBIT margin %.',
+        sampleDriverName: 'Deal TCV & Utilization',
+        sampleDriverValue: 'Guided quarterly TCV / target utilization %',
+        sampleDriverMetrics: ['sales', 'opm'],
+        sampleDriverNote: 'Large-deal ramp-ups convert TCV backlog into revenue while utilization cushions margins.',
+      };
+    case 'pharma_healthcare':
+      return {
+        archetype: 'pharma_healthcare',
+        label: 'Pharma, APIs & Hospitals',
+        driverSector: 'manufacturing',
+        priorityMetrics: ['sales', 'opm', 'ebitda', 'net_profit', 'eps', 'capex'],
+        metricsGuidanceLine:
+          'sales (US/India/Export Revenue), opm (EBITDA Margin %), ebitda, net_profit, eps, capex (R&D / Bed Expansion / Plant Capex)',
+        driverExamples:
+          'US ANDA launches & specialty pipeline, India IPM outperformance, R&D % of sales, ARPOB & occupancy % (hospitals), bed additions, USFDA status',
+        sampleMetric: 'opm',
+        sampleValueType: 'margin_pct',
+        sampleRawPhrase: '26-28% EBITDA margin guidance',
+        sampleLow: 26,
+        sampleHigh: 28,
+        sampleQuote: 'Expect full-year EBITDA margins in the 26-28% band on specialty mix.',
+        sampleDerivedPeriodMetric: 'ebitda',
+        sampleDerivedBasis: 'Guided sales growth x guided EBITDA margin %.',
+        sampleDriverName: 'Specialty Launches & R&D Spend',
+        sampleDriverValue: '10-12 ANDA launches; R&D at 7-8% of sales',
+        sampleDriverMetrics: ['sales', 'opm', 'capex'],
+        sampleDriverNote: 'Higher-margin specialty/chronic mix and bed utilization drive operating leverage.',
+      };
+    case 'fmcg_staples':
+      return {
+        archetype: 'fmcg_staples',
+        label: 'FMCG & Consumer Staples',
+        driverSector: 'retail',
+        priorityMetrics: ['sales', 'opm', 'ebitda', 'net_profit', 'eps'],
+        metricsGuidanceLine:
+          'sales (Underlying Volume + Price Growth %), opm (EBITDA / Gross Margin %), ebitda, net_profit, eps',
+        driverExamples:
+          'Underlying volume growth (UVG %), rural vs urban demand recovery, price/mix hikes, A&P spend % of sales, distribution reach / direct outlets',
+        sampleMetric: 'sales',
+        sampleValueType: 'growth_pct',
+        sampleRawPhrase: 'mid-to-high single-digit volume growth',
+        sampleLow: 5,
+        sampleHigh: 8,
+        sampleQuote: 'Rural recovery supports mid-to-high single-digit volume growth in H2.',
+        sampleDerivedPeriodMetric: 'ebitda',
+        sampleDerivedBasis: 'Guided sales growth x guided EBITDA margin %.',
+        sampleDriverName: 'Volume Growth & A&P Spend',
+        sampleDriverValue: 'Mid-single-digit UVG; steady A&P intensity',
+        sampleDriverMetrics: ['sales', 'opm'],
+        sampleDriverNote: 'Stable commodity costs protect gross margins while A&P drives share gains.',
+      };
+    case 'auto_mobility':
+      return {
+        archetype: 'auto_mobility',
+        label: 'Auto & Auto Ancillaries',
+        driverSector: 'manufacturing',
+        priorityMetrics: ['sales', 'opm', 'ebitda', 'net_profit', 'eps', 'capex'],
+        metricsGuidanceLine:
+          'sales (Volume / Content-per-Vehicle Growth), opm (EBITDA Margin %), ebitda, net_profit, eps, capex (EV / Tooling Capex)',
+        driverExamples:
+          'OEM wholesale/retail volume growth %, EV penetration & order book, export recovery, raw material pass-through, capacity utilization %',
+        sampleMetric: 'capex',
+        sampleValueType: 'absolute_cr',
+        sampleRawPhrase: '₹1,200-1,400 Cr EV & capacity capex',
+        sampleLow: 1200,
+        sampleHigh: 1400,
+        sampleQuote: 'Planned ₹1,200-1,400 Cr capex focused on EV platforms and tooling.',
+        sampleDerivedPeriodMetric: 'ebitda',
+        sampleDerivedBasis: 'Guided volume/sales growth x guided EBITDA margin %.',
+        sampleDriverName: 'EV Order Book & Volume Growth',
+        sampleDriverValue: 'Double-digit EV order ramp-up & export mix',
+        sampleDriverMetrics: ['sales', 'opm', 'capex'],
+        sampleDriverNote: 'Rising content per vehicle and operating leverage lift EBITDA per unit.',
+      };
+    case 'infra_energy':
+      return {
+        archetype: 'infra_energy',
+        label: 'Infra, Power & Capital Goods',
+        driverSector: 'manufacturing',
+        priorityMetrics: ['sales', 'opm', 'ebitda', 'net_profit', 'eps', 'capex', 'borrowings'],
+        metricsGuidanceLine:
+          'sales (Execution / Billing Growth %), opm (EBITDA Margin %), ebitda, net_profit, eps, capex (GW / Capacity Capex), borrowings (Net Debt)',
+        driverExamples:
+          'Order book & book-to-bill ratio, annual order inflow guidance (₹ Cr), execution pace, GW/MW commissioning timeline, working capital days',
+        sampleMetric: 'sales',
+        sampleValueType: 'growth_pct',
+        sampleRawPhrase: '18-22% revenue execution growth',
+        sampleLow: 18,
+        sampleHigh: 22,
+        sampleQuote: 'Strong order backlog underpins 18-22% execution growth for FY27.',
+        sampleDerivedPeriodMetric: 'ebitda',
+        sampleDerivedBasis: 'Guided execution growth x guided EBITDA margin %.',
+        sampleDriverName: 'Order Inflow & Backlog',
+        sampleDriverValue: 'Guided order inflow & book-to-bill > 2.5x',
+        sampleDriverMetrics: ['sales', 'opm', 'capex'],
+        sampleDriverNote: 'Multi-year order backlog offers high revenue visibility and project margin stability.',
+      };
+    case 'manufacturing':
+      return {
+        archetype: 'manufacturing',
+        label: 'Manufacturing & Chemicals',
+        driverSector: 'manufacturing',
+        priorityMetrics: ['sales', 'opm', 'ebitda', 'net_profit', 'eps', 'capex', 'borrowings', 'inventory_days'],
+        metricsGuidanceLine:
+          'sales, opm (OPM %), ebitda, net_profit, eps, capex (Capex/CWIP ₹ Cr), borrowings, inventory_days',
+        driverExamples:
+          'Order book (₹ Cr), capacity utilization %, planned capex & asset turn, new plant/line commissioning timeline',
+        sampleMetric: 'capex',
+        sampleValueType: 'absolute_cr',
+        sampleRawPhrase: '₹450-500 Cr planned FY capex',
+        sampleLow: 450,
+        sampleHigh: 500,
+        sampleQuote: 'Committed ₹450-500 Cr capex for brownfield capacity expansion.',
+        sampleDerivedPeriodMetric: 'ebitda',
+        sampleDerivedBasis: 'Guided sales growth x guided OPM % from Q3 concall.',
+        sampleDriverName: 'Order Book & Capacity Expansion',
+        sampleDriverValue: 'Guided capacity utilization / order inflow',
+        sampleDriverMetrics: ['sales', 'opm', 'capex'],
+        sampleDriverNote: 'Higher plant utilization & new line commissioning drive revenue and fixed-cost absorption.',
+      };
+    default:
+      return {
+        archetype: 'general',
+        label: 'General / Diversified',
+        driverSector: 'general',
+        priorityMetrics: ['sales', 'opm', 'ebitda', 'net_profit', 'eps', 'capex', 'borrowings'],
+        metricsGuidanceLine:
+          'sales, opm, ebitda, net_profit, eps, capex, borrowings (only where explicitly guided)',
+        driverExamples:
+          'Volume growth %, realization/mix commentary, capacity expansion, order book, margin drivers',
+        sampleMetric: 'sales',
+        sampleValueType: 'growth_pct',
+        sampleRawPhrase: '15-18% revenue growth',
+        sampleLow: 15,
+        sampleHigh: 18,
+        sampleQuote: 'Management expects 15-18% revenue growth supported by core volume demand.',
+        sampleDerivedPeriodMetric: 'ebitda',
+        sampleDerivedBasis: 'Guided sales growth x guided OPM % from earnings call.',
+        sampleDriverName: 'Core Volume & Margin Drivers',
+        sampleDriverValue: 'Explicitly guided operational volume or capex range',
+        sampleDriverMetrics: ['sales', 'opm'],
+        sampleDriverNote: 'Explains how management-stated operational drivers flow into P&L metrics.',
+      };
+  }
+}
+
 /**
- * Extracts exact Screener TTM baselines, last 4 reported quarters, and next 3 forward Indian FY labels
- * from a loaded peer so external LLM prompts stay 100% grounded without making any API calls.
+ * Extracts exact Screener TTM baselines, last 4 reported quarters, detected sector profile,
+ * and focused Indian FY labels from a loaded peer so external LLM prompts stay 100% grounded.
  */
 export function extractPeerPromptContext(peer: CompanyPeerData): PeerPromptContext {
   const baseline = getLatestTtmBaseline(peer);
@@ -333,11 +860,9 @@ export function extractPeerPromptContext(peer: CompanyPeerData): PeerPromptConte
     maxFyMs > 0 ? new Date(maxFyMs).getUTCFullYear() : new Date().getUTCFullYear();
 
   const toFyLabel = (year: number) => `FY${String(year).slice(-2)}E`;
-  const targetForwardYears = [
-    toFyLabel(baseFyYear + 1),
-    toFyLabel(baseFyYear + 2),
-    toFyLabel(baseFyYear + 3),
-  ];
+  const fy1 = toFyLabel(baseFyYear + 1);
+  const fy2 = toFyLabel(baseFyYear + 2);
+  const fy3 = toFyLabel(baseFyYear + 3);
 
   return {
     ticker: peer.ticker,
@@ -349,7 +874,10 @@ export function extractPeerPromptContext(peer: CompanyPeerData): PeerPromptConte
     ttmEps: baseline.eps,
     latestFyLabel,
     recentQuarters,
-    targetForwardYears,
+    primaryForwardYears: [fy1, fy2],
+    conditionalThirdYear: fy3,
+    targetForwardYears: [fy1, fy2, fy3],
+    sectorProfile: detectPeerSectorProfile(peer),
   };
 }
 
@@ -373,286 +901,248 @@ function formatPeerContextBlock(ctx: PeerPromptContext): string {
       : 'Not available';
 
   return [
-    `Company: ${ctx.companyName} (NSE/BSE Ticker: ${ctx.ticker})`,
+    `Company: ${ctx.companyName} (NSE/BSE Ticker: ${ctx.ticker}) · Sector: ${ctx.sectorProfile.label}`,
     `Screener Baseline: ${baselineParts.length > 0 ? baselineParts.join(' · ') : 'Not provided'}`,
-    `Last 4 Reported Quarters (use exact labels for historical Promise vs. Delivery): ${quartersLine}`,
-    `Forward Target Fiscal Years (up to 3Y): ${ctx.targetForwardYears.join(', ')}`,
+    `Screener Past Quarters (match exact labels ONLY where prior guidance existed): ${quartersLine}`,
+    `Forward Horizon: ${ctx.primaryForwardYears[0]}, ${ctx.primaryForwardYears[1]} (primary) · add ${ctx.conditionalThirdYear} ONLY if management stated a 3Y target`,
   ].join('\n');
 }
 
-function buildSchemaSpecification(exampleTickers: { ticker: string; companyName: string; forwardYears: string[]; sampleQuarter: string }[]): string {
-  const exampleEntries = exampleTickers
-    .map(({ ticker, companyName, forwardYears, sampleQuarter }) => {
-      const fy1 = forwardYears[0] ?? 'FY26E';
-      const fy2 = forwardYears[1] ?? 'FY27E';
-      return `    "${ticker}": {
-      "ticker": "${ticker}",
-      "companyName": "${companyName}",
-      "horizonLabel": "${fy1}–${fy2}",
-      "sourceSummary": "Q3 FY26 Concall & Investor Presentation",
-      "statements": [
-        "Concise factual management quote or guidance takeaway with quarter reference."
-      ],
-      "sources": [
-        { "title": "Q3 FY26 Earnings Call Transcript / Presentation", "url": "https://..." }
-      ],
-      "entries": [
-        {
-          "metric": "sales",
-          "frequency": "quarterly",
-          "periodLabel": "${sampleQuarter}",
-          "valueType": "growth_pct",
-          "low": 15,
-          "mid": 17.5,
-          "high": 20,
-          "rawPhrase": "mid-to-high teens revenue growth",
-          "guidanceBasis": "direct",
-          "isHistorical": true,
-          "revisions": [
-            {
-              "asOfQuarter": "Q1 FY26",
-              "reportedDate": "2025-08-08",
-              "low": 15,
-              "mid": 17.5,
-              "high": 20,
-              "rawPhrase": "mid-to-high teens revenue growth",
-              "guidanceBasis": "direct",
-              "speakerName": "P. Venkatesalu",
-              "speakerDesignation": "MD & CEO",
-              "sourceType": "concall",
-              "sourceTitle": "Q1 FY26 Earnings Call Transcript",
-              "sourceUrl": "https://...",
-              "quote": "Verbatim or close factual quote of management commentary."
-            }
-          ]
-        },
-        {
-          "metric": "sales",
-          "frequency": "yearly",
-          "periodLabel": "${fy1}",
-          "valueType": "growth_pct",
-          "low": 20,
-          "mid": 22.5,
-          "high": 25,
-          "rawPhrase": "20-25% revenue growth",
-          "guidanceBasis": "direct",
-          "isHistorical": false,
-          "revisions": [
-            {
-              "asOfQuarter": "Q1 FY26",
-              "reportedDate": "2025-08-08",
-              "low": 18,
-              "mid": 20,
-              "high": 22,
-              "rawPhrase": "around 20% growth",
-              "guidanceBasis": "direct",
-              "speakerName": "P. Venkatesalu",
-              "speakerDesignation": "MD & CEO",
-              "sourceType": "concall",
-              "sourceTitle": "Q1 FY26 Concall",
-              "sourceUrl": "https://...",
-              "quote": "Initial outlook for ${fy1}."
-            },
-            {
-              "asOfQuarter": "Q3 FY26",
-              "reportedDate": "2026-02-06",
-              "low": 20,
-              "mid": 22.5,
-              "high": 25,
-              "rawPhrase": "20-25% revenue growth",
-              "guidanceBasis": "direct",
-              "speakerName": "P. Venkatesalu",
-              "speakerDesignation": "MD & CEO",
-              "sourceType": "concall",
-              "sourceTitle": "Q3 FY26 Concall",
-              "sourceUrl": "https://...",
-              "quote": "Raised ${fy1} revenue growth runway after strong festive traction."
-            }
-          ]
-        },
-        {
-          "metric": "net_profit",
-          "frequency": "yearly",
-          "periodLabel": "${fy1}",
-          "valueType": "growth_pct",
-          "low": 22,
-          "mid": 25,
-          "high": 28,
-          "rawPhrase": "Derived from 20-25% revenue growth and stable 15-16.5% OPM",
-          "guidanceBasis": "estimated",
-          "derivationBasis": "Management guided 20-25% sales growth and 15-16.5% OPM with stable interest/tax; implied PAT growth is 22-28%.",
-          "isHistorical": false,
-          "revisions": [
-            {
-              "asOfQuarter": "Q3 FY26",
-              "reportedDate": "2026-02-06",
-              "low": 22,
-              "mid": 25,
-              "high": 28,
-              "guidanceBasis": "estimated",
-              "derivationBasis": "Implied from guided revenue growth + operating leverage commentary.",
-              "speakerName": "Neeraj Basur",
-              "speakerDesignation": "CFO",
-              "sourceType": "quarterly_report",
-              "sourceTitle": "Q3 FY26 Quarterly Report & Concall",
-              "sourceUrl": "https://...",
-              "quote": "Operating leverage expected to expand margins modestly."
-            }
-          ]
-        },
-        {
-          "metric": "capex",
-          "frequency": "yearly",
-          "periodLabel": "${fy1}",
-          "valueType": "absolute_cr",
-          "low": 1100,
-          "mid": 1200,
-          "high": 1300,
-          "rawPhrase": "₹1,100-1,300 Cr planned FY capex",
-          "guidanceBasis": "direct",
-          "isHistorical": false,
-          "revisions": [
-            {
-              "asOfQuarter": "Q3 FY26",
-              "reportedDate": "2026-02-06",
-              "low": 1100,
-              "mid": 1200,
-              "high": 1300,
-              "rawPhrase": "₹1,100-1,300 Cr capex",
-              "guidanceBasis": "direct",
-              "speakerName": "Neeraj Basur",
-              "speakerDesignation": "CFO",
-              "sourceType": "annual_report",
-              "sourceTitle": "Annual Report / Investor Presentation",
-              "sourceUrl": "https://...",
-              "quote": "Planned capital expenditure of ₹1,100-1,300 Cr for store and warehouse expansion."
-            }
-          ]
-        }
-      ],
-      "drivers": [
-        {
-          "sectorType": "retail",
-          "driverName": "Store Additions / Capex / Order Book / Deal TCV",
-          "guidedRangeText": "Exact guided driver range (e.g. 200-240 stores or ₹1,200 Cr capex at 2x asset turn)",
-          "targetMetrics": ["sales", "opm", "capex"],
-          "derivationNote": "Explain concisely how this operational driver feeds Revenue, EBITDA/OPM, PAT, or Balance Sheet metrics.",
-          "speakerName": "Full Name",
-          "speakerDesignation": "MD & CEO / CFO",
-          "sourceType": "concall",
-          "sourceDate": "2026-02-06",
-          "sourceTitle": "Q3 FY26 Earnings Call / Investor PPT",
-          "sourceUrl": "https://..."
-        }
-      ]
-    }`;
-    })
+function buildCompactCompanyExample(ctx: PeerPromptContext): string {
+  const fy1 = ctx.primaryForwardYears[0];
+  const fy2 = ctx.primaryForwardYears[1];
+  const sampleQuarter = ctx.recentQuarters[ctx.recentQuarters.length - 1]?.period ?? 'Sep 2025';
+  const sp = ctx.sectorProfile;
+
+  const isRevExampleDifferent = sp.sampleMetric !== 'sales';
+  const firstEntryMetric = sp.sampleMetric;
+  const firstEntryTypeLine =
+    firstEntryMetric === 'sales' ? '' : `\n          "valueType": "${sp.sampleValueType}",`;
+
+  const exampleLines = `    "ticker": "${ctx.ticker}",
+    "companyName": "${ctx.companyName}",
+    "horizonLabel": "${fy1}-${fy2}",
+    "sourceSummary": "Q2 FY26 Concall & Investor Presentation",
+    "sources": [
+      { "id": "s1", "type": "concall", "title": "Q1 FY26 Earnings Call Transcript", "date": "2025-08-08", "url": "https://ACTUAL_PRIMARY_SOURCE_URL" },
+      { "id": "s2", "type": "ppt", "title": "Q2 FY26 Investor Presentation", "date": "2025-11-12", "url": "https://ACTUAL_PRIMARY_SOURCE_URL" }
+    ],
+    "statements": [
+      "Concise factual guidance takeaway with quarter/filing reference."
+    ],
+    "entries": [
+      {
+        "metric": "sales",
+        "period": "${sampleQuarter}",
+        "low": 14,
+        "high": 16,
+        "rawPhrase": "mid-teens revenue growth",
+        "asOf": "Q1 FY26",
+        "speaker": "MD & CEO",
+        "src": "s1",
+        "quote": "Short verbatim management quote from primary source (<= 25 words)."
+      },
+      {
+        "metric": "${firstEntryMetric}",
+        "period": "${fy1}",${firstEntryTypeLine}
+        "low": ${sp.sampleLow},
+        "high": ${sp.sampleHigh},
+        "rawPhrase": "${sp.sampleRawPhrase}",
+        "revisions": [
+          { "asOf": "Q1 FY26", "low": ${isRevExampleDifferent ? sp.sampleLow : 12}, "high": ${isRevExampleDifferent ? sp.sampleHigh : 15}, "speaker": "MD & CEO", "src": "s1", "quote": "Initial outlook." },
+          { "asOf": "Q2 FY26", "low": ${sp.sampleLow}, "high": ${sp.sampleHigh}, "speaker": "MD & CEO", "src": "s2", "quote": "${sp.sampleQuote}" }
+        ]
+      },
+      {
+        "metric": "ebitda",
+        "period": "${fy1}",
+        "valueType": "growth_pct",
+        "low": 15,
+        "high": 19,
+        "basis": "estimated",
+        "derivationBasis": "${sp.sampleDerivedBasis}",
+        "asOf": "Q2 FY26",
+        "speaker": "CFO",
+        "src": "s2",
+        "quote": "Exact quote supporting sales & OPM inputs used."
+      }
+    ],
+    "drivers": [
+      {
+        "sectorType": "${sp.driverSector}",
+        "driverName": "${sp.sampleDriverName}",
+        "value": "${sp.sampleDriverValue}",
+        "targetMetrics": ${JSON.stringify(sp.sampleDriverMetrics)},
+        "derivationNote": "${sp.sampleDriverNote}",
+        "speaker": "MD & CEO",
+        "src": "s2"
+      }
+    ]`;
+
+  return exampleLines;
+}
+
+function buildCompactSchemaSpecification(contexts: PeerPromptContext[], batchMode: boolean): string {
+  if (!batchMode) {
+    return `{\n${buildCompactCompanyExample(contexts[0])}\n}`;
+  }
+  const inner = contexts
+    .slice(0, 2)
+    .map((ctx) => `    "${ctx.ticker}": {\n${buildCompactCompanyExample(ctx).replace(/^/gm, '  ')}\n    }`)
     .join(',\n');
 
   return `{
   "schemaVersion": 2,
   "guidanceByTicker": {
-${exampleEntries}
+${inner}
   }
 }`;
 }
 
-const CORE_RESEARCH_RULES = `Research & Extraction Rules:
-1. USE LIVE WEB SEARCH: Search recent earnings call transcripts (concalls), investor presentations, quarterly/annual reports, quarterly business updates, and official stock exchange filings (NSE/BSE).
-2. DIRECT VS. ESTIMATED (DERIVED) BASIS:
-   - Never fabricate stock price targets or unsupported numbers.
-   - When management explicitly states a target, set "guidanceBasis": "direct".
-   - When management does NOT directly guide a key fundamental metric (such as EBITDA, PAT, EPS, Capex, Borrowings, Gross/Net NPA, or Inventory Days) but provides verifiable unit drivers, margin commentary, or half-year guidance, you MAY estimate a disciplined Low/Mid/High range: set "guidanceBasis": "estimated" AND record the exact formula/assumptions in "derivationBasis".
-3. PAST 4 QUARTERS + FUTURE UP TO 3 YEARS (AND HALF-YEAR MAPPING):
-   - Include past guidance (matching the exact "Last 4 Reported Quarters" labels above, with "isHistorical": true) wherever management gave prior commentary so we can evaluate Promise vs. Delivery against Screener actuals.
-   - Include forward guidance for up to the next 3 fiscal years (e.g., FY26E, FY27E, FY28E, with "isHistorical": false) and any upcoming quarters.
-   - HALF-YEAR (H1 / H2) RULE: Do NOT emit a separate half-yearly cadence. When management gives H1 or H2 guidance (e.g., "H1 FY26" or "H2 FY27"), estimate the figure for the ending quarter (H1 FYxx -> "Sep 20(xx-1)", H2 FYxx -> "Mar 20xx"), set "frequency": "quarterly", set "guidanceBasis": "estimated", and document how the ending-quarter estimate was derived from the half-year guidance in "derivationBasis".
-4. QUALITATIVE TO LOW / MID / HIGH RANGES:
-   - Indian managements often speak qualitatively ("low double-digit", "high single-digit", "mid-teens", "20-25%").
-   - Convert transparently to numeric "low", "mid", and "high" bounds AND preserve management's exact words in "rawPhrase" (e.g., low single-digit = 2-4, high single-digit = 7-9, low double-digit = 10-13, mid-teens = 14-16, high-teens = 17-19).
-5. Q1 → Q4 GUIDANCE REVISION TRAIL & STRUCTURED SPEAKER ATTRIBUTION:
-   - For each period entry, include 1 to 4 chronological snapshots in "revisions" tracking how management revised THAT SAME target period across consecutive quarters so EquityPeerPace automatically computes Initial / Raised / Lowered / Narrowed / Reiterated trails.
-   - Record BOTH "speakerName" (person's full name if stated, e.g. "P. Venkatesalu") and "speakerDesignation" (role, e.g. "MD & CEO", "CFO", "Executive Director"), plus "sourceType", "reportedDate" (YYYY-MM-DD), "sourceTitle", "sourceUrl", and verbatim/close "quote".
-6. EXPANDED FUNDAMENTAL METRICS & SECTOR UNIT DRIVERS:
-   - Capture guidance across ALL relevant fundamental parameters:
-     • Core P&L: "sales" (Sales/Revenue), "opm" (OPM/NIM %), "ebitda" (EBITDA/Operating Profit), "net_profit" (PAT), "eps" (EPS ₹)
-     • Capital & Balance Sheet: "capex" (Capex/CWIP ₹ Cr), "borrowings" (Borrowings/Debt ₹ Cr)
-     • Asset Quality & Efficiency: "gross_npa" (Gross NPA %), "net_npa" (Net NPA %), "inventory_days" (Inventory Days)
-   - Also capture operational drivers in "drivers" (Retail: store additions, SSSG %; Manufacturing/EMS: capex, asset turn, order book; IT/Banks/NBFCs: deal TCV, credit growth, NIM %, credit cost).
-7. ALLOWED FIELD ENUMS:
-   - metric: "sales" | "opm" | "ebitda" | "net_profit" | "eps" | "capex" | "borrowings" | "gross_npa" | "net_npa" | "inventory_days"
-   - frequency: "quarterly" | "yearly"
-   - valueType: "growth_pct" (YoY % growth) | "margin_pct" (OPM / NIM / NPA %) | "absolute_cr" (₹ Cr) | "eps_inr" (₹) | "days" (Inventory Days)
-   - guidanceBasis: "direct" | "estimated"
-   - sourceType: "concall" | "ppt" | "business_update" | "quarterly_report" | "annual_report" | "filing" | "analyst"
-   - sectorType: "retail" | "manufacturing" | "it_banks" | "general"
-8. OUTPUT FORMAT:
-   - Return ONLY a single valid JSON object inside a \`\`\`json ... \`\`\` code block matching the schema below (no trailing commas, no comments inside JSON).`;
+function buildResearchRules(sectorSummary: string, driverSummary: string): string {
+  return `Research & Verification Rules:
+1. PRIMARY SOURCES ONLY (ZERO FABRICATION):
+   - Use Live Web Search on ONLY primary company disclosures: NSE/BSE filings, Earnings Call Transcripts ("concall"), Investor Presentations ("ppt"), Quarterly/Annual Reports ("quarterly_report", "annual_report"), and Official Business Updates ("business_update").
+   - DO NOT use broker targets, analyst reports ("analyst" is disallowed), news opinions, or consensus estimates.
+   - OMIT OVER FABRICATE: Never invent numbers, dates, quotes, or placeholder URLs. If no verifiable primary guidance exists for a period or metric, OMIT that entry completely ("entries": [] is valid).
+2. DIRECT VS. SIMPLE MATH DERIVATION:
+   - Default to "direct" guidance where management states a figure or qualitative band (omit "basis" in JSON since "direct" is default).
+   - Set "basis": "estimated" ONLY for simple arithmetic linking explicit management inputs (e.g., Guided Sales growth x Guided OPM % -> EBITDA, or H1/H2 -> ending quarter), and state the exact 1-line "derivationBasis" formula citing those inputs.
+   - NEVER estimate or extrapolate unguided PAT, EPS, Capex, Borrowings, or NPAs.
+3. FOCUSED HORIZON & H1/H2 RULE:
+   - Forward: Focus on FY+1E and FY+2E (add FY+3E ONLY if management explicitly issued a 3-year target) + next 1-2 guided quarters.
+   - Past Promise vs. Delivery: Include Screener Last-4Q labels ONLY where prior verifiable guidance actually existed (do NOT backfill).
+   - H1 / H2 Rule: Never emit half-year cadence; map H1 FYxx -> "Sep 20(xx-1)" and H2 FYxx -> "Mar 20xx" with "basis": "estimated" and brief "derivationBasis".
+4. QUALITATIVE TO NUMERIC RANGES:
+   - Preserve exact words in "rawPhrase" and set "low" and "high" (low single-digit=2-4, high single-digit=7-9, low double-digit=10-13, mid-teens=14-16, high-teens=17-19). Omit "mid" (auto-calculated).
+5. COMPACT CITATIONS & SINGLE-SNAPSHOT ENTRIES:
+   - List each verified source ONCE in "sources" with an id ("s1", "s2", ...), "type", "title", "date" (YYYY-MM-DD), and real verifiable "url".
+   - Cite "src": "s1" + "speaker" + short verbatim "quote" (<= 25 words) on every entry.
+   - For single-snapshot entries, keep fields FLAT on the entry ("asOf", "speaker", "src", "quote") and OMIT "revisions". Include "revisions": [...] ONLY when management revised that exact period across 2-4 quarters.
+   - Omit auto-inferred defaults ("mid", "frequency" inferred from FYxxE vs Sep 2026, "isHistorical", standard "valueType", and "basis" when "direct").
+6. PRIORITY METRICS & OPERATIONAL DRIVERS FOR THIS BASKET:
+   - Priority Metrics: ${sectorSummary}
+   - Priority Drivers ("drivers"): ${driverSummary}
+   - Allowed metric enums: "sales" | "opm" | "ebitda" | "net_profit" | "eps" | "capex" | "borrowings" | "gross_npa" | "net_npa" | "inventory_days"
+   - Allowed valueType enums (omit when standard): "growth_pct" | "margin_pct" | "absolute_cr" | "eps_inr" | "days"
+   - Allowed sourceType enums: "concall" | "ppt" | "filing" | "business_update" | "quarterly_report" | "annual_report"
+7. OUTPUT FORMAT:
+   - Return ONLY one valid JSON object inside a \`\`\`json ... \`\`\` code block (no trailing commas or comments). Replace ALL example URLs with real URLs found in search.`;
+}
+
+function applyPromptOptionsToRules(
+  baseRules: string,
+  options?: PromptTemplateOptions,
+): string {
+  const extras: string[] = [];
+  if (options?.includeSimpleMath === false) {
+    extras.push(
+      'STRICT DIRECT ONLY: Do NOT emit "basis": "estimated" entries. Include ONLY numbers directly stated by management.',
+    );
+  }
+  if (options?.includePast4Q === false) {
+    extras.push(
+      'FORWARD ONLY: Omit historical Promise vs. Delivery quarters and return only upcoming quarters & forward FY targets.',
+    );
+  }
+  if (options?.horizonYears === 3) {
+    extras.push(
+      'EXTENDED HORIZON: Actively search for FY+1E, FY+2E, AND FY+3E multi-year targets or Vision plans.',
+    );
+  }
+  if (options?.customFocus?.trim()) {
+    extras.push(`ANALYST CUSTOM FOCUS: ${options.customFocus.trim()}`);
+  }
+  if (extras.length === 0) return baseRules;
+  return `${baseRules}\n\nAdditional Research Preferences:\n${extras.map((line) => `- ${line}`).join('\n')}`;
+}
+
+function applySectorOverride(
+  ctx: PeerPromptContext,
+  override?: PromptSectorArchetype | 'auto',
+): PeerPromptContext {
+  if (!override || override === 'auto') return ctx;
+  return {
+    ...ctx,
+    sectorProfile: getSectorProfileByArchetype(override),
+  };
+}
 
 /**
- * Generates a ready-to-paste web-search LLM research prompt for a single loaded stock.
+ * Generates a ready-to-paste compact web-search LLM research prompt for a single loaded stock.
  */
-export function buildSingleStockGuidancePrompt(peer: CompanyPeerData): string {
-  const ctx = extractPeerPromptContext(peer);
-  const sampleQuarter =
-    ctx.recentQuarters[ctx.recentQuarters.length - 1]?.period ?? 'Sep 2025';
-  const schema = buildSchemaSpecification([
-    {
-      ticker: ctx.ticker,
-      companyName: ctx.companyName,
-      forwardYears: ctx.targetForwardYears,
-      sampleQuarter,
-    },
-  ]);
+export function buildSingleStockGuidancePrompt(
+  peer: CompanyPeerData,
+  options?: PromptTemplateOptions,
+): string {
+  const ctx = applySectorOverride(extractPeerPromptContext(peer), options?.sectorOverride);
+  const rules = applyPromptOptionsToRules(
+    buildResearchRules(
+      ctx.sectorProfile.metricsGuidanceLine,
+      ctx.sectorProfile.driverExamples,
+    ),
+    options,
+  );
+  const schema = buildCompactSchemaSpecification([ctx], false);
 
   return `You are an institutional Indian equity research analyst with live web search access.
-Find and structure verifiable management guidance for the following NSE/BSE-listed stock so I can import it directly into my EquityPeerPace guidance tracker.
+Find verifiable, primary-source management guidance for the NSE/BSE stock below for import into EquityPeerPace.
+Sector Research Template: ${ctx.sectorProfile.label}
 
 === TARGET COMPANY CONTEXT (from Screener.in) ===
 ${formatPeerContextBlock(ctx)}
 
 === INSTRUCTIONS ===
-${CORE_RESEARCH_RULES}
+${rules}
 
-=== REQUIRED JSON OUTPUT FORMAT ===
+=== COMPACT JSON OUTPUT FORMAT ===
 \`\`\`json
 ${schema}
 \`\`\``;
 }
 
 /**
- * Generates a single consolidated web-search LLM prompt covering all loaded peer stocks at once.
+ * Generates a consolidated compact web-search LLM prompt covering all loaded peer stocks at once.
  */
-export function buildBatchPeersGuidancePrompt(peers: CompanyPeerData[]): string {
+export function buildBatchPeersGuidancePrompt(
+  peers: CompanyPeerData[],
+  options?: PromptTemplateOptions,
+): string {
   if (peers.length === 0) return '';
-  if (peers.length === 1) return buildSingleStockGuidancePrompt(peers[0]);
+  if (peers.length === 1) return buildSingleStockGuidancePrompt(peers[0], options);
 
-  const contexts = peers.map(extractPeerPromptContext);
+  const contexts = peers.map((p) =>
+    applySectorOverride(extractPeerPromptContext(p), options?.sectorOverride),
+  );
   const peerBlocks = contexts
     .map((ctx, idx) => `[${idx + 1}/${contexts.length}]\n${formatPeerContextBlock(ctx)}`)
     .join('\n\n');
 
-  const schemaExamples = contexts.slice(0, 2).map((ctx) => ({
-    ticker: ctx.ticker,
-    companyName: ctx.companyName,
-    forwardYears: ctx.targetForwardYears,
-    sampleQuarter:
-      ctx.recentQuarters[ctx.recentQuarters.length - 1]?.period ?? 'Sep 2025',
-  }));
+  const uniqueMetricsLines = Array.from(
+    new Set(contexts.map((c) => `${c.sectorProfile.label}: ${c.sectorProfile.metricsGuidanceLine}`)),
+  ).join(' | ');
+  const uniqueDriverLines = Array.from(
+    new Set(contexts.map((c) => c.sectorProfile.driverExamples)),
+  ).join('; ');
+
   const tickerList = contexts.map((c) => c.ticker).join(', ');
-  const schema = buildSchemaSpecification(schemaExamples);
+  const rules = applyPromptOptionsToRules(
+    buildResearchRules(uniqueMetricsLines, uniqueDriverLines),
+    options,
+  );
+  const schema = buildCompactSchemaSpecification(contexts, true);
 
   return `You are an institutional Indian equity research analyst with live web search access.
-Find and structure verifiable management guidance for ALL ${contexts.length} Indian NSE/BSE peer companies below (${tickerList}) so I can batch-import them directly into my EquityPeerPace guidance tracker.
+Find verifiable, primary-source management guidance for ALL ${contexts.length} Indian NSE/BSE peers below (${tickerList}) for batch import into EquityPeerPace.
 
 === TARGET PEER BASKET CONTEXT (from Screener.in) ===
 ${peerBlocks}
 
 === INSTRUCTIONS ===
-${CORE_RESEARCH_RULES}
-9. BATCH COVERAGE: Include a separate key inside "guidanceByTicker" for EACH of the ${contexts.length} tickers (${tickerList}). Use the exact ticker symbols as keys.
+${rules}
+8. BATCH COVERAGE: Include a key inside "guidanceByTicker" for EACH ticker (${tickerList}) using exact ticker symbols.
 
-=== REQUIRED JSON OUTPUT FORMAT (include all ${contexts.length} tickers under "guidanceByTicker") ===
+=== COMPACT JSON OUTPUT FORMAT (include all ${contexts.length} tickers under "guidanceByTicker") ===
 \`\`\`json
 ${schema}
 \`\`\``;
@@ -723,36 +1213,120 @@ export function extractRawJsonFromLlmText(rawText: string): unknown {
   );
 }
 
+interface NormalizedSourceRef {
+  id?: string;
+  title: string;
+  url?: string;
+  sourceType?: GuidanceSourceType;
+  date?: string;
+  isPlaceholderUrl: boolean;
+}
+
+function isNonHttpTemplatePlaceholder(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false;
+  const lower = raw.trim().toLowerCase();
+  return (
+    lower === 'https://...' ||
+    lower === 'http://...' ||
+    lower.includes('actual_primary_source_url') ||
+    lower.includes('<url>') ||
+    lower.endsWith('/...')
+  );
+}
+
 function normalizeExternalCompanyObject(
   rawObj: Record<string, unknown>,
   resolvedTicker: string,
   matchedPeer: CompanyPeerData | undefined,
   warnings: string[],
-): ManagementGuidance {
+): {
+  guidance: ManagementGuidance;
+  verifiedCitationCount: number;
+  unverifiedCitationCount: number;
+  analystSourceCount: number;
+} {
   const todayIso = new Date().toISOString().slice(0, 10);
   const companyName =
     typeof rawObj.companyName === 'string' && rawObj.companyName.trim()
       ? rawObj.companyName.trim().slice(0, 120)
       : matchedPeer?.companyName || resolvedTicker;
 
-  // 1) Sources
+  // 1) Sources (indexed by compact id such as "s1", "s2", plus fallback "s1".."sN")
   const rawSources = Array.isArray(rawObj.sources) ? rawObj.sources : [];
   const seenUrls = new Set<string>();
   const sources: GuidanceSourceCitation[] = [];
-  for (const src of rawSources) {
-    if (!src || typeof src !== 'object') continue;
+  const sourceById = new Map<string, NormalizedSourceRef>();
+  let analystSourceCount = 0;
+
+  rawSources.forEach((src, sIdx) => {
+    if (!src || typeof src !== 'object') return;
     const rec = src as Record<string, unknown>;
-    const url = typeof rec.url === 'string' ? rec.url.trim() : '';
-    if (!isSafeHttpUrl(url) || seenUrls.has(url)) continue;
-    seenUrls.add(url);
-    const fallbackTitle = new URL(url).hostname;
-    const title =
-      typeof rec.title === 'string' && rec.title.trim()
-        ? rec.title.trim().slice(0, 120)
-        : fallbackTitle;
-    sources.push({ title, url });
-    if (sources.length >= 12) break;
-  }
+    const rawUrl = typeof rec.url === 'string' ? rec.url.trim() : '';
+    const rawId =
+      typeof rec.id === 'string' && rec.id.trim()
+        ? rec.id.trim().toLowerCase()
+        : `s${sIdx + 1}`;
+    const srcType = rec.sourceType != null ? coerceSourceType(rec.sourceType) : undefined;
+    if (srcType === 'analyst') {
+      analystSourceCount++;
+    }
+    const srcDate =
+      typeof rec.date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(rec.date.trim())
+        ? rec.date.trim().slice(0, 10)
+        : typeof rec.reportedDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(rec.reportedDate.trim())
+          ? rec.reportedDate.trim().slice(0, 10)
+          : undefined;
+
+    const validHttp = isSafeHttpUrl(rawUrl) && !isNonHttpTemplatePlaceholder(rawUrl);
+    const placeholderUrl = !validHttp || isPlaceholderUrlString(rawUrl);
+
+    if (validHttp) {
+      const safeUrl = rawUrl;
+      const fallbackTitle = new URL(safeUrl).hostname;
+      const title =
+        typeof rec.title === 'string' && rec.title.trim()
+          ? rec.title.trim().slice(0, 120)
+          : fallbackTitle;
+      const ref: NormalizedSourceRef = {
+        id: rawId,
+        title,
+        url: safeUrl,
+        ...(srcType ? { sourceType: srcType } : {}),
+        ...(srcDate ? { date: srcDate } : {}),
+        isPlaceholderUrl: placeholderUrl,
+      };
+      sourceById.set(rawId, ref);
+      if (!sourceById.has(`s${sIdx + 1}`)) {
+        sourceById.set(`s${sIdx + 1}`, ref);
+      }
+      if (!seenUrls.has(safeUrl) && sources.length < 12) {
+        seenUrls.add(safeUrl);
+        sources.push({ title, url: safeUrl });
+      }
+    } else if (typeof rec.title === 'string' && rec.title.trim()) {
+      const ref: NormalizedSourceRef = {
+        id: rawId,
+        title: rec.title.trim().slice(0, 120),
+        ...(srcType ? { sourceType: srcType } : {}),
+        ...(srcDate ? { date: srcDate } : {}),
+        isPlaceholderUrl: true,
+      };
+      sourceById.set(rawId, ref);
+    }
+  });
+
+  const resolveSourceRef = (rec: Record<string, unknown>): NormalizedSourceRef | null => {
+    const rawKey =
+      typeof rec.src === 'string'
+        ? rec.src.trim().toLowerCase()
+        : typeof rec.sourceId === 'string'
+          ? rec.sourceId.trim().toLowerCase()
+          : '';
+    if (rawKey && sourceById.has(rawKey)) {
+      return sourceById.get(rawKey) ?? null;
+    }
+    return null;
+  };
 
   const defaultSourceUrl = sources[0]?.url;
   const sourceSummary =
@@ -772,6 +1346,7 @@ function normalizeExternalCompanyObject(
     ).trim();
     if (!driverName || !guidedRangeText) return;
 
+    const ref = resolveSourceRef(drv);
     const rawMetrics = Array.isArray(drv.targetMetrics)
       ? drv.targetMetrics
       : typeof drv.targetMetric === 'string'
@@ -781,9 +1356,10 @@ function normalizeExternalCompanyObject(
       .map(coerceMetric)
       .filter((m): m is GuidanceMetric => m !== null);
 
-    const safeUrl = isSafeHttpUrl(drv.sourceUrl)
-      ? drv.sourceUrl.trim()
-      : defaultSourceUrl;
+    const safeUrl =
+      isSafeHttpUrl(drv.sourceUrl) && !isNonHttpTemplatePlaceholder(drv.sourceUrl)
+        ? drv.sourceUrl.trim()
+        : ref?.url ?? defaultSourceUrl;
 
     const id =
       typeof drv.id === 'string' && drv.id.trim()
@@ -795,6 +1371,13 @@ function normalizeExternalCompanyObject(
       typeof drv.speakerName === 'string' ? drv.speakerName : undefined,
       typeof drv.speakerDesignation === 'string' ? drv.speakerDesignation : undefined,
     );
+    const resolvedSourceType =
+      drv.sourceType != null
+        ? coerceSourceType(drv.sourceType)
+        : ref?.sourceType ?? 'concall';
+    if (drv.sourceType != null && resolvedSourceType === 'analyst' && !ref) {
+      analystSourceCount++;
+    }
 
     drivers.push({
       id,
@@ -812,25 +1395,30 @@ function normalizeExternalCompanyObject(
       ...(drvSpeaker.speakerDesignation
         ? { speakerDesignation: drvSpeaker.speakerDesignation.slice(0, 80) }
         : {}),
-      sourceType: coerceSourceType(drv.sourceType),
-      sourceDate: coerceIsoDate(drv.sourceDate, todayIso),
-      sourceTitle: String(drv.sourceTitle ?? sourceSummary).trim().slice(0, 120),
+      sourceType: resolvedSourceType,
+      sourceDate: coerceIsoDate(drv.sourceDate ?? drv.date ?? ref?.date, todayIso),
+      sourceTitle: String(drv.sourceTitle ?? ref?.title ?? sourceSummary).trim().slice(0, 120),
       ...(safeUrl ? { sourceUrl: safeUrl } : {}),
     });
   });
 
-  // 3) Guidance Period Entries (supports both currentRange:{low,mid,high} and flat low/mid/high)
+  // 3) Guidance Period Entries (supports compact flat entries + legacy currentRange & revisions[])
   const rawEntries = Array.isArray(rawObj.entries) ? rawObj.entries : [];
   const entries: GuidancePeriodEntry[] = [];
+  let verifiedCitationCount = 0;
+  let unverifiedCitationCount = 0;
+
   rawEntries.forEach((rawItem, idx) => {
     if (!rawItem || typeof rawItem !== 'object') return;
     const item = rawItem as Record<string, unknown>;
     const metric = coerceMetric(item.metric);
     const rawPeriodLabel = String(item.periodLabel ?? item.period ?? '').trim();
     if (!metric || !rawPeriodLabel) {
-      warnings.push(`${resolvedTicker}: skipped entry #${idx + 1} (missing valid metric or periodLabel).`);
+      warnings.push(`${resolvedTicker}: skipped entry #${idx + 1} (missing valid metric or period).`);
       return;
     }
+
+    const entrySourceRef = resolveSourceRef(item);
 
     // Half-year labels (H1 FYxx / H2 FYxx) map directly onto ending quarter as estimated quarterly entry
     const halfYear = normalizeHalfYearPeriodLabel(rawPeriodLabel);
@@ -869,7 +1457,7 @@ function normalizeExternalCompanyObject(
       undefined;
     const rawPhrase = rawPhraseCandidate ? rawPhraseCandidate.slice(0, 120) : undefined;
 
-    let low = toFiniteNumberOrNull(nestedRange?.low ?? item.low);
+    let low = toFiniteNumberOrNull(nestedRange?.low ?? item.low ?? item.value);
     let mid = toFiniteNumberOrNull(nestedRange?.mid ?? item.mid);
     let high = toFiniteNumberOrNull(nestedRange?.high ?? item.high);
 
@@ -889,12 +1477,13 @@ function normalizeExternalCompanyObject(
     rawRevs.forEach((rawRev, rIdx) => {
       if (!rawRev || typeof rawRev !== 'object') return;
       const rev = rawRev as Record<string, unknown>;
+      const revRef = resolveSourceRef(rev) ?? entrySourceRef;
       const rPhrase =
         typeof rev.rawPhrase === 'string' && rev.rawPhrase.trim()
           ? rev.rawPhrase.trim().slice(0, 120)
           : rawPhrase;
 
-      let rLow = toFiniteNumberOrNull(rev.low);
+      let rLow = toFiniteNumberOrNull(rev.low ?? rev.value);
       let rMid = toFiniteNumberOrNull(rev.mid);
       let rHigh = toFiniteNumberOrNull(rev.high);
 
@@ -917,9 +1506,10 @@ function normalizeExternalCompanyObject(
       if (rLow === null || rHigh === null) return;
 
       const rNorm = normalizeGuidanceRange(rLow, rHigh, rMid, rPhrase);
-      const safeUrl = isSafeHttpUrl(rev.sourceUrl)
-        ? rev.sourceUrl.trim()
-        : defaultSourceUrl;
+      const safeUrl =
+        isSafeHttpUrl(rev.sourceUrl) && !isNonHttpTemplatePlaceholder(rev.sourceUrl)
+          ? rev.sourceUrl.trim()
+          : revRef?.url ?? defaultSourceUrl;
       const revId =
         typeof rev.id === 'string' && rev.id.trim()
           ? rev.id.trim()
@@ -937,11 +1527,36 @@ function normalizeExternalCompanyObject(
         rev.guidanceBasis != null || rev.basis != null
           ? coerceGuidanceBasis(rev.guidanceBasis ?? rev.basis, revDerivation)
           : entryGuidanceBasis;
+      const resolvedSrcType =
+        rev.sourceType != null
+          ? coerceSourceType(rev.sourceType)
+          : revRef?.sourceType ?? (item.sourceType != null ? coerceSourceType(item.sourceType) : 'concall');
+      if (rev.sourceType != null && resolvedSrcType === 'analyst' && !revRef) {
+        analystSourceCount++;
+      }
+
+      const quoteText = String(rev.quote ?? rNorm.rawPhrase ?? `Guided ${periodLabel} ${metric}`)
+        .trim()
+        .slice(0, 300);
+      const hasRealQuote = typeof rev.quote === 'string' && rev.quote.trim().length >= 8;
+
+      if (
+        safeUrl &&
+        isVerifiedPrimaryHttpUrl(safeUrl) &&
+        resolvedSrcType !== 'analyst' &&
+        hasRealQuote
+      ) {
+        verifiedCitationCount++;
+      } else {
+        unverifiedCitationCount++;
+      }
 
       sanitizedRevs.push({
         id: revId,
-        asOfQuarter: String(rev.asOfQuarter ?? 'Latest Call').trim().slice(0, 36),
-        reportedDate: coerceIsoDate(rev.reportedDate, todayIso),
+        asOfQuarter: String(rev.asOfQuarter ?? rev.asOf ?? item.asOf ?? 'Latest Call')
+          .trim()
+          .slice(0, 36),
+        reportedDate: coerceIsoDate(rev.reportedDate ?? rev.date ?? revRef?.date, todayIso),
         low: rNorm.low,
         mid: rNorm.mid,
         high: rNorm.high,
@@ -954,12 +1569,10 @@ function normalizeExternalCompanyObject(
         ...(revSpeaker.speakerDesignation
           ? { speakerDesignation: revSpeaker.speakerDesignation.slice(0, 80) }
           : {}),
-        sourceType: coerceSourceType(rev.sourceType),
-        sourceTitle: String(rev.sourceTitle ?? sourceSummary).trim().slice(0, 120),
+        sourceType: resolvedSrcType,
+        sourceTitle: String(rev.sourceTitle ?? revRef?.title ?? sourceSummary).trim().slice(0, 120),
         ...(safeUrl ? { sourceUrl: safeUrl } : {}),
-        quote: String(rev.quote ?? rNorm.rawPhrase ?? `Guided ${periodLabel} ${metric}`)
-          .trim()
-          .slice(0, 300),
+        quote: quoteText,
       });
     });
 
@@ -994,25 +1607,47 @@ function normalizeExternalCompanyObject(
         typeof item.speakerName === 'string' ? item.speakerName : undefined,
         typeof item.speakerDesignation === 'string' ? item.speakerDesignation : undefined,
       );
-      const entrySourceUrl = isSafeHttpUrl(item.sourceUrl)
-        ? item.sourceUrl.trim()
-        : defaultSourceUrl;
+      const entrySourceUrl =
+        isSafeHttpUrl(item.sourceUrl) && !isNonHttpTemplatePlaceholder(item.sourceUrl)
+          ? item.sourceUrl.trim()
+          : entrySourceRef?.url ?? defaultSourceUrl;
       const entrySourceTitle =
         typeof item.sourceTitle === 'string' && item.sourceTitle.trim()
           ? item.sourceTitle.trim().slice(0, 120)
-          : sourceSummary.slice(0, 120);
-      const entryReportedDate =
-        typeof item.reportedDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(item.reportedDate)
-          ? item.reportedDate.slice(0, 10)
-          : todayIso;
+          : entrySourceRef?.title ?? sourceSummary.slice(0, 120);
+      const entryReportedDate = coerceIsoDate(
+        item.reportedDate ?? item.date ?? entrySourceRef?.date,
+        todayIso,
+      );
       const entryAsOf =
         typeof item.asOfQuarter === 'string' && item.asOfQuarter.trim()
           ? item.asOfQuarter.trim().slice(0, 40)
-          : 'External Import';
-      const entryQuote =
-        typeof item.quote === 'string' && item.quote.trim()
-          ? item.quote.trim().slice(0, 300)
-          : currentRange.rawPhrase || `Guided ${periodLabel} range`;
+          : typeof item.asOf === 'string' && item.asOf.trim()
+            ? item.asOf.trim().slice(0, 40)
+            : 'External Import';
+      const resolvedSrcType =
+        item.sourceType != null
+          ? coerceSourceType(item.sourceType)
+          : entrySourceRef?.sourceType ?? 'concall';
+      if (item.sourceType != null && resolvedSrcType === 'analyst' && !entrySourceRef) {
+        analystSourceCount++;
+      }
+
+      const hasRealQuote = typeof item.quote === 'string' && item.quote.trim().length >= 8;
+      const entryQuote = hasRealQuote
+        ? (item.quote as string).trim().slice(0, 300)
+        : currentRange.rawPhrase || `Guided ${periodLabel} range`;
+
+      if (
+        entrySourceUrl &&
+        isVerifiedPrimaryHttpUrl(entrySourceUrl) &&
+        resolvedSrcType !== 'analyst' &&
+        hasRealQuote
+      ) {
+        verifiedCitationCount++;
+      } else {
+        unverifiedCitationCount++;
+      }
 
       sanitizedRevs.push({
         id: `rev-ext-${resolvedTicker}-${idx}-0`,
@@ -1032,7 +1667,7 @@ function normalizeExternalCompanyObject(
         ...(entrySpeaker.speakerDesignation
           ? { speakerDesignation: entrySpeaker.speakerDesignation.slice(0, 80) }
           : {}),
-        sourceType: coerceSourceType(item.sourceType),
+        sourceType: resolvedSrcType,
         sourceTitle: entrySourceTitle,
         ...(entrySourceUrl ? { sourceUrl: entrySourceUrl } : {}),
         quote: entryQuote,
@@ -1076,6 +1711,17 @@ function normalizeExternalCompanyObject(
     });
   });
 
+  if (analystSourceCount > 0) {
+    warnings.push(
+      `${resolvedTicker}: ${analystSourceCount} analyst/third-party source reference(s) flagged — prefer primary NSE/BSE filings, investor PPTs, or earnings concalls.`,
+    );
+  }
+  if (entries.length > 0 && unverifiedCitationCount > 0) {
+    warnings.push(
+      `${resolvedTicker}: ${unverifiedCitationCount} snapshot(s) lack a verified primary source URL or verbatim quote.`,
+    );
+  }
+
   // 4) Statements & Top-level legacy targets
   const statements = Array.isArray(rawObj.statements)
     ? rawObj.statements
@@ -1089,13 +1735,18 @@ function normalizeExternalCompanyObject(
       ? (rawObj.targets as Record<string, unknown>)
       : rawObj;
 
-  return normalizeManagementGuidance({
+  const fallbackHorizonLabel =
+    entries.find((e) => !e.isHistorical && e.frequency === 'yearly')?.periodLabel ||
+    matchedPeer?.screener.profitLoss.columns.slice(-1)[0]?.replace(/\s*\([^)]*\)$/, '').trim() ||
+    'FY27E';
+
+  const guidance = normalizeManagementGuidance({
     ticker: resolvedTicker,
     companyName,
     horizonLabel:
       typeof rawObj.horizonLabel === 'string' && rawObj.horizonLabel.trim()
         ? rawObj.horizonLabel.trim().slice(0, 32)
-        : 'FY27E',
+        : fallbackHorizonLabel,
     targets: {
       salesGrowthPct: toFiniteNumberOrNull(rawTargets.salesGrowthPct),
       opmPct: toFiniteNumberOrNull(rawTargets.opmPct),
@@ -1113,6 +1764,13 @@ function normalizeExternalCompanyObject(
         : new Date().toISOString(),
     isUserCustomized: true,
   });
+
+  return {
+    guidance,
+    verifiedCitationCount,
+    unverifiedCitationCount,
+    analystSourceCount,
+  };
 }
 
 function looksLikeSingleCompanyObject(obj: Record<string, unknown>): boolean {
@@ -1131,9 +1789,9 @@ function looksLikeSingleCompanyObject(obj: Record<string, unknown>): boolean {
 /**
  * Parses and normalizes guidance output pasted from an external web-search LLM or uploaded as a
  * JSON file. Resiliently handles:
- *  1) PeerLens v2 bundle (`{ schemaVersion: 2, guidanceByTicker: { TRENT: {...} } }`)
+ *  1) Compact or PeerLens v2 bundle (`{ guidanceByTicker: { TRENT: {...} } }`)
  *  2) Direct ticker map (`{ TRENT: {...}, VMART: {...} }`)
- *  3) Single-stock object (`{ ticker: "TRENT", entries: [...], drivers: [...] }` — or missing ticker using fallbackTicker)
+ *  3) Single-stock object (`{ ticker: "TRENT", sources: [...], entries: [...], drivers: [...] }`)
  *  4) Array of company objects (`[ { ticker: "TRENT", ... }, ... ]`)
  */
 export function parseExternalLlmGuidanceText(
@@ -1210,7 +1868,12 @@ export function parseExternalLlmGuidanceText(
 
   for (const { ticker, obj } of rawPairs) {
     const matchedPeer = peersByTicker.get(ticker);
-    const normalized = normalizeExternalCompanyObject(obj, ticker, matchedPeer, warnings);
+    const {
+      guidance: normalized,
+      verifiedCitationCount,
+      unverifiedCitationCount,
+      analystSourceCount,
+    } = normalizeExternalCompanyObject(obj, ticker, matchedPeer, warnings);
 
     const hasContent =
       normalized.entries.length > 0 ||
@@ -1230,6 +1893,10 @@ export function parseExternalLlmGuidanceText(
     const historicalEntryCount = normalized.entries.filter((e) => e.isHistorical).length;
     const forwardEntryCount = normalized.entries.filter((e) => !e.isHistorical).length;
     const revisionCount = normalized.entries.reduce((acc, e) => acc + e.revisions.length, 0);
+    const directCount = normalized.entries.filter(
+      (e) => (e.guidanceBasis ?? 'direct') === 'direct',
+    ).length;
+    const estimatedCount = normalized.entries.length - directCount;
 
     summaries.push({
       ticker,
@@ -1240,6 +1907,11 @@ export function parseExternalLlmGuidanceText(
       revisionCount,
       driverCount: normalized.drivers.length,
       sourceCount: normalized.sources.length,
+      directCount,
+      estimatedCount,
+      verifiedCitationCount,
+      unverifiedCitationCount,
+      analystSourceCount,
       horizonLabel: normalized.horizonLabel,
     });
   }

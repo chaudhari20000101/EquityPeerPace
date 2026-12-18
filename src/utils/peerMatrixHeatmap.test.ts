@@ -268,6 +268,91 @@ test('computePeerMatrixHeatmap scores all financial and guidance columns accurat
   assert.equal(scores.TRENT.credibilityHitRate, 100);
   assert.equal(scores.DMART.credibilityHitRate, 50);
   assert.equal(scores.VMART.credibilityHitRate, 0);
+
+  // Forward P/E & Forward EV/EBITDA ranking (lower is greener)
+  const scoresWithGuidance = computePeerMatrixHeatmap(peers, credibility, {
+    TRENT: {
+      ticker: 'TRENT',
+      companyName: 'Trent Ltd',
+      horizonLabel: 'FY27E',
+      targets: { salesGrowthPct: null, opmPct: null, netProfitGrowthPct: null, epsTarget: null },
+      entries: [
+        {
+          id: 't-ebitda',
+          metric: 'ebitda',
+          frequency: 'yearly',
+          periodLabel: 'FY27E',
+          periodEndDate: '2027-03-31',
+          valueType: 'absolute_cr',
+          currentRange: { low: 4000, mid: 4000, high: 4000 },
+          isHistorical: false,
+          derivedFromDriverIds: [],
+          revisions: [],
+        },
+        {
+          id: 't-pat',
+          metric: 'net_profit',
+          frequency: 'yearly',
+          periodLabel: 'FY27E',
+          periodEndDate: '2027-03-31',
+          valueType: 'absolute_cr',
+          currentRange: { low: 2500, mid: 2500, high: 2500 },
+          isHistorical: false,
+          derivedFromDriverIds: [],
+          revisions: [],
+        },
+      ],
+      drivers: [],
+      statements: [],
+      sources: [],
+      sourceSummary: 'Test',
+      extractedAt: '2026-01-01T00:00:00Z',
+    },
+    DMART: {
+      ticker: 'DMART',
+      companyName: 'DMart',
+      horizonLabel: 'FY27E',
+      targets: { salesGrowthPct: null, opmPct: null, netProfitGrowthPct: null, epsTarget: null },
+      entries: [
+        {
+          id: 'd-ebitda',
+          metric: 'ebitda',
+          frequency: 'yearly',
+          periodLabel: 'FY27E',
+          periodEndDate: '2027-03-31',
+          valueType: 'absolute_cr',
+          currentRange: { low: 8000, mid: 8000, high: 8000 },
+          isHistorical: false,
+          derivedFromDriverIds: [],
+          revisions: [],
+        },
+        {
+          id: 'd-pat',
+          metric: 'net_profit',
+          frequency: 'yearly',
+          periodLabel: 'FY27E',
+          periodEndDate: '2027-03-31',
+          valueType: 'absolute_cr',
+          currentRange: { low: 6000, mid: 6000, high: 6000 },
+          isHistorical: false,
+          derivedFromDriverIds: [],
+          revisions: [],
+        },
+      ],
+      drivers: [],
+      statements: [],
+      sources: [],
+      sourceSummary: 'Test',
+      extractedAt: '2026-01-01T00:00:00Z',
+    },
+  });
+  // DMART Fwd P/E = 250k/6k = 41.67 < TRENT 185k/2.5k = 74 -> DMART is 100th pct
+  assert.equal(scoresWithGuidance.DMART.forwardPE, 100);
+  assert.equal(scoresWithGuidance.TRENT.forwardPE, 0);
+  assert.equal(scoresWithGuidance.VMART.forwardPE, null);
+  // DMART Fwd EV/EBITDA = 250k/8k = 31.25 < TRENT 185k/4k = 46.25 -> DMART is 100th pct
+  assert.equal(scoresWithGuidance.DMART.forwardEvEbitda, 100);
+  assert.equal(scoresWithGuidance.TRENT.forwardEvEbitda, 0);
 });
 
 test('getHeatmapCellStyle and formatters map percentiles to exact 5 tiers and ordinals', () => {

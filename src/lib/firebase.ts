@@ -14,12 +14,20 @@ export {
   buildFirestorePeerListCreatePayload,
   buildFirestorePeerListUpdatePayload,
   buildFirestoreUserProfilePayload,
+  buildFirestoreUserResearchPayload,
+  buildFirestoreUserStockThesisPayload,
   hydrateChartSettingsFromFirestore,
   hydratePeerListFromFirestore,
+  hydrateUserResearchStateFromFirestore,
+  hydrateUserStockThesisFromFirestore,
   isValidFirestoreId,
   sanitizeDisplayName,
   sanitizeFirestoreId,
   sanitizePeerListTickers,
+  sanitizeTickerDocId,
+  type SyncedPromptPrefs,
+  type SyncedStockThesisInput,
+  type SyncedUserResearchState,
 } from './firebasePayloads.ts';
 
 export enum OperationType {

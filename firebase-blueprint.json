@@ -213,6 +213,138 @@
         }
       },
       "required": ["uid", "grantedAt"]
+    },
+    "UserResearchState": {
+      "title": "UserResearchState",
+      "description": "Per-user synced research preferences including custom AST formula ratios, saved chart layouts, collapsed panel states, inline event pin preference, external LLM prompt prefs, and Bull/Base/Bear scenario overrides.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the workspace owner."
+        },
+        "customMetrics": {
+          "type": "array",
+          "description": "User-defined custom formula ratios (0 to 30 entries)."
+        },
+        "savedLayouts": {
+          "type": "array",
+          "description": "User-saved multi-pane chart layouts (0 to 30 entries)."
+        },
+        "collapsedSections": {
+          "type": "object",
+          "description": "Boolean map of collapsed section states keyed by StudySectionId."
+        },
+        "showChartEvents": {
+          "type": "boolean",
+          "description": "Whether inline earnings and guidance revision markers are shown on charts."
+        },
+        "promptPrefs": {
+          "type": "object",
+          "description": "Saved external LLM sector archetype, horizon, derivation toggles, and focus note."
+        },
+        "scenarioOverrides": {
+          "type": "object",
+          "description": "Per-ticker Bull/Base/Bear growth and multiple override map (max 200 entries)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when research state was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "customMetrics",
+        "savedLayouts",
+        "collapsedSections",
+        "showChartEvents",
+        "promptPrefs",
+        "scenarioOverrides",
+        "updatedAt"
+      ]
+    },
+    "UserStockThesis": {
+      "title": "UserStockThesis",
+      "description": "Per-user, per-stock qualitative investment thesis, conviction rating, stance, and buy/exit target prices stored as a subcollection document.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the thesis owner."
+        },
+        "tickerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Sanitized document ID derived from the ticker symbol."
+        },
+        "ticker": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Original NSE/BSE ticker symbol (e.g., TRENT, M&M)."
+        },
+        "conviction": {
+          "type": "string",
+          "enum": ["High", "Medium", "Low", "Watchlist", "None"],
+          "description": "Conviction tier assigned to the stock."
+        },
+        "stance": {
+          "type": "string",
+          "enum": ["Bullish", "Neutral", "Bearish"],
+          "description": "Research stance."
+        },
+        "targetBuyPrice": {
+          "type": "number",
+          "description": "Optional target accumulation price in INR."
+        },
+        "targetExitPrice": {
+          "type": "number",
+          "description": "Optional target exit price in INR."
+        },
+        "thesis": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4000,
+          "description": "Core investment thesis narrative."
+        },
+        "catalysts": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000,
+          "description": "Key upside catalysts."
+        },
+        "risks": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000,
+          "description": "Key downside risks."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when thesis note was last saved."
+        }
+      },
+      "required": [
+        "ownerId",
+        "tickerId",
+        "ticker",
+        "conviction",
+        "stance",
+        "thesis",
+        "catalysts",
+        "risks",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -231,6 +363,14 @@
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
       "description": "Admin role membership documents."
+    },
+    "/userResearch/{userId}": {
+      "schema": { "$ref": "#/entities/UserResearchState" },
+      "description": "Owner-only synced custom ratios, saved chart layouts, collapsed panels, event toggle, prompt prefs, and scenario overrides."
+    },
+    "/userResearch/{userId}/theses/{tickerId}": {
+      "schema": { "$ref": "#/entities/UserStockThesis" },
+      "description": "Owner-only per-stock thesis notes, conviction tiers, and buy/exit targets."
     }
   }
 }

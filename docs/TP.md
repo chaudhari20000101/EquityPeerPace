@@ -1,7 +1,7 @@
 # EquityPeerPace — Test Plan (TP)
 
 **Document ID:** EPP-TP-001  
-**Version:** 2.3  
+**Version:** 2.5  
 **Product:** EquityPeerPace  
 **Verification Strategy:** Deterministic Unit Tests (`node:test`) + Static Build/Lint + Headless Browser E2E Verification
 
@@ -10,14 +10,14 @@
 ## 1. Test Objectives & Quality Gates
 
 Every EquityPeerPace release must satisfy four mandatory gates prior to sign-off:
-1. **Unit Test Gate (`npx --yes tsx --test`):** 100% pass rate (`113/113` tests across `23` test files) covering financial math, guidance, drift, radar normalization, CSV export, percentile heatmap, D3 correlation math & clustering, scalable 250+ peer group catalog indexing/facets/pagination, market filtering, chart & guidance PDF exports, HTML snapshot, Firebase config resolution, feedback/PII sanitization, database repository, User & Admin Auth RBAC, Screener/price parsers, MCP Server tools/resources/prompts/auth, and Firestore security rules.
+1. **Unit Test Gate (`npx --yes tsx --test`):** 100% pass rate (`155/155` tests across `32` test files) covering financial math, historical valuation bands & AST custom formulas, scatter/scenarios/events, relative valuation ratios, cash conversion & working capital efficiency, thesis memo & Screener YoY/QoQ growth, guidance, drift, radar normalization, CSV export, percentile heatmap, D3 correlation math & clustering, scalable 250+ peer group catalog indexing/facets/pagination, cached stocks & permissions helpers, market filtering, chart & guidance PDF exports, HTML snapshot, Firebase config resolution, feedback/PII sanitization, database repository, User & Admin Auth RBAC, Screener/price parsers, MCP Server tools/resources/prompts/auth, and Firestore security rules (6 collections).
 2. **TypeScript & Production Build Gate (`npm run build`):** Zero compilation or bundling errors.
 3. **Static Lint Gate (`npm run lint`):** Zero TypeScript errors (`tsc --noEmit`).
 4. **Headless Browser Verification (Playwright):** Live end-to-end validation across desktop (`1440×900`) and mobile (`390×844`) viewports with zero uncaught console errors and zero horizontal overflow.
 
 ---
 
-## 2. Automated Unit Test Matrix (23 Test Files · 113 Tests)
+## 2. Automated Unit Test Matrix (32 Test Files · 155 Tests)
 
 | Suite | Module Covered | Key Test Cases |
 | :--- | :--- | :--- |
@@ -39,8 +39,14 @@ Every EquityPeerPace release must satisfy four mandatory gates prior to sign-off
 | **Server Parsers & Market Scraper** | `server/yahooFinance.test.ts`, `server/screenerParser.test.ts`, `server/screenerMarket.test.ts` | Yahoo/backup weekly grid alignment, CSV upload parsing, 1st-level Screener table extraction, `/market/` industry & company HTML parsing |
 | **Shared DB Repository & Feedback Store** | `server/db/repository.test.ts`, `server/db/feedback.test.ts` | Drizzle SQLite/libSQL CRUD for all 9 tables (`stocks`, `stock_guidance`, pre-refetch `guidance_snapshots`, `screener_market_cache`, `peer_lists`, `user_chart_settings`, `app_config`, `feedback_items`, `feature_upvotes`), atomic upvote toggle dedup, and stock queue resolution |
 | **User & Admin Auth RBAC** | `server/adminAuth.test.ts` | First-run scrypt claim, `ADMIN_PASSCODE` login, invalid passcode rejection, 12h Bearer token verification, Firebase Admin Google ID token & `email_verified` enforcement, and `verifyAuthenticatedUser` gating for signed-in Google users/Admins vs. anonymous guests |
-| **MCP Server & Auth** | `server/mcp/mcpServer.test.ts` | Timing-safe `MCP_API_KEY` + Admin token verification, guest read-only write blocking, full MCP protocol round-trip across all 27 tools (including unlimited 20+ ticker `save_peer_list` & 140/100 char field bounds), 5 resources/templates (including path-traversal protection), and 3 research prompts |
-| **Firestore Security Rules** | `firestore.rules.test.ts` | Structural & "Dirty Dozen" adversarial validations covering `/users`, `/userSettings`, `/peerLists` (`public`/`private`, `+1 cloneCount`, 1+ unlimited tickers with 20-stock pass, `name <= 140`, `sectorTag <= 100`), and `/admins` |
+| **Chart Enhancements, Custom AST & Cross-Peer Scorecard** | `src/utils/chartEnhancements.test.ts` | Historical valuation bands (`P50`, `±1σ`, `Z-score`), recursive-descent AST arithmetic parser (safe eval-free parsing, division-by-zero & `isStepSeries` dependency inference), built-in/custom chart layouts, and `buildCrossPeerGuidanceScorecard` aggregation |
+| **Valuation Scatter, Scenarios, Events & Sector LLM Prompts** | `src/utils/valuationScenarios.test.ts` | 15-metric scatter extraction & basket medians, Bull/Base/Bear Forward P/E (`projectedEpsMid`) & EV/EBITDA (`projectedEbitdaMid`, bank exclusion) bridges, `buildChartEventMarkers` weekly pin alignment, and `SECTOR_TEMPLATE_OPTIONS` prompt customization (override archetype, toggles, custom focus) |
+| **Thesis Memo & Screener YoY/QoQ Growth** | `src/utils/researchThesis.test.ts` | Conviction/stance persistence helpers, Buy Zone / Exit Target `%` distance math, Screener exact-month YoY / sequential QoQ / annual TTM deltas, `pp` margin changes, zero-base `NM` handling, and Research Memo CSV/PDF export helpers |
+| **Chart Vertical Zoom & Launcher Helpers** | `src/utils/chartVerticalZoom.test.ts`, `src/utils/cachedStocksTable.test.ts`, `src/utils/peerListPermissions.test.ts`, `src/utils/stockSummaryHydration.test.ts` | Chart vertical Y-axis zoom bounds, cached stocks table filtering/sorting, peer list visibility/edit permissions, and stock summary hydration helpers |
+| **Relative Valuation Ratios** | `src/utils/relativeValuation.test.ts` | Aligned A÷B ratio calculation (`P/E`, `EV/EBITDA`, `P/B`, `MCap/Sales`), `median`/`±1σ`/`Z-score` math, identical-ticker & missing-EBITDA guards, and CSV export |
+| **Cash Conversion & Working Capital** | `src/utils/cashWorkingCapital.test.ts` | Annual FY row extraction (excluding `TTM`), Capex derivation (`Δ Fixed Assets + CWIP`), FCF & conversion ratios, `3Y Avg CFO/PAT %`, YoY CCC delta, bank/NBFC flag, and CSV export |
+| **MCP Server & Auth** | `server/mcp/mcpServer.test.ts` | Timing-safe `MCP_API_KEY` + Admin token verification, guest read-only write blocking, full MCP protocol round-trip across all 27 tools (including unlimited 20+ ticker `save_peer_list`, safe `getMetricGuide` lookup, & 140/100 char field bounds), 5 resources/templates (including path-traversal protection), and 3 research prompts |
+| **Firestore Security Rules** | `firestore.rules.test.ts` | Structural & adversarial validations covering all 6 collections: `/users`, `/userSettings`, `/peerLists` (`public`/`private`, `+1 cloneCount`, 1+ unlimited tickers with 20-stock pass, `name <= 140`, `sectorTag <= 100`), `/admins`, `/userResearch/{uid}` (native Maps/Lists bounds), and `/userResearch/{uid}/theses/{tickerId}` (`sanitizeTickerDocId`, field length clamping, round-trip hydration) |
 
 ---
 
@@ -136,6 +142,34 @@ Every EquityPeerPace release must satisfy four mandatory gates prior to sign-off
   1. Query `GET /api/mcp/info` and connect to `POST /mcp` without an auth header; invoke read-only tools (`get_workspace_summary`, `compare_peers`, `list_peer_lists`) and read `equitypeerpace://docs/MCP`.
   2. Attempt privileged write tool `save_peer_list` without credentials, then retry with valid `Authorization: Bearer <MCP_API_KEY>` (saving a 20-ticker list) and with `MCP_READ_ONLY=true`.
 - **Expected:** Unauthenticated callers access all 16 read-only tools and 5 resources cleanly while write/fetch calls are rejected; valid `MCP_API_KEY` or Admin credentials authorize writes (respecting `MCP_READ_ONLY=true` override) with zero server secrets exposed.
+
+### TC-17: Historical Valuation Bands, Custom Formula Ratios, Saved Layouts & Inline Events
+- **Steps:** Toggle **`Bands: On`** on a P/E or EV/EBITDA pane; open **`Custom Ratio`** and create a formula using built-in metric chips; save a custom layout under **`Layouts`** and apply a built-in preset; toggle **`Events: On`** and hover a vertical dashed event pin; minimize/expand individual panes.
+- **Expected:** `P50`, `±1σ`, and `Z-score` strip display cleanly; custom ratio plots without `eval`/`new Function`, respects `isStepSeries`, and persists across reloads; saved layouts and event pins persist locally in `localStorage`.
+
+### TC-18: Sticky Section Jump Bar & Collapsible Panels
+- **Steps:** Scroll down across `#charts`, `#comparison`, `#guidance`, and `#financials`; click **`Collapse All`**, then jump to **`Guidance`** from the sticky bar; reload the page.
+- **Expected:** Scroll-spy highlights the visible section, jumping auto-expands the target section cleanly (`scroll-mt-28`), and collapse states persist across page reloads.
+
+### TC-19: Peer Matrix New Tabs (`Valuation vs Growth`, `Bull / Base / Bear`, `Thesis & Memo`)
+- **Steps:** Switch across **`Valuation vs Growth`** (test presets, median crosshairs, omitted-ticker readout, CSV), **`Bull / Base / Bear`** (switch P/E vs. EV/EBITDA verifying bank exclusion, edit inline overrides, reset, export CSV & PDF), and **`Thesis & Memo`** (set conviction/targets/notes, verify inline badge on `Metrics & Radar`, export Basket CSV & Research Memo PDF).
+- **Expected:** Scatter click focuses the peer globally; overrides and thesis persist locally in `localStorage`; all CSV/PDF exports download valid files cleanly.
+
+### TC-20: Cross-Peer Guidance Scorecard & Sector-Specific LLM Prompt Templates
+- **Steps:** Switch `#guidance` from **`Peer Cards`** to **`Cross-Peer Scorecard`**, test metric/verdict filters, column sorting, and click a 4Q pill to open `GuidanceTrailDrawer`. Open **`LLM Prompt`**, switch across sector archetypes (including Pharma, FMCG, Auto, Infra), toggle horizon/simple-math/4Q flags, add custom focus text, and reload.
+- **Expected:** Scorecard displays accurate reliability metrics and revision arrows; sector template options and flags customize the generated prompt JSON instructions and persist in `equitypeerpace.promptPrefs.v1`.
+
+### TC-21: Screener Financial Statements `Abs` / `YoY %` / `QoQ %` Toggle & CSV Export
+- **Steps:** In `#financials`, switch across `Quarters` and `Profit & Loss`, toggle **`Abs` → `YoY %` → `QoQ %`**, inspect margin rows and zero-base values, and click **CSV**.
+- **Expected:** Percentage rows show `pp` deltas, zero bases display `NM`, momentum color-codes clearly, and downloaded CSV matches the active table and mode.
+
+### TC-22: Cross-Device Firestore Research & Thesis Sync
+- **Steps:** Sign in with Google, edit a thesis note in `Thesis & Memo`, modify a Bull/Base/Bear override in `Bull / Base / Bear`, toggle `Events: On/Off`, save a custom ratio/layout, and change LLM prompt prefs; inspect sync status badges (`Cloud synced` / `Syncing…`) and reload on a second session/device.
+- **Expected:** All changes persist immediately to `localStorage` and sync debounced to `/userResearch/{uid}` and `/userResearch/{uid}/theses/{tickerId}` (one-time seeding on first sign-in with zero `JSON.stringify` blobs in Firestore).
+
+### TC-23: Peer Matrix `Relative Ratio` & `Cash & WC` Tabs
+- **Steps:** Open **`Relative Ratio`**, switch between `P/E` and `EV/EBITDA`, click Swap A↔B, toggle lookbacks (`1Y`–`All`), and export CSV; then open **`Cash & WC`**, sort table columns, click a row to switch the multi-year trend chart, verify bank/NBFC exclusion, and export CSV.
+- **Expected:** Relative Ratio plots `A÷B` with `Median`, `±1σ`, `1.0x`, and Z-score strip; Cash & WC displays accurate FCF/conversion metrics, YoY CCC deltas, bar benchmark, and trend chart with valid CSV downloads.
 
 ---
 

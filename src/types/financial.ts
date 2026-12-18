@@ -431,6 +431,33 @@ export interface ProjectedFinancials {
   basisNote: string;
 }
 
+export interface ForwardValuationRange {
+  low: number;
+  mid: number;
+  high: number;
+}
+
+export interface ForwardValuationHorizon {
+  horizonLabel: string;
+  periodEndDate: string;
+  forwardPe: ForwardValuationRange | null;
+  forwardEvEbitda: ForwardValuationRange | null;
+  projectedEpsMid: number | null;
+  projectedNetProfitMid: number | null;
+  projectedEbitdaMid: number | null;
+  basisNote: string;
+}
+
+export interface PeerForwardValuationSummary {
+  horizonLabel: string | null;
+  forwardPe: ForwardValuationRange | null;
+  forwardEvEbitda: ForwardValuationRange | null;
+  trailingEvEbitda: number | null;
+  marketCapCr: number | null;
+  enterpriseValueCr: number | null;
+  horizons: ForwardValuationHorizon[];
+}
+
 export type MetricUnit = 'INR' | 'Cr' | '%' | 'x' | 'days' | 'count';
 
 export type MetricCategory =
@@ -442,9 +469,10 @@ export type MetricCategory =
   | 'Cash Flows'
   | 'Ratios'
   | 'Shareholding Pattern'
-  | 'Valuation';
+  | 'Valuation'
+  | 'Custom Ratios';
 
-export type MetricKey =
+export type BuiltInMetricKey =
   | 'stock_price'
   // Quarterly Results
   | 'q_sales'
@@ -518,7 +546,13 @@ export type MetricKey =
   | 'val_q_pe'
   | 'val_q_ev_ebitda'
   | 'val_q_pb'
-  | 'val_q_mcap_sales';
+  | 'val_q_mcap_sales'
+  | 'val_fwd_pe'
+  | 'val_fwd_ev_ebitda';
+
+export type CustomMetricKey = `custom_${string}`;
+
+export type MetricKey = BuiltInMetricKey | CustomMetricKey;
 
 export interface MetricDefinition {
   key: MetricKey;
@@ -534,6 +568,84 @@ export interface MetricDefinition {
 export interface ChartPaneConfig {
   id: string;
   metric: MetricKey;
+}
+
+export interface ValuationBandStats {
+  ticker: string;
+  metric: MetricKey;
+  current: number | null;
+  median: number;
+  mean: number;
+  stdDev: number;
+  upper1Sd: number;
+  lower1Sd: number;
+  p25: number;
+  p75: number;
+  sampleCount: number;
+  zScore: number | null;
+}
+
+export interface CustomFormulaMetric {
+  id: string;
+  key: CustomMetricKey;
+  label: string;
+  shortLabel: string;
+  formula: string;
+  unit: MetricUnit;
+  description?: string;
+  createdAt: string;
+}
+
+export interface SavedChartLayout {
+  id: string;
+  name: string;
+  metrics: MetricKey[];
+  timeframe?: TimeframeRange;
+  fairComparison?: boolean;
+  multiYAxis?: boolean;
+  isBuiltIn?: boolean;
+  description?: string;
+  updatedAt: string;
+}
+
+export type StudySectionId = 'charts' | 'comparison' | 'guidance' | 'financials';
+
+export interface CrossPeerScorecardMetricCell {
+  evaluated: number;
+  hits: number;
+  missed: number;
+  latestVerdict: GuidanceVerdict;
+  latestEntryId: string | null;
+  latestPeriodLabel: string | null;
+}
+
+export interface CrossPeerScorecardRow {
+  ticker: string;
+  companyName: string;
+  horizonLabel: string | null;
+  evaluatedCount: number;
+  beatCount: number;
+  inRangeCount: number;
+  missedCount: number;
+  hitRatePct: number | null;
+  strictInRangePct: number | null;
+  avgDriftPct: number | null;
+  managementStyle: ManagementStyle;
+  reliabilityTier: ReliabilityTier;
+  netRevisionTrend: 'raised' | 'steady' | 'lowered' | 'none';
+  latestSalesRange: GuidanceRange | null;
+  metricVerdicts: Partial<
+    Record<'sales' | 'opm' | 'ebitda' | 'net_profit' | 'eps', CrossPeerScorecardMetricCell>
+  >;
+  quarterVerdicts: {
+    quarterLabel: string;
+    shortLabel: string;
+    quarterEndDate: string;
+    status: HeatmapQuarterStatus;
+    hits: number;
+    evaluated: number;
+    primaryEntryId: string | null;
+  }[];
 }
 
 export type TimeframeRange = '1y' | '3y' | '5y';

@@ -658,7 +658,7 @@ export function createEquityPeerPaceMcpServer(deps: McpServerDeps): McpServer {
       const q = (query ?? '').trim().toLowerCase();
       const matches = METRIC_OPTIONS.filter((m) => {
         if (!q) return true;
-        const guide = METRIC_GUIDES[m.key];
+        const guide = getMetricGuide(m.key);
         return (
           m.key.toLowerCase().includes(q) ||
           m.label.toLowerCase().includes(q) ||
@@ -672,7 +672,7 @@ export function createEquityPeerPaceMcpServer(deps: McpServerDeps): McpServer {
         label: m.label,
         category: m.category,
         unit: m.unit,
-        guide: METRIC_GUIDES[m.key],
+        guide: getMetricGuide(m.key),
         derivationNote: getMetricDerivationNote(m.key, lag),
       }));
 
@@ -2117,7 +2117,7 @@ export function createEquityPeerPaceMcpServer(deps: McpServerDeps): McpServer {
               defaultChartMetricKeys: DEFAULT_CHART_METRIC_KEYS,
               metrics: METRIC_OPTIONS.map((m) => ({
                 ...m,
-                guide: METRIC_GUIDES[m.key],
+                guide: getMetricGuide(m.key),
               })),
             },
             null,

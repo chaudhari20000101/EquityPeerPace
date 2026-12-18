@@ -2,6 +2,7 @@ import type {
   ChartGuidanceMarkerMeta,
   ChartPaneConfig,
   CompanyPeerData,
+  CustomFormulaMetric,
   FinancialTable,
   GuidanceCredibilitySummary,
   GuidanceDriftSeriesData,
@@ -51,6 +52,7 @@ export interface ReadOnlySnapshotInput {
   hiddenTickers: string[];
   showGuidanceOverlay: boolean;
   guidanceByTicker: Record<string, ManagementGuidance>;
+  customMetrics?: CustomFormulaMetric[];
   exportedAt?: string;
 }
 
@@ -234,6 +236,7 @@ export function buildReadOnlySnapshotPayload(
     hiddenTickers,
     showGuidanceOverlay,
     guidanceByTicker,
+    customMetrics = [],
   } = input;
 
   const exportedAt = input.exportedAt ?? new Date().toISOString();
@@ -268,7 +271,7 @@ export function buildReadOnlySnapshotPayload(
   // Pre-align every active chart pane on raw values so the offline HTML viewer can dynamically
   // slice any zoom window, rebase Fair Comparison to 0%, and rescale Multi Y-Axis identically.
   const snapshotPanes: SnapshotPanePayload[] = panes.map((pane) => {
-    const def = getMetricDefinition(pane.metric);
+    const def = getMetricDefinition(pane.metric, customMetrics);
     const baseRows = buildAlignedPaneData({
       peers,
       timeline: masterTimeline,
@@ -276,6 +279,7 @@ export function buildReadOnlySnapshotPayload(
       metric: pane.metric,
       fairComparison: false, // raw values
       reportingLagDays,
+      customMetrics,
     });
 
     const overlaid = hasAnyGuidance
@@ -345,7 +349,7 @@ export function buildReadOnlySnapshotPayload(
       unit: def.unit,
       category: def.category,
       isStepSeries: def.isStepSeries,
-      derivationNote: getMetricDerivationNote(pane.metric, reportingLagDays),
+      derivationNote: getMetricDerivationNote(pane.metric, reportingLagDays, customMetrics),
       showPriceSource:
         pane.metric === 'stock_price' ||
         pane.metric === 'hist_pe' ||

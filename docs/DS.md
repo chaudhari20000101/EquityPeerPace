@@ -1,7 +1,7 @@
 # EquityPeerPace — Design Specification (DS)
 
 **Document ID:** EPP-DS-001  
-**Version:** 2.3  
+**Version:** 2.5  
 **Product:** EquityPeerPace  
 **Stack:** React 19, TypeScript, Vite, Tailwind CSS v4, Recharts 3, D3.js 7, jsPDF, Express.js, Model Context Protocol (`@modelcontextprotocol/sdk`), Drizzle ORM + libSQL (SQLite / Turso), Firebase Auth & Firestore, Cheerio
 
@@ -16,6 +16,7 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 │                        EquityPeerPace Browser SPA                          │
 │                                                                            │
 │  TopBar ──► Home Nav / Wordmark ──► handleGoHome & handleSignOutAndGoHome  │
+│  SectionJumpBar (sticky top-14, live counts, scroll-spy, expand/collapse)  │
 │             + AuthContext (firebaseConfig.ts env + public defaults)        │
 │             + AdminAccessModal (Session, Passcode/Google Owner, Inbox)     │
 │             + CommunityFeedbackModal (Login-gated Submit / Roadmap / Queue)│
@@ -25,23 +26,29 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 │  ├── PeerGroupDirectory (250+ lists · Table/Cards · Sector Rail · A–Z)     │
 │  └── PeerBasketBar (Searchable Quick Switcher · Scrollable 1+ Stock Tray)  │
 │                         ├── Shared Server Hydration (/api/workspace/bootstrap)
-│                         ├── Firebase Auth + Firestore (/users, /userSettings,│
-│                         │   /peerLists public & private galleries, /admins) │
+│                         ├── Firebase Auth + Firestore (6 Collections:        │
+│                         │   /users, /userSettings, /peerLists, /admins,      │
+│                         │   /userResearch/{uid}, .../theses/{tickerId})      │
 │                         ├── IndexedDB v2 (equitypeerpace-local-db)         │
-│                         ├── localStorage (equitypeerpace:guidance:v2)      │
+│                         ├── localStorage (guidance + 7 v1 mirror/pref keys)  │
 │                         ├── Portable Workspace .json (schemaVersion: 2)    │
 │                         ├── Read-Only HTML Snapshot (Share HTML)           │
-│                         └── Vector PDF Reports (Charts & Guidance / jsPDF) │
+│                         └── Vector PDF Reports (Charts/Guidance/Scenarios/Memo)
 │                                                                            │
 │  Analytical Views (Pure Derived Logic in src/utils/*.ts)                   │
-│   ├── MultiPaneCharts (24 Sector-Adaptive Defaults + 13Q→4Q Zoom + PDF)    │
-│   ├── PeerComparisonMatrix (Tabbed View: Metrics & Radar | Correlation)    │
-│   │    ├── Metrics Table + Percentile Heatmap + Bulk RFC 4180 CSV Export   │
+│   ├── MultiPaneCharts (Bands · Custom Formulas · Layouts · Events · PDF)   │
+│   ├── PeerComparisonMatrix (7 Tabs: Metrics|Scatter|Scenarios|Rel|Cash|Memo|r)
+│   │    ├── Metrics Table + Heatmap + Conviction Badges + 28-Col CSV Export │
 │   │    ├── PeerRadarChart (5-Axis Recharts: Focal vs. Peer Avg / All Peers)│
+│   │    ├── ValuationGrowthScatter (15 Metrics · 5 Presets · Medians · CSV) │
+│   │    ├── ScenarioValuationTable (Bull/Base/Bear · Sync · P/E & EV · PDF) │
+│   │    ├── RelativeValuationChart (A÷B Ratio · ±1σ Bands · Swap · CSV)     │
+│   │    ├── CashConversionPanel (CFO/FCF/CCC Table + Bar + Trend + CSV)     │
+│   │    ├── ThesisMemoPanel (Conviction · Targets · Per-Ticker Sync · PDF)  │
 │   │    └── PriceCorrelationMatrix (D3 v7 SVG Matrix + Clustering + 1Y..ALL)│
-│   ├── GuidanceSection (10-Metric Heatmap + Drift + Trails + Snapshots + PDF)
+│   ├── GuidanceSection (Cards/Scorecard + Heatmap + Drift + 10-Sector LLM)  │
 │   ├── ScreenerMarketExplorerModal (~188 Industries + Range Filters)        │
-│   └── ScreenerTables (1st-Level Tables + Up to 3Y Projected P&L)           │
+│   └── ScreenerTables (Abs / YoY % / QoQ % + pp deltas + CSV + 3Y Proj P&L) │
 └───────────────────────────────┬────────────────────────────────────────────┘
                                 │ REST JSON + Admin Bearer / Streamable HTTP MCP
                                 ▼
@@ -83,6 +90,8 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 | `/userSettings/{userId}` | Strictly Owner-only (`ownerId == userId == request.auth.uid`) | `{ ownerId, timeframe, fairComparison, multiYAxis, reportingLagEnabled, showGuidanceOverlay, paneMetrics (1..48), updatedAt }` |
 | `/peerLists/{listId}` | `public` readable by all; `private` strictly Owner/Admin; `cloneCount == 0` on create; owner edit OR public `+1 cloneCount` increment on update | `{ id, ownerId, ownerName, name (1..140), tickers (1+, no max cap), sectorTag? (0..100), notes? (0..400), sourceIndustryPath?, sourceIndustryName?, visibility ('public' \| 'private'), pinned, cloneCount, createdAt, updatedAt }` |
 | `/admins/{userId}` | Admin-managed (`create/delete: isAdmin()`, `list: false`, prevents self-escalation) | `{ uid, grantedAt }` |
+| `/userResearch/{userId}` | Strictly Owner-only (`list: false`; native Maps & Lists, zero `JSON.stringify` blobs) | `{ ownerId, customMetrics (≤30), savedLayouts (≤30), collapsedSections (≤8 keys), showChartEvents, promptPrefs, scenarioOverrides (≤200 keys), updatedAt }` |
+| `/userResearch/{userId}/theses/{tickerId}` | Strictly Owner-only (`list: isOwner(userId)`, zero `get()` reads; `sanitizeTickerDocId`) | `{ ownerId, tickerId, ticker, conviction, stance, targetBuyPrice, targetExitPrice, thesis (≤4000), catalysts (≤2000), risks (≤2000), updatedAt }` |
 
 ### 2.3 Browser IndexedDB Schema (`equitypeerpace-local-db`, Version 2)
 
@@ -94,6 +103,15 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 | `marketCache` | `id` | `{ id: 'directory' \| 'industry:...', payload, savedAt }` | Local cache of Screener.in `/market/` directory & industry company lists |
 
 - **Legacy Migrations:** Automatically migrates `peerpace-local-db` → `equitypeerpace-local-db` and `peerpace:guidance:v2` / `peerlens:guidance:v2` → `equitypeerpace:guidance:v2`.
+- **Local Mirror & Cross-Device Sync Keys (`localStorage` ↔ `/userResearch/{uid}`):**
+  Every key below writes immediately to `localStorage` for instant load and offline resilience, and syncs per signed-in user via debounced Firestore patches (`1000ms`–`1200ms`) with one-time local→cloud seeding on first sign-in (`AuthContext.tsx`, `firebasePayloads.ts`):
+  - `equitypeerpace.customMetrics.v1` — User-defined custom AST formula ratios (`chartEnhancements.ts`).
+  - `equitypeerpace.chartLayouts.v1` — Saved custom multi-pane chart layouts (`chartEnhancements.ts`).
+  - `equitypeerpace.collapsedSections.v1` — Collapsible section panel states (`chartEnhancements.ts`).
+  - `equitypeerpace.chartEvents.v1` — Inline earnings & guidance revision events toggle (`valuationScenarios.ts`).
+  - `equitypeerpace.scenarios.v1` — Bull / Base / Bear growth % and exit multiple overrides (`valuationScenarios.ts`).
+  - `equitypeerpace.thesis.v1` — Per-stock conviction, stance, price targets, and thesis/catalyst/risk notes (`researchThesis.ts`).
+  - `equitypeerpace.promptPrefs.v1` — External LLM sector template archetype, horizon, derivation, and custom focus preferences (`ExternalLlmPromptModal.tsx`).
 - **Portable Workspace Snapshot (`schemaVersion: 2`):** `{ app: "EquityPeerPace", schemaVersion: 2, exportedAt, activeTickers, peers, guidanceByTicker, savedPeerLists }`, maintaining full backward compatibility with v1 and legacy `PeerPace` exports.
 
 ---
@@ -173,11 +191,35 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 - **Non-Destructive Merge (`mergeManagementGuidance`):** Preserves `manual` and `document` entries across AI refetches and external LLM imports while deduplicating chronological revisions.
 
 ### 4.6 Sector-Adaptive Charts, Screener Filters, PDF & HTML Snapshot Exports
-- **24-Metric Default Stack (`src/utils/valuation.ts`):** Sector-adaptive defaults filtering bank NPA panes vs. non-bank CWIP/Inventory Days/EV-EBITDA panes, with **13Q → Next 4Q** default zoom, **How it's derived** banners, and searchable **Metric Guide Popups** (`src/utils/metricGuides.ts`).
+- **24-Metric Default Stack (`src/utils/valuation.ts`):** Sector-adaptive defaults filtering bank NPA panes vs. non-bank CWIP/Inventory Days/EV-EBITDA panes, with **13Q → Next 4Q** default zoom, **How it's derived** banners, and searchable **Metric Guide Popups** (`src/utils/metricGuides.ts`, resolved safely via `getMetricGuide(key, customMetrics)`). `toMetricDefinitionFromCustom` infers `isStepSeries` directly from formula dependencies.
 - **Scalable Peer Group Catalog Indexing (`src/utils/peerListCatalog.ts`):** Pure indexing, filtering, and pagination engine powering `PeerGroupDirectory` and `PeerBasketBar` Quick Switcher across 250–300+ peer groups—providing sector facet extraction with counts (`buildSectorFacets`), alphabetical buckets (`buildAlphaBuckets`, `A–Z` + `#`), cache readiness statistics (`computePeerListCacheStats`: `ready` / `partial` / `uncached`), multi-field search (list name, sector tag, notes, ticker symbols, and cached company names), deterministic sorting (`pinned_updated`, `name_asc`, `readiness`, `size_desc`, `clones_desc`), and 25-row pagination (`paginateItems`).
 - **Screener Market Filtering (`src/utils/screenerMarketFilter.ts`):** Multi-column Min/Max numeric range filtering and nulls-last sorting across Screener.in industry & company tables.
-- **Model Context Protocol Server (`server/mcp/createMcpServer.ts`, `auth.ts`, `stdio.ts`):** Reuses the exact shared Drizzle repository and `src/utils/*` pure analytical engines over `@modelcontextprotocol/sdk` (`StreamableHTTPServerTransport` & `StdioServerTransport`) with Zod schema validation, unlimited-size `tickers` arrays (`min(1)`), `140`-char name / `100`-char sectorTag limits, and path-traversal guards on `equitypeerpace://docs/{doc}`.
+- **Model Context Protocol Server (`server/mcp/createMcpServer.ts`, `auth.ts`, `stdio.ts`):** Reuses the exact shared Drizzle repository and `src/utils/*` pure analytical engines over `@modelcontextprotocol/sdk` (`StreamableHTTPServerTransport` & `StdioServerTransport`) with safe `getMetricGuide(m.key)` lookup, Zod schema validation, unlimited-size `tickers` arrays (`min(1)`), `140`-char name / `100`-char sectorTag limits, and path-traversal guards on `equitypeerpace://docs/{doc}`.
 - **Read-Only HTML Snapshot (`src/utils/htmlSnapshotExport.ts`) & Vector PDFs (`src/utils/pdfChartExport.ts`, `src/utils/guidancePdfExport.ts`):** Pure `jsPDF` vector multi-page exports (`pdfChartExport.ts` A4 landscape charts; `guidancePdfExport.ts` A4 portrait company guidance, Q1→Q4 revision trails, drivers, & archived AI snapshots with `sanitizePdfText` WinAnsi safety) and zero-CDN, XSS-hardened `<script type="application/json">` HTML snapshot (`serializeJsonForScriptTag`, `sanitizeHttpUrl`).
+
+### 4.7 Chart Enhancements, Custom Formula AST & Cross-Peer Scorecard (`src/utils/chartEnhancements.ts`)
+- **Historical Valuation Bands:** Computes population median (`P50`), mean, standard deviation (`σ`), `±1σ` band lines, and current `Z-score` across visible series points on valuation panes (`hist_pe`, `val_q_pe`, `val_q_ev_ebitda`, `val_q_pb`, `val_q_mcap_sales`, `val_fwd_pe`, `val_fwd_ev_ebitda`).
+- **Safe Recursive-Descent AST Parser (`CustomFormulaModal.tsx`):** Tokenizes and evaluates user arithmetic expressions (`+`, `-`, `*`, `/`, parentheses, numeric literals, metric references) without `eval` or `new Function`, validating division-by-zero safely and inferring `isStepSeries` from referenced dependencies.
+- **Cross-Peer Guidance Scorecard (`buildCrossPeerGuidanceScorecard`, `GuidanceScorecardMatrix.tsx`):** Aggregates reliability tier, Hit Rate %, Beat/In-Range/Miss counts, Avg Drift %, management style, per-metric verdict cells, 4Q clickable trail summaries, and forward sales revision direction across the active basket.
+- **Built-In & Saved Chart Layouts + Collapsible Sections:** Defines default institutional layouts alongside localStorage persistence (`equitypeerpace.chartLayouts.v1`, `equitypeerpace.collapsedSections.v1`) paired with sticky `SectionJumpBar.tsx`.
+
+### 4.8 Valuation vs. Growth Scatter, Scenario Table & Inline Events (`src/utils/valuationScenarios.ts`, `src/utils/guidancePrompt.ts`)
+- **Scatter Quadrant (`ValuationGrowthScatter.tsx`):** Computes 15 X/Y metrics across peers, basket medians for crosshair axes, quadrant assignments, `sqrt(Market Cap)` bubble radii, and omitted-ticker reasons.
+- **Bull / Base / Bear Forward Valuation (`ScenarioValuationTable.tsx`):** Bridges guided growth (or 3Y CAGR fallback) and exit multiples into implied forward prices under **Forward P/E** (`projectedEpsMid` basis) and **Forward EV/EBITDA** (`projectedEbitdaMid` basis, excluding banks/NBFCs), computing CMP-vs-range positioning, Risk/Reward ratio, CSV export, and landscape `jsPDF` export.
+- **Inline Chart Event Markers:** Aligns earnings releases and `GuidanceRevisionSnapshot` pins (`reportedDate`, `low`, `mid`, `high`, `sourceTitle`, `quote`) onto the nearest visible weekly chart slot with directional badges (`↑`, `↓`, `↔`, `→`).
+- **Sector-Specific LLM Prompt Engine (`guidancePrompt.ts`, `ExternalLlmPromptModal.tsx`):** Defines `SECTOR_TEMPLATE_OPTIONS` (`auto` + 10 Indian equity archetypes including `pharma_healthcare`, `fmcg_staples`, `auto_mobility`, `infra_energy`), `getSectorProfileByArchetype`, and `PromptTemplateOptions` (`horizon`, simple-math toggle, 4Q promise-vs-delivery toggle, custom focus).
+
+### 4.9 Research Thesis Memo & Screener Growth Engine (`src/utils/researchThesis.ts`)
+- **Thesis & Conviction Tracker (`ThesisMemoPanel.tsx`):** Manages `conviction`, `stance`, Buy Zone / Exit Target `%` distances to CMP, structured notes (`Core Thesis`, `Key Catalysts`, `Key Risks`), basket CSV export, one-page A4 `jsPDF` Research Memo export (`equitypeerpace-memo-<ticker>.pdf`), and per-ticker Firestore sync (`/userResearch/{uid}/theses/{tickerId}` via `sanitizeTickerDocId`).
+- **Screener YoY / QoQ Growth Calculator (`ScreenerTables.tsx`):** Computes exact-month quarterly YoY, sequential QoQ, and annual TTM-vs-prior-FY deltas, returns percentage-point (`pp`) differences for `%` rows, maps zero-base division to `NM`, and exports active table CSVs matching the displayed mode.
+
+### 4.10 Relative Valuation Ratio Engine (`src/utils/relativeValuation.ts`, `RelativeValuationChart.tsx`)
+- Reuses `computeValuationSeriesForPeer` across `val_q_pe`, `val_q_ev_ebitda`, `val_q_pb`, and `val_q_mcap_sales` with active `reportingLagDays`.
+- Aligns Stock A points to nearest Stock B points within a `100-day` window, drops zero/non-positive denominators, filters by lookback (`1y` / `3y` / `5y` / `all`), and computes `current`, `median`, `mean`, `stdDev`, `±1σ` bands, `Z-score`, `% vs Median`, and CSV export.
+
+### 4.11 Cash Conversion & Working Capital Engine (`src/utils/cashWorkingCapital.ts`, `CashConversionPanel.tsx`)
+- Extracts 1st-level annual FY rows (excluding `TTM` columns) for `CFO`, `Capex` (explicit cash flow row if present, else `max(0, Δ(Fixed Assets + CWIP))`), `FCF = CFO - Capex`, `EBITDA`, `PAT`, `Sales`, `Debtor Days`, `Inventory Days`, `Days Payable`, `Cash Conversion Cycle` (computed fallback `Debtor + Inventory - Payable`), and `Working Capital Days`.
+- Computes `cfoToEbitdaPct`, `cfoToPatPct`, `fcfToPatPct`, `fcfMarginPct`, `3Y Avg CFO/PAT %`, YoY `CCC` and `WC` day deltas, bank/NBFC exclusion (`isBankOrFinancePeer`), and CSV export.
 
 ---
 
@@ -187,5 +229,5 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 - **MCP Strict Read/Write Separation (`server/mcp/auth.ts`):** Unauthenticated HTTP `/mcp` callers are restricted to the 16 read-only cached analytics tools and public resources; privileged write/scrape/AI tools verify `MCP_API_KEY` via constant-time `crypto.timingSafeEqual` or verified Admin credentials (`MCP_READ_ONLY=true` globally disables writes when enabled).
 - **Token-Derived User Identity & Login-Gated Mutations:** `POST /api/feedback` and `POST /api/roadmap/:id/upvote` verify Bearer tokens via `verifyAuthenticatedUser` (`401 requiresLogin: true` for guests) and derive `authorUid`/`voterKey` strictly from the verified server identity rather than untrusted request headers.
 - **PII Stripping on Public Feedback Endpoints (`src/utils/feedback.ts`):** `stripFeedbackItemForPublicRoadmap` and `stripFeedbackItemForStockQueue` strip `contactEmail`, `authorUid`, and raw `diagnostics` before serving `/api/roadmap` or `/api/stock-requests`.
-- **Firestore RBAC (`firestore.rules` & `security_spec.md`):** Enforces default-deny global catch-all, strict field whitelists (`hasOnly`), server timestamp verification (`request.time`), PII isolation on `/users`, owner isolation on `/userSettings`, public/private boundaries on `/peerLists` (allowing 1+ tickers, `name <= 140`, `sectorTag <= 100`), and admin escalation prevention.
+- **Firestore RBAC (`firestore.rules` & `security_spec.md`):** Enforces default-deny global catch-all, strict field whitelists (`hasOnly`), server timestamp verification (`request.time`), PII isolation on `/users`, owner isolation on `/userSettings`, `/userResearch`, and `/userResearch/{uid}/theses` (`list: false` on `/userResearch`, zero `get()` reads on `/theses`, native Maps/Lists with zero JSON blobs, bounded sizes), public/private boundaries on `/peerLists` (allowing 1+ tickers, `name <= 140`, `sectorTag <= 100`), and admin escalation prevention.
 - **No Raw HTML Injection:** Documentation Modal (pure React AST) and offline HTML Snapshot viewer (`createElement` / `createElementNS` / `textContent`) never use `dangerouslySetInnerHTML`.

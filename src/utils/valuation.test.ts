@@ -564,7 +564,7 @@ test('computes Quarterly and Yearly P/E, EV/EBITDA, P/B, and Market Cap/Sales va
   const qPs = computeValuationSeriesForPeer(peer, 'val_q_mcap_sales', 45);
   assert.ok(qPs.length >= 4);
 
-  // 5) Only Weekly + Quarterly Valuation metrics appear under Valuation (Yearly Valuation removed)
+  // 5) Only Weekly + Quarterly + Guided Forward Valuation metrics appear under Valuation (Yearly Valuation removed)
   const avail = getAvailableMetricOptions([peer]);
   const valKeys = avail.filter((m) => m.category === 'Valuation').map((m) => m.key);
   assert.deepEqual(valKeys, [
@@ -573,6 +573,8 @@ test('computes Quarterly and Yearly P/E, EV/EBITDA, P/B, and Market Cap/Sales va
     'val_q_ev_ebitda',
     'val_q_pb',
     'val_q_mcap_sales',
+    'val_fwd_pe',
+    'val_fwd_ev_ebitda',
   ]);
   assert.equal(
     avail.some((m) => m.label.toLowerCase().includes('yearly') && m.category === 'Valuation'),
@@ -605,6 +607,8 @@ test('getMetricDerivationNote returns explanations only for derived TTM and Valu
     'val_q_ev_ebitda',
     'val_q_pb',
     'val_q_mcap_sales',
+    'val_fwd_pe',
+    'val_fwd_ev_ebitda',
   ] as const;
 
   for (const key of derivedKeys) {

@@ -9,10 +9,15 @@ import {
   buildFirestorePeerListCreatePayload,
   buildFirestorePeerListUpdatePayload,
   buildFirestoreUserProfilePayload,
+  buildFirestoreUserResearchPayload,
+  buildFirestoreUserStockThesisPayload,
   hydrateChartSettingsFromFirestore,
   hydratePeerListFromFirestore,
+  hydrateUserResearchStateFromFirestore,
+  hydrateUserStockThesisFromFirestore,
   isValidFirestoreId,
   sanitizeFirestoreId,
+  sanitizeTickerDocId,
 } from './src/lib/firebasePayloads.ts';
 
 const ROOT = process.cwd();
@@ -24,11 +29,13 @@ const blueprint = JSON.parse(
   firestore: Record<string, { schema: { $ref: string }; description: string }>;
 };
 
-test('Phase 0 Blueprint Sync: defines all 4 collections and required entity schemas', () => {
+test('Phase 0 Blueprint Sync: defines all 6 collections and required entity schemas', () => {
   assert.ok(blueprint.entities.UserProfile);
   assert.ok(blueprint.entities.UserChartSetting);
   assert.ok(blueprint.entities.PeerList);
   assert.ok(blueprint.entities.AdminRecord);
+  assert.ok(blueprint.entities.UserResearchState);
+  assert.ok(blueprint.entities.UserStockThesis);
 
   assert.equal(blueprint.firestore['/users/{userId}'].schema.$ref, '#/entities/UserProfile');
   assert.equal(
@@ -37,6 +44,14 @@ test('Phase 0 Blueprint Sync: defines all 4 collections and required entity sche
   );
   assert.equal(blueprint.firestore['/peerLists/{listId}'].schema.$ref, '#/entities/PeerList');
   assert.equal(blueprint.firestore['/admins/{userId}'].schema.$ref, '#/entities/AdminRecord');
+  assert.equal(
+    blueprint.firestore['/userResearch/{userId}'].schema.$ref,
+    '#/entities/UserResearchState',
+  );
+  assert.equal(
+    blueprint.firestore['/userResearch/{userId}/theses/{tickerId}'].schema.$ref,
+    '#/entities/UserStockThesis',
+  );
 });
 
 test('Phase 0 Eight Pillars & Dirty Dozen: firestore.rules enforces strict security invariants', () => {
@@ -168,4 +183,85 @@ test('Client payload sanitizers enforce exact Firestore blueprint bounds & allow
   assert.ok(hydratedList);
   assert.equal(hydratedList.cloneCount, 7);
   assert.equal(hydratedList.source, 'firestore');
+});
+
+test('UserResearchState & UserStockThesis rules and payload sanitizers enforce bounds', () => {
+  assert.match(rulesText, /function isValidUserResearchState\(data, userId\)/);
+  assert.match(rulesText, /function isValidUserStockThesis\(data, userId, tickerId\)/);
+  const researchBlock = rulesText.slice(rulesText.indexOf('match /userResearch/{userId}'));
+  assert.match(researchBlock, /allow list: if false;/);
+  const thesesBlock = researchBlock.slice(researchBlock.indexOf('match /theses/{tickerId}'));
+  const thesesListLine = thesesBlock.match(/allow list:[\s\S]*?;/)?.[0] ?? '';
+  assert.ok(thesesListLine.length > 0);
+  assert.doesNotMatch(thesesListLine, /\b(get|exists)\s*\(/);
+  assert.match(thesesListLine, /isOwner\(userId\)/);
+
+  assert.equal(sanitizeTickerDocId('M&M.NS'), 'M-M');
+  assert.equal(sanitizeTickerDocId('trent'), 'TRENT');
+
+  const researchPayload = buildFirestoreUserResearchPayload('user_abc123', {
+    customMetrics: Array.from({ length: 35 }, (_, i) => ({
+      id: `cm-${i}`,
+      key: `custom_m_${i}`,
+      label: `Metric ${i}`,
+      shortLabel: `M${i}`,
+      formula: 'q_sales / 100',
+      unit: 'ratio',
+      createdAt: '2026-12-18T00:00:00.000Z',
+    })),
+    savedLayouts: Array.from({ length: 35 }, (_, i) => ({
+      id: `lay-${i}`,
+      name: `Layout ${i}`,
+      metrics: ['stock_price', 'q_sales'],
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    })),
+    collapsedSections: { charts: true, comparison: false },
+    showChartEvents: true,
+    promptPrefs: {
+      sectorOverride: 'pharma_healthcare',
+      includeSimpleMath: true,
+      includePast4Q: false,
+      horizonYears: 3,
+      customFocus: 'Focus on USFDA clearance',
+    },
+    scenarioOverrides: {
+      'TRENT:pe': { bullGrowthPct: 35, bullMultiple: 85, bearGrowthPct: 12 },
+    },
+  });
+  assert.equal(researchPayload.customMetrics.length, 30);
+  assert.equal(researchPayload.savedLayouts.length, 30);
+  assert.equal(researchPayload.showChartEvents, true);
+  assert.equal(researchPayload.promptPrefs.horizonYears, 3);
+  assert.equal(researchPayload.scenarioOverrides['TRENT:pe'].bullGrowthPct, 35);
+
+  const hydratedResearch = hydrateUserResearchStateFromFirestore(
+    researchPayload as unknown as Record<string, unknown>,
+  );
+  assert.ok(hydratedResearch);
+  assert.equal(hydratedResearch.customMetrics.length, 30);
+  assert.equal(hydratedResearch.promptPrefs.sectorOverride, 'pharma_healthcare');
+
+  const thesisPayload = buildFirestoreUserStockThesisPayload('user_abc123', {
+    ticker: 'M&M.NS',
+    conviction: 'High',
+    stance: 'Bullish',
+    targetBuyPrice: 2800,
+    targetExitPrice: 3600,
+    thesis: 'T'.repeat(5000),
+    catalysts: 'C'.repeat(2500),
+    risks: 'R'.repeat(2500),
+  });
+  assert.equal(thesisPayload.ticker, 'M&M');
+  assert.equal(thesisPayload.tickerId, 'M-M');
+  assert.equal(thesisPayload.thesis.length, 4000);
+  assert.equal(thesisPayload.catalysts.length, 2000);
+  assert.equal(thesisPayload.risks.length, 2000);
+
+  const hydratedThesis = hydrateUserStockThesisFromFirestore({
+    ...thesisPayload,
+    updatedAt: '2026-12-18T10:00:00.000Z',
+  });
+  assert.ok(hydratedThesis);
+  assert.equal(hydratedThesis.conviction, 'High');
+  assert.equal(hydratedThesis.targetBuyPrice, 2800);
 });

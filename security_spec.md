@@ -11,6 +11,10 @@
      - Owner/Admin content edit (`affectedKeys().hasOnly(...)` excluding `id`, `ownerId`, `createdAt`, `cloneCount`), OR
      - Verified user cloning a `public` list (`affectedKeys().hasOnly(['cloneCount', 'updatedAt'])` with `cloneCount == existing.cloneCount + 1`).
 4. **Admin Escalation Prevention (`/admins/{userId}`)**: Regular users cannot write to `/admins` or self-assign admin privileges. Bootstrapped admin is restricted strictly to verified email `chaudhari20000101@gmail.com` (`email_verified == true`).
+5. **Per-User Research State & Theses (`/userResearch/{userId}` and `/userResearch/{userId}/theses/{tickerId}`)**:
+   - Strictly owner-isolated (`request.auth.uid == userId`, `email_verified == true` for writes). Non-owners and guests cannot read, list, write, or delete any research state or stock thesis note.
+   - `/userResearch/{userId}` disables `list` (`allow list: if false;`), bounds `customMetrics` (`<= 30`), `savedLayouts` (`<= 30`), `collapsedSections` (`<= 8` keys), `promptPrefs` (`<= 8` keys), and `scenarioOverrides` (`<= 200` keys), and enforces native Maps/Lists (no JSON strings).
+   - `/userResearch/{userId}/theses/{tickerId}` bounds `tickerId` via `isValidId()`, `ticker` (`1..24`), `conviction` and `stance` enums, optional finite non-negative `targetBuyPrice`/`targetExitPrice` (`<= 10000000`), `thesis` (`<= 4000`), `catalysts` (`<= 2000`), `risks` (`<= 2000`), immutable `ownerId`/`tickerId`, and `updatedAt == request.time`. `allow list` validates the bound parent wildcard `userId == request.auth.uid` with zero `get()` reads.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads (Must Return PERMISSION_DENIED)
 1. **Identity Spoofing on PeerList Create**: User A attempts to create `/peerLists/list_spoof` with `ownerId: "user_B"`.
@@ -25,6 +29,8 @@
 10. **Oversized Field / Empty Basket / ID Poisoning**: User A attempts to create `/peerLists/<200-char-invalid-id>`, an empty `tickers` array (`0` elements), a `500`-char `name` (`> 140`), or an oversized `200`-char `sectorTag` (`> 100`).
 11. **Clone Count Tampering / Private Clone**: User B attempts to increment `cloneCount` on a `private` peer list, or jump `cloneCount` by `+100` on a `public` list, or modify `name` while cloning.
 12. **Privilege Escalation on `/admins`**: Non-admin User A attempts to write `/admins/user_A` to grant themselves admin rights.
+13. **Cross-User Research / Thesis Snooping**: User B attempts `get(/userResearch/user_A)`, `list(/userResearch/user_A/theses)`, or `setDoc(/userResearch/user_A/theses/TRENT)` targeting User A's workspace.
+14. **Research State Shadow Field / Array Overflow**: User A writes an extra field `role: "admin"` or `customMetrics` with 31+ entries to `/userResearch/user_A`, or a `5000`-char `thesis` string (`> 4000`) to `/userResearch/user_A/theses/TRENT`.
 
 ## 3. MCP Server Security Boundary (`/mcp` & `server/mcp/auth.ts`)
 1. **Guest Read-Only Default**: Unauthenticated callers on `POST/GET/DELETE /mcp` can execute only the 16 read-only cached analytics/query tools and read public/cached resources; all 11 write, upstream scrape, and AI extraction tools reject unauthenticated requests.

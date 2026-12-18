@@ -1,6 +1,8 @@
 import type {
+  BuiltInMetricKey,
   ChartGuidanceMarkerMeta,
   CompanyPeerData,
+  CustomFormulaMetric,
   FinancialRow,
   FinancialTable,
   ManagementGuidance,
@@ -17,6 +19,11 @@ import type {
   UserChartSettings,
   WeeklyPePoint,
 } from '../types/financial.ts';
+import {
+  evaluateFormulaExpression,
+  extractFormulaDependencies,
+  isCustomMetricKey,
+} from './chartEnhancements.ts';
 
 interface ScreenerMetricSpec extends MetricDefinition {
   section?: ScreenerSectionKey;
@@ -42,6 +49,7 @@ export const METRIC_CATEGORIES: MetricCategory[] = [
   'Ratios',
   'Shareholding Pattern',
   'Valuation',
+  'Custom Ratios',
 ];
 
 const METRIC_SPECS: ScreenerMetricSpec[] = [
@@ -788,6 +796,26 @@ const METRIC_SPECS: ScreenerMetricSpec[] = [
     derivationNote:
       '(Weekly Price × Implied Split-Adjusted Shares) ÷ Rolling 4Q Sales / Revenue from Screener.in Quarterly Results at each quarter\'s effective date ({{lag}}; shares derived from Market Cap ÷ Price or Net Profit ÷ EPS; omits values ≤ 0 or > 250x).',
   },
+  {
+    key: 'val_fwd_pe',
+    label: 'Forward P/E (Guided, x)',
+    shortLabel: 'Fwd P/E',
+    unit: 'x',
+    category: 'Valuation',
+    isStepSeries: true,
+    derivationNote:
+      'Trailing Quarterly TTM P/E history extended forward using Current Price ÷ Guided Forward EPS (or Market Cap ÷ Guided PAT) across Low/Mid/High guidance horizons ({{lag}}; omits EPS ≤ ₹0.05 or P/E > 500x).',
+  },
+  {
+    key: 'val_fwd_ev_ebitda',
+    label: 'Forward EV / EBITDA (Guided, x)',
+    shortLabel: 'Fwd EV/EBITDA',
+    unit: 'x',
+    category: 'Valuation',
+    isStepSeries: true,
+    derivationNote:
+      'Trailing Quarterly TTM EV/EBITDA history extended forward using (Current Market Cap + Latest Borrowings, or Guided Debt) ÷ Guided Forward EBITDA across Low/Mid/High guidance horizons ({{lag}}; non-bank peers only; omits values ≤ 0 or > 250x).',
+  },
 ];
 
 const METRIC_SPEC_BY_KEY = new Map<MetricKey, ScreenerMetricSpec>(
@@ -806,25 +834,61 @@ export const METRIC_OPTIONS: MetricDefinition[] = METRIC_SPECS.map(
   }),
 );
 
-export function getMetricDefinition(key: MetricKey): MetricDefinition {
+export const BUILTIN_METRIC_KEYS = new Set<string>(
+  METRIC_SPECS.map((spec) => spec.key),
+);
+
+export function toMetricDefinitionFromCustom(custom: CustomFormulaMetric): MetricDefinition {
+  const deps = extractFormulaDependencies(custom.formula, BUILTIN_METRIC_KEYS);
+  const isStepSeries =
+    deps.length > 0 &&
+    deps.every((dep) => METRIC_SPEC_BY_KEY.get(dep)?.isStepSeries ?? true);
+  return {
+    key: custom.key,
+    label: custom.label,
+    shortLabel: custom.shortLabel,
+    unit: custom.unit,
+    category: 'Custom Ratios',
+    isStepSeries,
+    derivationNote: `Custom formula: ${custom.formula} (evaluated across aligned weekly points; {{lag}})`,
+  };
+}
+
+export function getMetricDefinition(
+  key: MetricKey,
+  customMetrics: CustomFormulaMetric[] = [],
+): MetricDefinition {
+  if (isCustomMetricKey(key)) {
+    const custom = customMetrics.find((m) => m.key === key);
+    if (custom) return toMetricDefinitionFromCustom(custom);
+  }
   return METRIC_OPTIONS.find((m) => m.key === key) ?? METRIC_OPTIONS[0];
 }
 
 /**
  * Returns a human-readable derivation explanation for metrics calculated in-app
- * (Trailing 12M rolling sums and Valuation multiples), or null for Stock Price
- * and metrics plotted directly from Screener.in tables.
+ * (Trailing 12M rolling sums, Valuation multiples, and Custom Formula Ratios),
+ * or null for Stock Price and metrics plotted directly from Screener.in tables.
  */
 export function getMetricDerivationNote(
   key: MetricKey,
   reportingLagDays = 45,
+  customMetrics: CustomFormulaMetric[] = [],
 ): string | null {
-  const spec = METRIC_SPEC_BY_KEY.get(key);
-  if (!spec?.derivationNote) return null;
   const lagText =
     reportingLagDays > 0
       ? `+${reportingLagDays}d reporting lag`
       : '0d lag (raw quarter-end dates)';
+
+  if (isCustomMetricKey(key)) {
+    const custom = customMetrics.find((m) => m.key === key);
+    if (!custom) return null;
+    const desc = custom.description?.trim() ? `${custom.description.trim()} · ` : '';
+    return `${desc}Formula: ${custom.formula} (evaluated per weekly slot; ${lagText}).`;
+  }
+
+  const spec = METRIC_SPEC_BY_KEY.get(key);
+  if (!spec?.derivationNote) return null;
   return spec.derivationNote.replace(/\{\{lag\}\}/g, lagText);
 }
 
@@ -833,8 +897,13 @@ export function getMetricDerivationNote(
  * active peer in the current basket, and dynamically formats bank/non-bank alias labels
  * (e.g. Sales vs Revenue, Operating Profit vs Financing Profit, OPM % vs Financing Margin %).
  */
-export function getAvailableMetricOptions(peers: CompanyPeerData[]): MetricDefinition[] {
-  if (peers.length === 0) return METRIC_OPTIONS;
+export function getAvailableMetricOptions(
+  peers: CompanyPeerData[],
+  customMetrics: CustomFormulaMetric[] = [],
+): MetricDefinition[] {
+  if (peers.length === 0) {
+    return [...METRIC_OPTIONS, ...customMetrics.map(toMetricDefinitionFromCustom)];
+  }
 
   const available: MetricDefinition[] = [];
 
@@ -943,6 +1012,17 @@ export function getAvailableMetricOptions(peers: CompanyPeerData[]): MetricDefin
       isStepSeries: spec.isStepSeries,
       ...(spec.derivationNote ? { derivationNote: spec.derivationNote } : {}),
     });
+  }
+
+  // Append user-defined Custom Formula Ratios whose formula dependencies exist in this basket
+  if (customMetrics.length > 0) {
+    const availableKeySet = new Set<string>(available.map((m) => m.key));
+    for (const custom of customMetrics) {
+      const deps = extractFormulaDependencies(custom.formula, BUILTIN_METRIC_KEYS);
+      if (deps.length > 0 && deps.every((d) => availableKeySet.has(d))) {
+        available.push(toMetricDefinitionFromCustom(custom));
+      }
+    }
   }
 
   return available;
@@ -1598,7 +1678,9 @@ function isValuationStepMetric(metric: MetricKey): boolean {
     metric === 'val_q_pe' ||
     metric === 'val_q_ev_ebitda' ||
     metric === 'val_q_pb' ||
-    metric === 'val_q_mcap_sales'
+    metric === 'val_q_mcap_sales' ||
+    metric === 'val_fwd_pe' ||
+    metric === 'val_fwd_ev_ebitda'
   );
 }
 
@@ -1758,7 +1840,7 @@ export function computeValuationSeriesForPeer(
 
   const round2 = (v: number) => Math.round(v * 100) / 100;
 
-  if (metric === 'val_q_pe') {
+  if (metric === 'val_q_pe' || metric === 'val_fwd_pe') {
     const ttmEps = buildStepSeriesFromTable(
       peer.screener.quarters,
       ['eps in rs', 'eps'],
@@ -1780,7 +1862,7 @@ export function computeValuationSeriesForPeer(
 
   const getSharesCr = buildSplitAdjustedSharesLookup(peer, reportingLagDays);
 
-  if (metric === 'val_q_ev_ebitda') {
+  if (metric === 'val_q_ev_ebitda' || metric === 'val_fwd_ev_ebitda') {
     // Only non-bank peers with 1st-level Operating Profit (EBITDA) + Balance Sheet Borrowings
     const ebitdaSeries = buildStepSeriesFromTable(
       peer.screener.quarters,
@@ -2137,8 +2219,17 @@ export function buildAlignedPaneData(params: {
   metric: MetricKey;
   fairComparison: boolean;
   reportingLagDays: number;
+  customMetrics?: CustomFormulaMetric[];
 }): AlignedChartRow[] {
-  const { peers, timeline, zoomWindow, metric, fairComparison, reportingLagDays } = params;
+  const {
+    peers,
+    timeline,
+    zoomWindow,
+    metric,
+    fairComparison,
+    reportingLagDays,
+    customMetrics = [],
+  } = params;
 
   const visibleTimeline = zoomWindow
     ? timeline.slice(
@@ -2146,6 +2237,97 @@ export function buildAlignedPaneData(params: {
         Math.min(timeline.length, zoomWindow.end + 1),
       )
     : timeline;
+
+  if (isCustomMetricKey(metric)) {
+    const customDef = customMetrics.find((m) => m.key === metric);
+    const deps: BuiltInMetricKey[] = customDef
+      ? extractFormulaDependencies(customDef.formula, BUILTIN_METRIC_KEYS)
+      : [];
+
+    const rows: AlignedChartRow[] = visibleTimeline.map((slot) => {
+      const row: AlignedChartRow = {
+        date: slot.date,
+        timestamp: slot.timestamp,
+        ...(slot.isFuture ? { isFuture: true } : {}),
+      };
+      for (const peer of peers) {
+        row[peer.ticker] = null;
+      }
+      return row;
+    });
+
+    if (customDef && deps.length > 0 && rows.length > 0) {
+      const depRowsByKey = new Map<BuiltInMetricKey, AlignedChartRow[]>();
+      for (const dep of deps) {
+        depRowsByKey.set(
+          dep,
+          buildAlignedPaneData({
+            peers,
+            timeline,
+            zoomWindow,
+            metric: dep,
+            fairComparison: false,
+            reportingLagDays,
+          }),
+        );
+      }
+
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        if (row.isFuture) continue;
+
+        let rowActualDots: Record<string, string> | undefined;
+        for (const peer of peers) {
+          const inputs: Record<string, number | null> = {};
+          for (const dep of deps) {
+            const depRow = depRowsByKey.get(dep)?.[i];
+            const val = depRow?.[peer.ticker];
+            inputs[dep] = typeof val === 'number' && Number.isFinite(val) ? val : null;
+            if (!rowActualDots?.[peer.ticker] && depRow?.actualDots?.[peer.ticker]) {
+              if (!rowActualDots) rowActualDots = {};
+              rowActualDots[peer.ticker] = depRow.actualDots[peer.ticker];
+            }
+          }
+          row[peer.ticker] = evaluateFormulaExpression(customDef.formula, inputs);
+        }
+        if (rowActualDots) {
+          row.actualDots = rowActualDots;
+        }
+      }
+    }
+
+    if (fairComparison) {
+      const baseByTicker = new Map<string, number>();
+      for (const peer of peers) {
+        for (const row of rows) {
+          const v = row[peer.ticker];
+          if (typeof v === 'number' && Number.isFinite(v) && v !== 0) {
+            baseByTicker.set(peer.ticker, v);
+            break;
+          }
+        }
+      }
+      for (const row of rows) {
+        let rowRaw: Record<string, number> | undefined;
+        for (const peer of peers) {
+          const v = row[peer.ticker];
+          const base = baseByTicker.get(peer.ticker);
+          if (typeof v === 'number' && Number.isFinite(v)) {
+            if (!rowRaw) rowRaw = {};
+            rowRaw[peer.ticker] = v;
+            if (base !== undefined && base !== 0) {
+              row[peer.ticker] = Math.round(((v - base) / Math.abs(base)) * 10000) / 100;
+            }
+          }
+        }
+        if (rowRaw) {
+          row.rawValues = rowRaw;
+        }
+      }
+    }
+
+    return rows;
+  }
 
   const historicalTimeline = timeline.filter((slot) => !slot.isFuture);
 
@@ -2490,5 +2672,68 @@ export function computePeerRadarMetrics(peers: CompanyPeerData[]): PeerRadarChar
   };
 }
 
+/**
+ * Returns true if the peer reports Screener banking/NBFC statements (Financing Profit / Deposits)
+ * rather than corporate Operating Profit (EBITDA), where EV/EBITDA is structurally not applicable.
+ */
+export function isBankOrFinancePeer(peer: CompanyPeerData): boolean {
+  const hasOperatingProfit =
+    findRowByKeywords(peer.screener.quarters, ['operating profit']) !== null ||
+    findRowByKeywords(peer.screener.profitLoss, ['operating profit']) !== null;
+  if (hasOperatingProfit) return false;
 
+  const hasFinancingSignals =
+    findRowByKeywords(peer.screener.quarters, ['financing profit', 'financing margin']) !== null ||
+    findRowByKeywords(peer.screener.profitLoss, ['financing profit', 'financing margin']) !== null ||
+    findRowByKeywords(peer.screener.balanceSheet, ['deposits']) !== null;
 
+  return hasFinancingSignals;
+}
+
+/**
+ * Extracts latest reported Balance Sheet Borrowings (₹ Cr) across chronological columns.
+ */
+export function getLatestBorrowingsCr(peer: CompanyPeerData): number | null {
+  const row = findRowByKeywords(peer.screener.balanceSheet, ['borrowings', 'borrowing']);
+  if (!row) return null;
+  const cols = peer.screener.balanceSheet.columns;
+  let bestMs = -Infinity;
+  let bestVal: number | null = null;
+  for (let i = 0; i < cols.length; i++) {
+    const val = row.values[i];
+    if (typeof val !== 'number' || !Number.isFinite(val)) continue;
+    const ms = parsePeriodEndMs(cols[i]);
+    if (ms !== null) {
+      if (ms >= bestMs) {
+        bestMs = ms;
+        bestVal = val;
+      }
+    } else if (bestVal === null) {
+      bestVal = val;
+    }
+  }
+  return bestVal;
+}
+
+/**
+ * Computes current trailing EV/EBITDA = (Market Cap + Latest Borrowings) ÷ TTM Operating Profit.
+ * Returns null for banks/NBFCs, missing inputs, or out-of-range ratios.
+ */
+export function computeTrailingEvEbitda(peer: CompanyPeerData): number | null {
+  if (isBankOrFinancePeer(peer)) return null;
+  const mcapCr = peer.screener.topRatios.marketCapCr;
+  const baseline = getLatestTtmBaseline(peer);
+  if (mcapCr === null || !Number.isFinite(mcapCr) || mcapCr <= 0) return null;
+  if (
+    baseline.operatingProfit === null ||
+    !Number.isFinite(baseline.operatingProfit) ||
+    baseline.operatingProfit <= 0
+  ) {
+    return null;
+  }
+  const borrowings = getLatestBorrowingsCr(peer);
+  const evCr = mcapCr + Math.max(0, borrowings ?? 0);
+  const ratio = evCr / baseline.operatingProfit;
+  if (!Number.isFinite(ratio) || ratio <= 0 || ratio > 250) return null;
+  return Math.round(ratio * 100) / 100;
+}

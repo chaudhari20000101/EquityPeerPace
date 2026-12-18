@@ -1,5 +1,7 @@
 import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  ChevronDown,
+  ChevronRight,
   Download,
   ExternalLink,
   FileCode2,
@@ -58,6 +60,7 @@ import {
   GuidanceReliabilityHeatmap,
   PeerGuidanceSummaryCard,
 } from './GuidanceReliabilityHeatmap.tsx';
+import { GuidanceScorecardMatrix } from './GuidanceScorecardMatrix.tsx';
 import { GuidanceDriftChart } from './GuidanceDriftChart.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
 import { exportGuidanceToPdf } from '../utils/guidancePdfExport.ts';
@@ -126,9 +129,12 @@ interface GuidanceSectionProps {
   onLoadSnapshots?: (ticker: string) => void;
   onRestoreSnapshot?: (ticker: string, snapshotId: string) => void;
   isAdmin?: boolean;
+  isCollapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
 type WorkbenchTab = 'ranges' | 'drivers' | 'revisions';
+type GuidanceOverviewMode = 'cards' | 'scorecard';
 type BasisFilter = 'all' | 'direct' | 'estimated';
 
 const SECTOR_LABELS: Record<GuidanceDriverSector, string> = {
@@ -318,11 +324,14 @@ export function GuidanceSection({
   onLoadSnapshots,
   onRestoreSnapshot,
   isAdmin = false,
+  isCollapsed = false,
+  onToggleCollapse,
 }: GuidanceSectionProps) {
   const { isDark } = useTheme();
   const activePeer =
     peers.find((p) => p.ticker === focalTicker) ?? peers[0] ?? null;
 
+  const [overviewMode, setOverviewMode] = useState<GuidanceOverviewMode>('cards');
   const [activeTab, setActiveTab] = useState<WorkbenchTab>('ranges');
   const [basisFilter, setBasisFilter] = useState<BasisFilter>('all');
   const [showAddRangeForm, setShowAddRangeForm] = useState(false);
@@ -660,46 +669,114 @@ export function GuidanceSection({
     <section
       id="guidance"
       aria-label="Management guidance range tracker and revision workbench"
-      className="space-y-4 scroll-mt-20"
+      className="space-y-4 scroll-mt-28"
     >
       {/* Section Header */}
-      <div>
-        <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
-          Management Guidance &amp; Revision Tracker
-        </h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          Track Low / Mid / High ranges (past 4 quarters vs. actuals &amp; up to 3 years forward),
-          4-quarter reliability heatmaps, actual-vs-midpoint drift trends, unit drivers, and Q1→Q4
-          revision trails · Saved in shared Turso/SQLite DB (manual &amp; document entries preserved on AI refetch)
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div className="flex items-start gap-2 min-w-0">
+          {onToggleCollapse && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              data-testid="collapse-section-guidance-btn"
+              aria-expanded={!isCollapsed}
+              title={isCollapsed ? 'Expand Guidance section' : 'Collapse Guidance section'}
+              className="mt-0.5 p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer shrink-0"
+            >
+              {isCollapsed ? (
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+            </button>
+          )}
+          <div className="min-w-0">
+            <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
+              Management Guidance &amp; Revision Tracker
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {isCollapsed
+                ? `Collapsed · ${peers.length} ${peers.length === 1 ? 'peer' : 'peers'} (${
+                    Object.keys(guidanceByTicker).filter((t) =>
+                      peers.some((p) => p.ticker === t && (guidanceByTicker[t]?.entries.length ?? 0) > 0),
+                    ).length
+                  } guided)`
+                : 'Track Low / Mid / High ranges (past 4 quarters vs. actuals & up to 3 years forward), 4-quarter reliability heatmaps, actual-vs-midpoint drift trends, unit drivers, and Q1→Q4 revision trails'}
+            </p>
+          </div>
+        </div>
+
+        {!isCollapsed && (
+          <div
+            className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md self-start sm:self-auto shrink-0"
+            role="group"
+            aria-label="Guidance peer comparison view mode"
+          >
+            <button
+              type="button"
+              data-testid="guidance-view-cards-btn"
+              onClick={() => setOverviewMode('cards')}
+              className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors cursor-pointer whitespace-nowrap ${
+                overviewMode === 'cards'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              Peer Cards
+            </button>
+            <button
+              type="button"
+              data-testid="guidance-view-scorecard-btn"
+              onClick={() => setOverviewMode('scorecard')}
+              className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors cursor-pointer whitespace-nowrap ${
+                overviewMode === 'scorecard'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              Cross-Peer Scorecard
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Peer Guidance Cards with Mini 4-Quarter Reliability Heatmaps */}
-      <div
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
-        role="tablist"
-        aria-label="Select company guidance card"
-        data-testid="peer-guidance-cards-grid"
-      >
-        {peers.map((peer, idx) => {
-          const heatmap = heatmapByTicker[peer.ticker];
-          const entryCount = guidanceByTicker[peer.ticker]?.entries.length ?? 0;
-          return (
-            <PeerGuidanceSummaryCard
-              key={peer.ticker}
-              peer={peer}
-              peerColor={getPeerColor(idx, isDark)}
-              entryCount={entryCount}
-              heatmap={heatmap}
-              isSelected={peer.ticker === activePeer.ticker}
-              onSelect={() => onFocusPeer(peer.ticker)}
+      {!isCollapsed && (
+        <>
+          {overviewMode === 'scorecard' ? (
+            <GuidanceScorecardMatrix
+              peers={peers}
+              guidanceByTicker={guidanceByTicker}
+              focalTicker={activePeer.ticker}
+              onFocusPeer={onFocusPeer}
+              onOpenGuidanceTrail={onOpenGuidanceTrail}
             />
-          );
-        })}
-      </div>
+          ) : (
+            <div
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
+              role="tablist"
+              aria-label="Select company guidance card"
+              data-testid="peer-guidance-cards-grid"
+            >
+              {peers.map((peer, idx) => {
+                const heatmap = heatmapByTicker[peer.ticker];
+                const entryCount = guidanceByTicker[peer.ticker]?.entries.length ?? 0;
+                return (
+                  <PeerGuidanceSummaryCard
+                    key={peer.ticker}
+                    peer={peer}
+                    peerColor={getPeerColor(idx, isDark)}
+                    entryCount={entryCount}
+                    heatmap={heatmap}
+                    isSelected={peer.ticker === activePeer.ticker}
+                    onSelect={() => onFocusPeer(peer.ticker)}
+                  />
+                );
+              })}
+            </div>
+          )}
 
-      {/* Main Workbench Card */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md overflow-hidden">
+          {/* Main Workbench Card */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md overflow-hidden">
         {/* Top Action & Credibility Strip */}
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-slate-50/50 dark:bg-slate-800/40">
           <div className="min-w-0">
@@ -2252,6 +2329,8 @@ export function GuidanceSection({
           </div>
         )}
       </div>
+        </>
+      )}
     </section>
   );
 }

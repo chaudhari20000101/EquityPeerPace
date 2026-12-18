@@ -30,6 +30,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidTickerId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 40 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
@@ -173,6 +177,97 @@ service cloud.firestore {
         && data.grantedAt is timestamp;
     }
 
+    function isValidUserResearchState(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'customMetrics',
+          'savedLayouts',
+          'collapsedSections',
+          'showChartEvents',
+          'promptPrefs',
+          'scenarioOverrides',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'customMetrics',
+          'savedLayouts',
+          'collapsedSections',
+          'showChartEvents',
+          'promptPrefs',
+          'scenarioOverrides',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.customMetrics is list
+        && data.customMetrics.size() <= 30
+        && (data.customMetrics.size() == 0 || data.customMetrics[0] is map)
+        && data.savedLayouts is list
+        && data.savedLayouts.size() <= 30
+        && (data.savedLayouts.size() == 0 || data.savedLayouts[0] is map)
+        && data.collapsedSections is map
+        && data.collapsedSections.keys().size() <= 8
+        && data.showChartEvents is bool
+        && data.promptPrefs is map
+        && data.promptPrefs.keys().size() <= 8
+        && data.scenarioOverrides is map
+        && data.scenarioOverrides.keys().size() <= 200
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserStockThesis(data, userId, tickerId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'tickerId',
+          'ticker',
+          'conviction',
+          'stance',
+          'thesis',
+          'catalysts',
+          'risks',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'tickerId',
+          'ticker',
+          'conviction',
+          'stance',
+          'targetBuyPrice',
+          'targetExitPrice',
+          'thesis',
+          'catalysts',
+          'risks',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.tickerId is string
+        && isValidTickerId(data.tickerId)
+        && data.tickerId == tickerId
+        && data.ticker is string
+        && data.ticker.size() >= 1
+        && data.ticker.size() <= 24
+        && data.conviction is string
+        && data.conviction in ['High', 'Medium', 'Low', 'Watchlist', 'None']
+        && data.stance is string
+        && data.stance in ['Bullish', 'Neutral', 'Bearish']
+        && (!('targetBuyPrice' in data) || data.targetBuyPrice == null || (data.targetBuyPrice is number && data.targetBuyPrice >= 0 && data.targetBuyPrice <= 10000000))
+        && (!('targetExitPrice' in data) || data.targetExitPrice == null || (data.targetExitPrice is number && data.targetExitPrice >= 0 && data.targetExitPrice <= 10000000))
+        && data.thesis is string
+        && data.thesis.size() <= 4000
+        && data.catalysts is string
+        && data.catalysts.size() <= 2000
+        && data.risks is string
+        && data.risks.size() <= 2000
+        && data.updatedAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Collection Rules
     // -------------------------------------------------------------------------
@@ -297,6 +392,68 @@ service cloud.firestore {
         && incoming().grantedAt == request.time;
       allow update: if false;
       allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 5. Per-User Research State (Custom Ratios, Saved Layouts, Scenarios, Prompt Prefs, Collapsed Panels)
+    match /userResearch/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserResearchState(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserResearchState(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'customMetrics',
+          'savedLayouts',
+          'collapsedSections',
+          'showChartEvents',
+          'promptPrefs',
+          'scenarioOverrides',
+          'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+
+      // 5a. Per-Stock Thesis Notes Subcollection (Owner-isolated; zero get() in list)
+      match /theses/{tickerId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidTickerId(tickerId) && isOwner(userId);
+        allow list: if isSignedIn() && isOwner(userId);
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidTickerId(tickerId)
+          && isOwner(userId)
+          && isValidUserStockThesis(incoming(), userId, tickerId)
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidTickerId(tickerId)
+          && isOwner(userId)
+          && isValidUserStockThesis(incoming(), userId, tickerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().tickerId == existing().tickerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'ticker',
+            'conviction',
+            'stance',
+            'targetBuyPrice',
+            'targetExitPrice',
+            'thesis',
+            'catalysts',
+            'risks',
+            'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidTickerId(tickerId)
+          && isOwner(userId);
+      }
     }
   }
 }

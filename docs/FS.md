@@ -1,7 +1,7 @@
 # EquityPeerPace — Functional Specification (FS)
 
 **Document ID:** EPP-FS-001  
-**Version:** 2.3  
+**Version:** 2.5  
 **Product:** EquityPeerPace  
 **Audience:** Product Owners, Engineers, QA Reviewers
 
@@ -9,13 +9,15 @@
 
 ## 1. Navigation & Workspace Shell
 
-EquityPeerPace operates as a single-page analytical workbench structured around a sticky three-zone Top Bar, a workspace control bar (`PeerBasketBar`), an optional landing/launcher view (`PeerStudyLauncher`), and four vertically sequenced analytical sections:
+EquityPeerPace operates as a single-page analytical workbench structured around a sticky three-zone Top Bar, a sticky **Quick Section Jump Bar** (`SectionJumpBar`, `sticky top-14 z-20`), a workspace control bar (`PeerBasketBar`), an optional landing/launcher view (`PeerStudyLauncher`), and four collapsible, vertically sequenced analytical sections:
 
 | Top Bar Zone | Elements | Behavior |
 | :--- | :--- | :--- |
 | **Left (Brand)** | `EquityPeerPace` wordmark | Returns directly to Landing Page (`Home`), closes open modals/drawers, and scrolls to `#top` |
 | **Center (Navigation)** | `Home` · `Charts` · `Peer Matrix` · `Guidance` · `Financials` · `Docs` | `Home` (always visible on mobile & desktop) returns to `PeerStudyLauncher`; `Charts`, `Peer Matrix`, `Guidance`, and `Financials` remain hidden until a peer study is loaded (`peerCount > 0`), and clicking any of them from `Home` exits the launcher and smooth-scrolls to that section; `Docs` opens the in-app Documentation Viewer Modal |
 | **Right (Auth, Feedback, Admin, Theme & CTA)** | `Guest · Sign In` / User Avatar Chip (`Sign Out`) · `Feedback` · `Admin` *(with Inbox badge)* / `Setup Admin` · `Light / Dark` · `Extract Guidance` | Google Sign-In & Sign-Out (sign-out returns automatically to `Home`); Community Feedback / Roadmap / Stock Queue modal; Admin DB/refetch & Inbox modal; Light/Dark toggle; server-side AI guidance extraction across loaded peers |
+
+- **Quick Section Jump Bar (`SectionJumpBar`) & Collapsible Section Panels:** Inside an active study, a sticky bar directly beneath the Top Bar displays jump pills for **Charts**, **Peer Matrix**, **Guidance**, and **Financials** with live item counts, scroll-spy active highlighting, auto-expand on jump (`scroll-mt-28`), and global **Expand All / Collapse All** controls. Section collapse states persist locally (`equitypeerpace.collapsedSections.v1`).
 
 ---
 
@@ -68,10 +70,14 @@ EquityPeerPace operates as a single-page analytical workbench structured around 
 
 ## 3. Multi-Pane Synchronized Charts (`#charts`)
 
-- **Sector-Adaptive 24-Metric Default Stack:** Opens with up to **24 full-width synchronized panes** ordered across 7 categories (**Stock Price**, **Quarterly Results**, **Balance Sheet**, **Cash Flows**, **Ratios**, **Shareholding Pattern**, **Quarterly Valuation**), automatically hiding bank-only NPA panes for non-bank baskets and non-bank-only panes (`CWIP`, `Inventory Days`, `EV/EBITDA`) for pure banks, paired with a numbered **Pane Quick-Jump Strip** and **Reset Defaults**.
+- **Sector-Adaptive 24-Metric Default Stack:** Opens with up to **24 full-width synchronized panes** ordered across 7 categories (**Stock Price**, **Quarterly Results**, **Balance Sheet**, **Cash Flows**, **Ratios**, **Shareholding Pattern**, **Quarterly Valuation**), automatically hiding bank-only NPA panes for non-bank baskets and non-bank-only panes (`CWIP`, `Inventory Days`, `EV/EBITDA`) for pure banks, paired with a numbered **Pane Quick-Jump Strip**, per-pane **Minimize / Expand** controls, and **Reset Defaults**.
+- **Historical Valuation Bands (`Bands: On/Off`):** Overlays horizontal **Median (`P50`)**, **`+1σ`**, and **`-1σ`** `ReferenceLine` bands plus a compact readout strip (`Curr`, `Med`, `-1σ`, `+1σ`, `Z-score`) on supported valuation panes (`hist_pe`, `val_q_pe`, `val_q_ev_ebitda`, `val_q_pb`, `val_q_mcap_sales`, `val_fwd_pe`, `val_fwd_ev_ebitda`).
+- **Custom Formula Ratios (`Custom Ratio` Modal):** Builds user-defined derived ratios using a safe recursive-descent AST arithmetic parser (zero `eval`/`new Function`) with quick-start templates, searchable built-in metric chips, live peer preview, and automatic `isStepSeries` inference. Saved ratios appear under a **Custom Ratios** category across chart selectors, PDF exports, and HTML snapshots (`equitypeerpace.customMetrics.v1`).
+- **Saved Chart Layouts (`Layouts` Popover):** Switches quickly between built-in institutional presets (**Valuation vs. Growth**, **Cash & Capital Efficiency**, **Valuation Multiples & Debt**) and user-saved custom pane stacks/toggles persisted locally (`equitypeerpace.chartLayouts.v1`).
+- **Inline Earnings & Guidance Revision Events (`Events: On/Off`):** Plots vertical dashed event pins aligned to exact visible weekly timeline dates for earnings releases and guidance revisions (`↑`, `↓`, `↔`, `→`) with contextual hover details inside `ChartTooltipContent` (`equitypeerpace.chartEvents.v1`).
 - **Searchable Metric Selector, Hover Guides & Keyboard Navigation:** Grouped `<optgroup>`-style `MetricSelectorDropdown` with live search, full keyboard navigation (`ArrowDown`/`ArrowUp`, `PageDown`/`PageUp`, `Home`/`End`, `Enter`, `Escape`), hover/focus **Metric Guide Popups** (**What**, **Peer check**, **Direction**), and a persistent `(i)` info trigger.
 - **Derived Formula Transparency & Default Zoom:** Inline **"How it's derived"** banners appear strictly on derived TTM and Valuation panes (yearly valuation duplicates removed). Initial X-axis zoom defaults to the **last 13 quarters through next 4 quarters**, alongside `1Y`/`3Y`/`5Y` timeframes, **Fair Comparison (0% Indexed)**, **Multi Y-Axis (Fit Peers)**, **+45-day Reporting Lag**, Solo focus, and clickable guidance overlays.
-- **Cross-Device User Chart Settings Sync:** Signed-in Google users automatically sync `timeframe`, `fairComparison`, `multiYAxis`, `reportingLagEnabled`, `showGuidanceOverlay`, and ordered `paneMetrics` to `/userSettings/{uid}` in Firestore.
+- **Cross-Device User Chart Settings & Research State Sync:** Signed-in Google users automatically sync `timeframe`, `fairComparison`, `multiYAxis`, `reportingLagEnabled`, `showGuidanceOverlay`, and ordered `paneMetrics` to `/userSettings/{uid}`, plus `customMetrics`, `savedLayouts`, `collapsedSections`, `showChartEvents`, `promptPrefs`, and `scenarioOverrides` to `/userResearch/{uid}` in Firestore (debounced `1000ms` writes, one-time local-to-cloud seeding, and live `localStorage` mirroring).
 - **Vector PDF Export (`Export PDF`):** Exports multi-page **A4 Landscape PDF** (`EquityPeerPace_Charts_<TICKERS>_<YYYY-MM-DD>.pdf`, 2 panes/page) via pure `jsPDF` vector primitives preserving Page 1 executive summary, all active filters, derivation notes, latest peer values, and guidance overlays.
 
 ---
@@ -80,7 +86,12 @@ EquityPeerPace operates as a single-page analytical workbench structured around 
 
 ### 4.1 Tabbed Section Header & Global Actions
 - **View Tabs (`role="tablist"`):**
-  - **`Metrics & Radar`:** Responsive split layout (`7/12` Metrics Table + `5/12` Fundamental Strength Radar on desktop; stacked vertically below `1024px`).
+  - **`Metrics & Radar`:** Responsive split layout (`7/12` Metrics Table + `5/12` Fundamental Strength Radar on desktop; stacked vertically below `1024px`). Now includes subtle inline conviction badges (`H` / `M` / `L` / `W`) beside peer tickers when set in **Thesis & Memo**.
+  - **`Valuation vs Growth`:** Interactive Recharts scatter quadrant mapping valuation vs. growth/profitability across active peers with bubble sizing, median crosshairs, presets, and CSV export.
+  - **`Bull / Base / Bear`:** Interactive forward valuation scenario table with `Forward P/E` and `Forward EV/EBITDA` modes, inline editable overrides synced to Firestore per user (`Cloud synced` / `Syncing…` / `Sync error` status), CMP-vs-range visual bars, Risk/Reward ratios, CSV export, and landscape PDF export.
+  - **`Relative Ratio`:** Historical `Stock A ÷ Stock B` valuation ratio chart (**P/E**, **EV/EBITDA**, **P/B**, **MCap/Sales**) with A↔B swap, `1Y`/`3Y`/`5Y`/`All` lookbacks, `Median` / `±1σ` / `1.0x` parity lines, Z-score & `% vs Median` summary strip, reporting-lag alignment, and CSV export.
+  - **`Cash & WC`:** Sortable latest-FY cash conversion and working capital efficiency table (`CFO`, `Capex*`, `FCF`, `CFO/EBITDA %`, `CFO/PAT %`, `3Y Avg CFO/PAT`, `FCF/PAT %`, `Debtor`, `Inventory`, `Payable`, `CCC` with YoY Δ, `WC Days`), peer `CFO/PAT %` vs `FCF/PAT %` bar benchmark, focal stock multi-year CFO/Capex/FCF + CCC trend chart, and CSV export.
+  - **`Thesis & Memo`:** Conviction tracker, Buy Zone / Exit Target alerts, structured qualitative notes synced per ticker to Firestore (`/userResearch/{uid}/theses/{tickerId}` with status badge), live context strip, basket CSV export, and per-stock A4 Research Memo PDF export.
   - **`Correlation Matrix`:** Full-width D3 historical weekly price correlation heatmap + Basket Co-Movement panel.
 - **Header Toolbar Actions:**
   - **`Heatmap` Toggle** *(Metrics & Radar tab)*: Color-codes numerical matrix cells by basket-relative percentile rank across 5 accessible tiers (`Bottom 0–19th`, `Low 20–39th`, `Mid 40–59th`, `High 60–79th`, `Top 80–100th`) with an explanatory legend footer. **P/E** is inverted (`lower is cheaper` = greener), **ROCE / ROE** blends both percentiles, **CMP (₹)** remains unshaded, and ties receive identical mid-rank percentiles. Disabled when `< 2` peers are active.
@@ -112,21 +123,44 @@ EquityPeerPace operates as a single-page analytical workbench structured around 
   - Hovering any cell illuminates its crosshair row & column (`opacity: 1` while dimming off-crosshair cells to `0.45`), highlights axis labels, and updates the live **Hover Readout** (`TICKER_A × TICKER_B · Strength · Xw · r`). Clicking any cell or label focuses that company across the workbench.
 - **Basket Co-Movement Panel:** Displays **Most Correlated Pair**, **Best Diversifier (Least Correlated)**, **Basket Average Correlation** (`validPairs / totalPairs`), and the continuous diverging legend bar.
 
+### 4.4 Valuation vs. Growth Scatter Quadrant (`ValuationGrowthScatter`)
+- **Axis & Preset Controls:** Supports **15 selectable X/Y metrics** spanning Valuation, Growth, and Profitability plus **5 one-click presets** (`P/E vs Sales YoY`, `Fwd P/E vs Guided Sales`, `EV/EBITDA vs OPM %`, `P/B vs ROE %`, `P/E vs 3Y PAT CAGR`).
+- **Quadrants & Bubble Sizing:** Plots `sqrt(Market Cap)`-scaled bubbles divided by basket median crosshairs into four labeled quadrants (e.g., `Cheap & High Growth`, `Expensive & High Growth`, `Cheap & Low Growth`, `Expensive & Low Growth`), shows omitted tickers with reason readouts when data is missing, focuses clicked peers across the workspace, and exports visible coordinates via **CSV** (`equitypeerpace-scatter-<tickers>.csv`).
+
+### 4.5 Bull / Base / Bear Forward Valuation Scenarios (`ScenarioValuationTable`)
+- **Modes (`Forward P/E` | `Forward EV/EBITDA`):** Projects Bear, Base, and Bull target prices pre-filled from management guidance (with 3Y historical CAGR fallback), automatically excluding banks/NBFCs in `Forward EV/EBITDA` mode.
+- **Inline Overrides, Sync & Visual Output:** Allows inline editing of growth `%` and exit multiple overrides (`equitypeerpace.scenarios.v1` + debounced Firestore `/userResearch/{uid}` sync with status badge), displays a **CMP vs. Bear–Base–Bull range bar**, calculates **Risk/Reward ratio**, includes per-row/all reset controls, and exports both **CSV** (`equitypeerpace-scenarios-<mode>-<tickers>.csv`) and landscape **PDF** (`equitypeerpace-scenarios-<mode>-<tickers>.pdf`).
+
+### 4.6 Relative Valuation Ratio Chart (`RelativeValuationChart`)
+- **Pair Selection & Metrics:** Select Stock A (Numerator) and Stock B (Denominator) with a 1-click **Swap A↔B** button across **P/E**, **EV/EBITDA**, **P/B**, and **MCap/Sales** over `1Y`, `3Y`, `5Y`, or `All` lookback windows aligned with active reporting lag (`+45d` or `0d`).
+- **Bands, Readout & Export:** Renders a Recharts `LineChart` with `Median`, `+1σ`, `-1σ`, and `1.0x` parity reference lines, a KPI summary strip (`Current`, `Median`, `-1σ / +1σ`, `Z-Score`, `% vs Median`, rich/cheap verdict), detailed hover tooltips, single-stock / bank-EBITDA guards, and **CSV Export**.
+
+### 4.7 Cash Conversion & Working Capital Efficiency (`CashConversionPanel`)
+- **Sortable Table & Bank Handling:** Extracts annual FY Screener.in rows (`CFO`, `Capex*` via explicit cash flow row or Δ Fixed Assets + CWIP, `FCF`, `CFO/EBITDA %`, `CFO/PAT %`, `3Y Avg CFO/PAT`, `FCF/PAT %`, `Debtor`, `Inventory`, `Payable`, `CCC` with YoY Δ badge, `WC Days`), excluding banks/NBFCs from WC cycle benchmarks.
+- **Charts & Export:** Pairs a **Cash Conversion Benchmark** grouped bar chart (`CFO/PAT %` vs `FCF/PAT %`) with a click-to-focus **Multi-Year Cash Flow & CCC Trend** `ComposedChart` (`CFO`, `Capex`, `FCF` bars + `CCC Days` right-axis line) and **CSV Export**.
+
+### 4.8 Thesis & Research Memo (`ThesisMemoPanel`)
+- **Conviction & Price Targets:** Tracks per-stock **Conviction** (`High` / `Medium` / `Low` / `Watchlist` / `None`), **Stance** (`Bullish` / `Neutral` / `Bearish`), **Buy Zone**, and **Exit Target** with live `%` distance to CMP (`equitypeerpace.thesis.v1` + debounced per-ticker Firestore `/userResearch/{uid}/theses/{tickerId}` sync with `Cloud synced` / `Syncing…` / `Sync error` status).
+- **Qualitative Notes & Exports:** Provides structured editors for **Core Thesis**, **Key Catalysts**, and **Key Risks** alongside a live Scenario & Guidance context strip, **Basket CSV Export** (`equitypeerpace-thesis-<tickers>.csv`), and one-page per-stock **Research Memo PDF** export (`equitypeerpace-memo-<ticker>.pdf` via `jsPDF`).
+
 ---
 
 ## 5. Management Guidance Workbench (`#guidance`)
 
-### 5.1 Peer Guidance Summary Cards & Dynamic Reliability Heatmap
-- **Summary Cards:** Selectable peer cards showing 4-quarter color-coded badge strips (`In-Range`, `Beat`, `Missed`, `Mixed`, `Untracked`), overall reliability tier (`High`, `Moderate`, `Low`, `Unrated`), and AI guidance fetch date.
+### 5.1 Peer Guidance Summary Cards, Cross-Peer Scorecard & Dynamic Reliability Heatmap
+- **View Switcher (`Peer Cards` | `Cross-Peer Scorecard`):**
+  - **`Peer Cards`:** Selectable peer cards showing 4-quarter color-coded badge strips (`In-Range`, `Beat`, `Missed`, `Mixed`, `Untracked`), overall reliability tier (`High`, `Moderate`, `Low`, `Unrated`), and AI guidance fetch date.
+  - **`Cross-Peer Scorecard` (`GuidanceScorecardMatrix`):** Side-by-side accountability matrix across all active peers displaying Reliability Tier, Hit Rate %, Beat/In-Range/Miss counts, Avg Drift %, Management Style, per-metric verdict cells (`Sales`, `OPM %`, `EBITDA`, `PAT`, `EPS`), clickable 4Q history strip opening `GuidanceTrailDrawer`, Forward Sales target + net revision arrow, metric/verdict filters, and column sorting.
 - **Dynamic 4-Quarter Reliability Heatmap:** Always displays the 4 core P&L metrics (`Sales / Revenue`, `OPM / NIM %`, `Net Profit (PAT)`, `EPS`) across the last 4 reported quarters, and **dynamically appends** any active expanded metrics (`EBITDA`, `Capex`, `Borrowings`, `Gross NPA %`, `Net NPA %`, `Inventory Days`) when entries exist. Estimated cells display an `Est.` cue. Clicking evaluated cells opens the Revision Trail Drawer; clicking untracked cells pre-fills **Add Range**.
 
 ### 5.2 4-Quarter Guidance Drift Trend Chart
 - Plots actual vs. midpoint delta (`((Actual - Guided Midpoint) / |Guided Midpoint|) × 100`) around a dashed `0%` baseline with automatic direction-aware inversion for lower-is-better metrics (`Borrowings`, `Gross/Net NPA %`, `Inventory Days`), dynamic metric toggles, and bias badges (`Conservative`, `Aligned`, `Aggressive`, `Unrated`).
 
-### 5.3 Direct vs. Estimated Basis, H1/H2 Normalization, Trails & Snapshot Archives
+### 5.3 Direct vs. Estimated Basis, H1/H2 Mapping, Sector LLM Prompts & Snapshot Archives
 - **Grouped 10-Metric Selector & Units:** Supports `YoY Growth %`, `Margin / Ratio %`, `Absolute ₹ Cr`, `EPS ₹`, and `Days`, plus qualitative phrase auto-parsing (`"mid-teens"` → `14–16%`).
 - **Direct vs. Estimated Basis & H1/H2 Mapping:** Tag entries/revisions `Direct` or `Estimated` with `Derivation Basis`, filterable via `All · Direct · Estimated`. `H1 FYxx` / `H2 FYxx` targets normalize automatically onto their ending quarter (`Sep` / `Mar`) as estimated quarterly entries aligned with +45-day reporting lag.
-- **Origin-Aware Non-Destructive Merge & Snapshot Restore:** Entries record origin (`ai_web`, `manual`, `document`), structured `Speaker Name`, `Designation`, and 7 disclosure source types. AI guidance refetches archive prior snapshots into **Snapshot History**, enabling administrators to preview and restore earlier AI versions anytime without overwriting `manual` or `document` entries.
+- **Sector-Specific External LLM Prompt Templates (`ExternalLlmPromptModal`):** Generates deep-research prompts using **Auto-Detect** or **10 Indian equity sector archetypes** (adding `Pharma, APIs & Hospitals`, `FMCG & Consumer Staples`, `Auto & Auto Ancillaries`, and `Infra, Power & Capital Goods`) with toggles for `2Y`/`3Y` horizon, `Allow simple math (Sales × OPM)`, `Include last 4Q Promise vs Delivery`, and optional custom analyst focus notes persisted in `equitypeerpace.promptPrefs.v1` and synced per signed-in user to `/userResearch/{uid}`.
+- **Origin-Aware Non-Destructive Merge & Snapshot Archives:** Entries record origin (`ai_web`, `manual`, `document`), structured `Speaker Name`, `Designation`, and 7 disclosure source types. AI guidance refetches archive prior snapshots into **Snapshot History**, enabling administrators to preview and restore earlier AI versions anytime without overwriting `manual` or `document` entries.
 - **Structured Guidance & Revision History PDF Export (`PDF`):** Alongside `JSON` export and `Import`, clicking **`PDF`** in the `#guidance` toolbar fetches fresh archived AI snapshots from `/api/stocks/:ticker/guidance/snapshots` and downloads a structured multi-page **A4 Portrait Vector PDF** (`EquityPeerPace_Guidance_<TICKER>_<YYYY-MM-DD>.pdf`) containing Executive Credibility KPIs, Current Guidance Targets & Actual-vs-Promise Ledger, complete Q1→Q4 revision trails, operational unit drivers, archived historical AI snapshots, management commentary, and source citations for the focused company.
 
 ---
@@ -134,6 +168,8 @@ EquityPeerPace operates as a single-page analytical workbench structured around 
 ## 6. Screener Financial Statements (`#financials`)
 
 - Displays clean 1st-level tables for the focused stock across six tabs: **Quarters**, **Profit & Loss**, **Balance Sheet**, **Cash Flow**, **Ratios**, and **Shareholding**.
+- **Growth Toggle (`Abs` | `YoY %` | `QoQ %`):** Computes exact-month quarterly YoY, sequential QoQ, and annual TTM-vs-prior-FY growth percentages, renders basis-point (`pp`) deltas on percentage rows (`OPM %`, `ROCE %`, etc.), handles zero-base division as `NM`, and color-codes positive/negative momentum.
+- **Per-Table CSV Export:** Exports the exact visible statement table in the active mode (`Abs`, `YoY %`, or `QoQ %`) as a downloadable `.csv` file.
 - Automatically appends up to **3 forward projected FY columns** to the Profit & Loss table whenever explicit management or analyst guidance exists.
 
 ---

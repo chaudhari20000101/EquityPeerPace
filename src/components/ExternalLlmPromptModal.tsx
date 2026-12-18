@@ -14,9 +14,59 @@ import {
   buildBatchPeersGuidancePrompt,
   buildSingleStockGuidancePrompt,
   extractPeerPromptContext,
+  getSectorProfileByArchetype,
   parseExternalLlmGuidanceText,
+  SECTOR_TEMPLATE_OPTIONS,
   type ParsedExternalGuidanceResult,
+  type PromptSectorArchetype,
+  type PromptTemplateOptions,
 } from '../utils/guidancePrompt.ts';
+import { useAuth } from '../context/AuthContext.tsx';
+
+const PROMPT_PREFS_STORAGE_KEY = 'equitypeerpace.promptPrefs.v1';
+
+interface SavedPromptPrefs {
+  sectorOverride: PromptSectorArchetype | 'auto';
+  includeSimpleMath: boolean;
+  includePast4Q: boolean;
+  horizonYears: 2 | 3;
+  customFocus: string;
+}
+
+const DEFAULT_PROMPT_PREFS: SavedPromptPrefs = {
+  sectorOverride: 'auto',
+  includeSimpleMath: true,
+  includePast4Q: true,
+  horizonYears: 2,
+  customFocus: '',
+};
+
+function loadPromptPrefs(): SavedPromptPrefs {
+  if (typeof window === 'undefined') return DEFAULT_PROMPT_PREFS;
+  try {
+    const raw = window.localStorage.getItem(PROMPT_PREFS_STORAGE_KEY);
+    if (!raw) return DEFAULT_PROMPT_PREFS;
+    const p = JSON.parse(raw) as Partial<SavedPromptPrefs>;
+    return {
+      sectorOverride: typeof p.sectorOverride === 'string' ? (p.sectorOverride as PromptSectorArchetype | 'auto') : 'auto',
+      includeSimpleMath: p.includeSimpleMath !== false,
+      includePast4Q: p.includePast4Q !== false,
+      horizonYears: p.horizonYears === 3 ? 3 : 2,
+      customFocus: typeof p.customFocus === 'string' ? p.customFocus : '',
+    };
+  } catch {
+    return DEFAULT_PROMPT_PREFS;
+  }
+}
+
+function savePromptPrefs(prefs: SavedPromptPrefs): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PROMPT_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 interface ExternalLlmPromptModalProps {
   isOpen: boolean;
@@ -46,9 +96,62 @@ export function ExternalLlmPromptModal({
   const [copied, setCopied] = useState(false);
   const [rawJsonInput, setRawJsonInput] = useState('');
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
+  const {
+    user,
+    cloudResearchState,
+    cloudResearchLoaded,
+    patchUserResearchStateInCloud,
+  } = useAuth();
+  const [promptPrefs, setPromptPrefs] = useState<SavedPromptPrefs>(() => loadPromptPrefs());
+  const appliedCloudPromptUidRef = useRef<string | null>(null);
+  const promptPatchTimerRef = useRef<number | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!user) {
+      appliedCloudPromptUidRef.current = null;
+      return;
+    }
+    if (!cloudResearchLoaded || !cloudResearchState) return;
+    if (appliedCloudPromptUidRef.current === user.uid) return;
+    appliedCloudPromptUidRef.current = user.uid;
+    const p = cloudResearchState.promptPrefs;
+    const hydrated: SavedPromptPrefs = {
+      sectorOverride: (p.sectorOverride || 'auto') as PromptSectorArchetype | 'auto',
+      includeSimpleMath: p.includeSimpleMath !== false,
+      includePast4Q: p.includePast4Q !== false,
+      horizonYears: p.horizonYears === 3 ? 3 : 2,
+      customFocus: p.customFocus || '',
+    };
+    setPromptPrefs(hydrated);
+    savePromptPrefs(hydrated);
+  }, [user, cloudResearchLoaded, cloudResearchState]);
+
+  useEffect(() => {
+    return () => {
+      if (promptPatchTimerRef.current !== null) {
+        window.clearTimeout(promptPatchTimerRef.current);
+      }
+    };
+  }, []);
+
+  const updatePromptPrefs = (patch: Partial<SavedPromptPrefs>) => {
+    setPromptPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      savePromptPrefs(next);
+      if (user) {
+        if (promptPatchTimerRef.current !== null) {
+          window.clearTimeout(promptPatchTimerRef.current);
+        }
+        promptPatchTimerRef.current = window.setTimeout(() => {
+          void patchUserResearchStateInCloud({ promptPrefs: next });
+        }, 1000);
+      }
+      return next;
+    });
+  };
 
   // Sync defaults whenever the modal opens or target stock changes
   useEffect(() => {
@@ -92,13 +195,31 @@ export function ExternalLlmPromptModal({
     [selectedPeer],
   );
 
+  const activeTemplateOptions = useMemo<PromptTemplateOptions>(
+    () => ({
+      sectorOverride: promptPrefs.sectorOverride,
+      includeSimpleMath: promptPrefs.includeSimpleMath,
+      includePast4Q: promptPrefs.includePast4Q,
+      horizonYears: promptPrefs.horizonYears,
+      customFocus: promptPrefs.customFocus,
+    }),
+    [promptPrefs],
+  );
+
+  const activeSectorLabel = useMemo(() => {
+    if (promptPrefs.sectorOverride !== 'auto') {
+      return getSectorProfileByArchetype(promptPrefs.sectorOverride).label;
+    }
+    return selectedPeerContext?.sectorProfile.label ?? 'Auto-Detect';
+  }, [promptPrefs.sectorOverride, selectedPeerContext]);
+
   const promptText = useMemo(() => {
     if (peers.length === 0) return '';
     if (scope === 'batch' && peers.length > 1) {
-      return buildBatchPeersGuidancePrompt(peers);
+      return buildBatchPeersGuidancePrompt(peers, activeTemplateOptions);
     }
-    return selectedPeer ? buildSingleStockGuidancePrompt(selectedPeer) : '';
-  }, [peers, scope, selectedPeer]);
+    return selectedPeer ? buildSingleStockGuidancePrompt(selectedPeer, activeTemplateOptions) : '';
+  }, [peers, scope, selectedPeer, activeTemplateOptions]);
 
   // Live validation & preview of pasted/uploaded JSON
   const parseState = useMemo<{
@@ -332,6 +453,15 @@ export function ExternalLlmPromptModal({
 
                 <div className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400 leading-relaxed">
                   <span>
+                    Sector:{' '}
+                    <strong className="text-slate-900 dark:text-slate-100">
+                      {activeSectorLabel}
+                    </strong>
+                  </span>
+                  <span className="mx-1.5 text-slate-300 dark:text-slate-600" aria-hidden="true">
+                    ·
+                  </span>
+                  <span>
                     TTM Sales:{' '}
                     <strong className="text-slate-900 dark:text-slate-100">
                       {selectedPeerContext.ttmSalesCr != null
@@ -357,19 +487,96 @@ export function ExternalLlmPromptModal({
                     Window:{' '}
                     <strong className="text-slate-900 dark:text-slate-100">
                       Last {selectedPeerContext.recentQuarters.length}Q +{' '}
-                      {selectedPeerContext.targetForwardYears[0]}–
-                      {selectedPeerContext.targetForwardYears[selectedPeerContext.targetForwardYears.length - 1]}
+                      {selectedPeerContext.primaryForwardYears[0]}–
+                      {selectedPeerContext.primaryForwardYears[1]}
                     </strong>
                   </span>
                 </div>
               </div>
             ) : (
               <div className="text-[11px] font-mono text-slate-600 dark:text-slate-400 leading-relaxed">
-                Batch prompt injects Screener TTM baselines &amp; last 4 quarters for all{' '}
+                Batch prompt injects Screener TTM baselines, sector profiles, &amp; last 4 quarters
+                for all{' '}
                 <strong className="text-slate-900 dark:text-slate-100">{peers.length} loaded peers</strong>:{' '}
                 <span className="text-slate-800 dark:text-slate-200">{peers.map((p) => p.ticker).join(' · ')}</span>
               </div>
             )}
+
+            {/* Sector Template & Prompt Rule Customizer */}
+            <div className="p-2.5 bg-slate-50/90 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 rounded-md space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  htmlFor="llm-prompt-sector-select"
+                  className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap"
+                >
+                  Sector Template:
+                </label>
+                <select
+                  id="llm-prompt-sector-select"
+                  data-testid="llm-prompt-sector-select"
+                  value={promptPrefs.sectorOverride}
+                  onChange={(e) =>
+                    updatePromptPrefs({
+                      sectorOverride: e.target.value as PromptSectorArchetype | 'auto',
+                    })
+                  }
+                  className="h-7 px-2 text-[11px] font-medium bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-1 focus:ring-blue-600"
+                >
+                  {SECTOR_TEMPLATE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="inline-flex items-center p-0.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded ml-auto">
+                  {([2, 3] as const).map((yr) => (
+                    <button
+                      key={yr}
+                      type="button"
+                      onClick={() => updatePromptPrefs({ horizonYears: yr })}
+                      className={`px-2 py-0.5 text-[10px] font-mono font-semibold rounded cursor-pointer ${
+                        promptPrefs.horizonYears === yr
+                          ? 'bg-blue-700 text-white'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      {yr}Y
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-700 dark:text-slate-300">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={promptPrefs.includeSimpleMath}
+                    onChange={(e) => updatePromptPrefs({ includeSimpleMath: e.target.checked })}
+                    className="rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600"
+                  />
+                  <span>Allow simple math (Sales × OPM)</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={promptPrefs.includePast4Q}
+                    onChange={(e) => updatePromptPrefs({ includePast4Q: e.target.checked })}
+                    className="rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600"
+                  />
+                  <span>Include last 4Q Promise vs Delivery</span>
+                </label>
+              </div>
+
+              <input
+                type="text"
+                data-testid="llm-prompt-custom-focus"
+                value={promptPrefs.customFocus}
+                onChange={(e) => updatePromptPrefs({ customFocus: e.target.value })}
+                placeholder="Optional analyst focus (e.g., store expansion payback, USFDA status, co-location racks)"
+                className="w-full h-7 px-2.5 text-[11px] bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-1 focus:ring-blue-600"
+              />
+            </div>
 
             {/* Prompt Monospace Viewer */}
             <textarea
@@ -487,7 +694,7 @@ export function ExternalLlmPromptModal({
               data-testid="llm-paste-json-textarea"
               aria-label="Paste external LLM JSON response"
               placeholder={
-                'Paste the full LLM response here (```json ... ``` blocks are automatically extracted), or click Upload .json above.\n\nSupports:\n• Single-stock JSON ({ "ticker": "TRENT", "entries": [...], "drivers": [...] })\n• Batch multi-stock JSON ({ "schemaVersion": 2, "guidanceByTicker": { ... } })\n• Array of stock objects ([ { "ticker": "TRENT", ... } ])'
+                'Paste the LLM response here (```json ... ``` blocks are extracted automatically), or click Upload .json above.\n\nSupports compact & full formats:\n• Compact single-stock ({ "ticker": "BSE", "sources": [{ "id": "s1", ... }], "entries": [{ "metric": "sales", "period": "FY27E", "src": "s1", ... }] })\n• Batch multi-stock ({ "guidanceByTicker": { ... } } or [ { "ticker": "...", ... } ])\n• Legacy PeerLens v2 JSON exports'
               }
               rows={11}
               className="w-full min-h-[200px] p-3 font-mono text-[11px] leading-relaxed text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-md resize-y focus:outline-none focus:ring-2 focus:ring-blue-600"
@@ -498,15 +705,15 @@ export function ExternalLlmPromptModal({
               {!rawJsonInput.trim() ? (
                 <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-md text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                   <div className="font-semibold text-slate-800 dark:text-slate-200 mb-1">
-                    Resilient Normalization &amp; Non-Destructive Merge
+                    Primary-Source Citations &amp; Non-Destructive Merge
                   </div>
-                  Supports all 10 fundamental metrics (Sales, OPM, EBITDA, PAT, EPS, Capex,
-                  Borrowings, Gross/Net NPA, Inventory Days),{' '}
+                  Accepts compact JSON (<code className="font-mono text-[11px] text-slate-800 dark:text-slate-200">src</code>{' '}
+                  source IDs, flat entries, omitted defaults) and full revision-trail payloads. Verifies
+                  primary disclosure URLs,{' '}
                   <code className="font-mono text-[11px] text-slate-800 dark:text-slate-200">direct</code>{' '}
                   vs.{' '}
                   <code className="font-mono text-[11px] text-slate-800 dark:text-slate-200">estimated</code>{' '}
-                  basis, H1/H2 end-quarter mapping, and structured speaker attribution. Existing
-                  manual records and revision trails are merged rather than overwritten.
+                  math, and feeds Forward P/E &amp; EV/EBITDA multiples automatically.
                 </div>
               ) : parseState.error ? (
                 <div
@@ -569,7 +776,9 @@ export function ExternalLlmPromptModal({
 
                           <div className="font-mono tabular-nums text-[11px] text-slate-700 dark:text-slate-300 whitespace-nowrap">
                             {item.historicalEntryCount} past · {item.forwardEntryCount} fwd ·{' '}
-                            {item.revisionCount} rev · {item.driverCount} drivers
+                            {item.directCount} direct
+                            {item.estimatedCount > 0 ? ` · ${item.estimatedCount} math` : ''} ·{' '}
+                            {item.driverCount} drv · {item.verifiedCitationCount} cited
                           </div>
                         </div>
                       );
@@ -592,9 +801,8 @@ export function ExternalLlmPromptModal({
         {/* Footer Action Bar */}
         <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="text-[11px] text-slate-500 dark:text-slate-400">
-            Imported guidance merges non-destructively into chart overlays (P&amp;L, Capex,
-            Borrowings, NPA, Inventory Days), Q1→Q4 revision trails, and Screener P&amp;L Low–High
-            projections immediately.
+            Imported guidance merges non-destructively into chart overlays, Forward P/E &amp; EV/EBITDA
+            multiples, Q1→Q4 revision trails, and Screener projections immediately.
           </div>
 
           <div className="flex items-center gap-2 shrink-0">

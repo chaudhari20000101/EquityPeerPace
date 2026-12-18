@@ -7,6 +7,7 @@ import type {
 } from '../types/financial.ts';
 import {
   PEER_MATRIX_CSV_HEADERS,
+  buildPeerMatrixCsvRows,
   escapeCsvCell,
   generatePeerMatrixCsv,
   getPeerMatrixCsvFilename,
@@ -183,15 +184,103 @@ test('generatePeerMatrixCsv exports complete financial metrics and credibility g
   assert.equal(lines.length, 3, 'Should contain header + 2 peer rows');
   assert.equal(lines[0], PEER_MATRIX_CSV_HEADERS.join(','));
 
-  // Row 1: TRENT (note quoted company name with comma)
+  // Row 1: TRENT (note quoted company name with comma; unguided -> trailing EV/EBITDA = 185000/2688 = 68.82)
   assert.ok(lines[1].startsWith('TRENT,"Trent Ltd, Tata Group",consolidated,185000,5200.5,'));
+  assert.ok(lines[1].includes(',68.82,,,,'));
   assert.ok(lines[1].includes(',16800,2688,16,1512,42,31.2,28.4,'));
   // Guided sales range + credibility columns at end
   assert.ok(lines[1].endsWith(',25,27.5,30,raised,3/4,75,Conservative,2026-11-29'));
 
-  // Row 2: VMART (null P/E & ROE become blank CSV cells, no guidance -> blank credibility cells)
-  assert.ok(lines[2].startsWith('VMART,V-Mart Retail Ltd,consolidated,7400,3750,4500,3000,,210.5,0.45,3220,290,9,96.6,48.3,8.5,,'));
+  // Row 2: VMART (null P/E, EV/EBITDA = 7400/290 = 25.52, null ROE)
+  assert.ok(lines[2].startsWith('VMART,V-Mart Retail Ltd,consolidated,7400,3750,4500,3000,,25.52,,,,210.5,0.45,3220,290,9,96.6,48.3,8.5,,'));
   assert.ok(lines[2].endsWith(',,,,,,,2026-11-29'));
+
+  const trentGuidedRows = buildPeerMatrixCsvRows([trent, vmart], credibilityByTicker, {
+    TRENT: {
+      ticker: 'TRENT',
+      companyName: 'Trent Ltd',
+      horizonLabel: 'FY27E',
+      targets: { salesGrowthPct: 25, opmPct: 16, netProfitGrowthPct: null, epsTarget: null },
+      entries: [
+        {
+          id: 'e-sales',
+          metric: 'sales',
+          frequency: 'yearly',
+          periodLabel: 'FY27E',
+          periodEndDate: '2027-03-31',
+          valueType: 'growth_pct',
+          currentRange: { low: 25, mid: 25, high: 25 },
+          isHistorical: false,
+          derivedFromDriverIds: [],
+          revisions: [],
+        },
+        {
+          id: 'e-opm',
+          metric: 'opm',
+          frequency: 'yearly',
+          periodLabel: 'FY27E',
+          periodEndDate: '2027-03-31',
+          valueType: 'margin_pct',
+          currentRange: { low: 16, mid: 16, high: 16 },
+          isHistorical: false,
+          derivedFromDriverIds: [],
+          revisions: [],
+        },
+      ],
+      drivers: [],
+      statements: [],
+      sources: [],
+      sourceSummary: 'Test',
+      extractedAt: '2026-11-29T00:00:00.000Z',
+    },
+  });
+  assert.equal(trentGuidedRows[0][9], 'FY27E');
+  assert.ok(Number(trentGuidedRows[0][10]) > 0 && Number(trentGuidedRows[0][10]) < 120);
+  assert.ok(Number(trentGuidedRows[0][11]) > 0 && Number(trentGuidedRows[0][11]) < 70);
+
+  const csvWithGuidance = generatePeerMatrixCsv([trent, vmart], credibilityByTicker, {
+    includeBom: false,
+    guidanceByTicker: {
+      TRENT: {
+        ticker: 'TRENT',
+        companyName: 'Trent Ltd',
+        horizonLabel: 'FY27E',
+        targets: { salesGrowthPct: 25, opmPct: 16, netProfitGrowthPct: null, epsTarget: null },
+        entries: [
+          {
+            id: 'e-sales',
+            metric: 'sales',
+            frequency: 'yearly',
+            periodLabel: 'FY27E',
+            periodEndDate: '2027-03-31',
+            valueType: 'growth_pct',
+            currentRange: { low: 25, mid: 25, high: 25 },
+            isHistorical: false,
+            derivedFromDriverIds: [],
+            revisions: [],
+          },
+          {
+            id: 'e-opm',
+            metric: 'opm',
+            frequency: 'yearly',
+            periodLabel: 'FY27E',
+            periodEndDate: '2027-03-31',
+            valueType: 'margin_pct',
+            currentRange: { low: 16, mid: 16, high: 16 },
+            isHistorical: false,
+            derivedFromDriverIds: [],
+            revisions: [],
+          },
+        ],
+        drivers: [],
+        statements: [],
+        sources: [],
+        sourceSummary: 'Test',
+        extractedAt: '2026-11-29T00:00:00.000Z',
+      },
+    },
+  });
+  assert.ok(csvWithGuidance.includes(`,68.82,FY27E,${trentGuidedRows[0][10]},${trentGuidedRows[0][11]},`));
 });
 
 test('getPeerMatrixCsvFilename builds deterministic clean filenames across basket sizes', () => {

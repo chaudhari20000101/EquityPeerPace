@@ -1,12 +1,17 @@
 import type {
   CompanyPeerData,
   GuidanceCredibilitySummary,
+  ManagementGuidance,
 } from '../types/financial.ts';
-import { getLatestTtmBaseline } from './valuation.ts';
+import { computePeerForwardValuation } from './guidance.ts';
+import { computeTrailingEvEbitda, getLatestTtmBaseline } from './valuation.ts';
 
 export type HeatmapMetricKey =
   | 'marketCapCr'
   | 'stockPE'
+  | 'trailingEvEbitda'
+  | 'forwardPE'
+  | 'forwardEvEbitda'
   | 'ttmSales'
   | 'ttmOpmPct'
   | 'ttmPat'
@@ -30,6 +35,19 @@ export interface HeatmapMetricMeta {
 export const HEATMAP_METRICS: Record<HeatmapMetricKey, HeatmapMetricMeta> = {
   marketCapCr: { key: 'marketCapCr', label: 'Market Cap', direction: 'higher' },
   stockPE: { key: 'stockPE', label: 'P/E', direction: 'lower', positiveOnly: true },
+  trailingEvEbitda: {
+    key: 'trailingEvEbitda',
+    label: 'EV/EBITDA',
+    direction: 'lower',
+    positiveOnly: true,
+  },
+  forwardPE: { key: 'forwardPE', label: 'Forward P/E', direction: 'lower', positiveOnly: true },
+  forwardEvEbitda: {
+    key: 'forwardEvEbitda',
+    label: 'Forward EV/EBITDA',
+    direction: 'lower',
+    positiveOnly: true,
+  },
   ttmSales: { key: 'ttmSales', label: 'TTM Sales', direction: 'higher' },
   ttmOpmPct: { key: 'ttmOpmPct', label: 'TTM OPM', direction: 'higher' },
   ttmPat: { key: 'ttmPat', label: 'TTM PAT', direction: 'higher' },
@@ -42,6 +60,9 @@ export const HEATMAP_METRICS: Record<HeatmapMetricKey, HeatmapMetricMeta> = {
 export interface PeerHeatmapScores {
   marketCapCr: number | null;
   stockPE: number | null;
+  trailingEvEbitda: number | null;
+  forwardPE: number | null;
+  forwardEvEbitda: number | null;
   ttmSales: number | null;
   ttmOpmPct: number | null;
   ttmPat: number | null;
@@ -169,11 +190,20 @@ export function computeMetricPercentiles(
  */
 export function computePeerMatrixHeatmap(
   peers: ReadonlyArray<CompanyPeerData>,
-  credibilityByTicker: Record<string, GuidanceCredibilitySummary>
+  credibilityByTicker: Record<string, GuidanceCredibilitySummary>,
+  guidanceByTicker: Record<string, ManagementGuidance> = {}
 ): Record<string, PeerHeatmapScores> {
   const extracted = peers.map((peer) => {
     const baseline = getLatestTtmBaseline(peer);
     const cred = credibilityByTicker[peer.ticker];
+    const guid = guidanceByTicker[peer.ticker] ?? null;
+    const fwd = guid
+      ? computePeerForwardValuation(peer, guid)
+      : {
+          trailingEvEbitda: computeTrailingEvEbitda(peer),
+          forwardPe: null,
+          forwardEvEbitda: null,
+        };
     const r = peer.screener.topRatios;
     const metCount = (cred?.beatCount ?? 0) + (cred?.inRangeCount ?? 0);
     const credibilityHitRate =
@@ -183,6 +213,9 @@ export function computePeerMatrixHeatmap(
       ticker: peer.ticker,
       marketCapCr: r.marketCapCr,
       stockPE: r.stockPE,
+      trailingEvEbitda: fwd.trailingEvEbitda,
+      forwardPE: fwd.forwardPe?.mid ?? null,
+      forwardEvEbitda: fwd.forwardEvEbitda?.mid ?? null,
       ttmSales: baseline.sales,
       ttmOpmPct: baseline.opmPct,
       ttmPat: baseline.netProfit,
@@ -222,6 +255,9 @@ export function computePeerMatrixHeatmap(
     scoresByTicker[t] = {
       marketCapCr: byMetric.marketCapCr[t] ?? null,
       stockPE: byMetric.stockPE[t] ?? null,
+      trailingEvEbitda: byMetric.trailingEvEbitda[t] ?? null,
+      forwardPE: byMetric.forwardPE[t] ?? null,
+      forwardEvEbitda: byMetric.forwardEvEbitda[t] ?? null,
       ttmSales: byMetric.ttmSales[t] ?? null,
       ttmOpmPct: byMetric.ttmOpmPct[t] ?? null,
       ttmPat: byMetric.ttmPat[t] ?? null,

@@ -12,6 +12,7 @@ import {
   computeGuidanceCredibility,
   computeGuidanceDriftSeries,
   computeGuidanceReliabilityHeatmap,
+  computePeerForwardValuation,
   computeProjectedColumnsFromGuidance,
   createGuidanceExportJson,
   evaluateEntryPromiseVsDelivery,
@@ -20,6 +21,7 @@ import {
   getMaxForwardGuidanceDateMs,
   getMaxForwardGuidanceDateMsForPeers,
   getPeerGuidanceDataKeys,
+  isGuidanceOverlaySupportedMetric,
   isLowerBetterMetric,
   lookupActualValueForPeriod,
   mergeManagementGuidance,
@@ -33,6 +35,7 @@ import {
 import {
   buildBatchPeersGuidancePrompt,
   buildSingleStockGuidancePrompt,
+  detectPeerSectorProfile,
   parseExternalLlmGuidanceText,
 } from './guidancePrompt.ts';
 import {
@@ -445,14 +448,222 @@ test('external LLM prompt builders inject exact Screener baselines, last 4Q, and
   assert.ok(singlePrompt.includes('18,900')); // TTM Sales
   assert.ok(singlePrompt.includes('15.9%')); // TTM OPM
   assert.ok(singlePrompt.includes('Sep 2025')); // Recent reported quarter
-  assert.ok(singlePrompt.includes('FY26E, FY27E, FY28E')); // Next 3 FYs after Mar 2025
-  assert.ok(singlePrompt.includes('"guidanceByTicker"'));
+  assert.ok(singlePrompt.includes('FY26E, FY27E')); // Primary 2 forward FYs after Mar 2025
+  assert.ok(singlePrompt.includes('FY28E')); // Conditional 3rd FY
+  assert.ok(singlePrompt.includes('PRIMARY SOURCES ONLY'));
+  assert.ok(singlePrompt.includes('OMIT OVER FABRICATE'));
+  assert.ok(singlePrompt.includes('"src": "s1"'));
 
   const batchPrompt = buildBatchPeersGuidancePrompt([trent, vmart]);
-  assert.ok(batchPrompt.includes('ALL 2 Indian NSE/BSE peer companies'));
+  assert.ok(batchPrompt.includes('ALL 2 Indian NSE/BSE peers below'));
   assert.ok(batchPrompt.includes('TRENT, VMART'));
   assert.ok(batchPrompt.includes('[1/2]'));
   assert.ok(batchPrompt.includes('[2/2]'));
+  assert.ok(batchPrompt.includes('"guidanceByTicker"'));
+});
+
+test('detectPeerSectorProfile adapts metrics and avoids retail leakage on exchanges/banks', () => {
+  const bse = makeMockPeer('BSE');
+  bse.companyName = 'BSE Ltd';
+  bse.screener.basicIndustry = 'Exchange and Data Platform';
+  const bseProfile = detectPeerSectorProfile(bse);
+  assert.equal(bseProfile.archetype, 'capital_markets');
+  const bsePrompt = buildSingleStockGuidancePrompt(bse);
+  assert.ok(bsePrompt.includes('Capital Markets'));
+  assert.equal(bsePrompt.includes('Zudio'), false);
+  assert.equal(bsePrompt.includes('Venkatesalu'), false);
+
+  const retail = makeMockPeer('TRENT');
+  retail.companyName = 'Trent Ltd';
+  retail.screener.basicIndustry = 'Speciality Retail';
+  assert.equal(detectPeerSectorProfile(retail).archetype, 'retail');
+});
+
+test('parseExternalLlmGuidanceText handles compact src lookup, omitted revisions, and citation verification warnings', () => {
+  const bse = makeMockPeer('BSE');
+  bse.companyName = 'BSE Ltd';
+
+  const compactJson = JSON.stringify({
+    ticker: 'BSE',
+    companyName: 'BSE Ltd',
+    sources: [
+      {
+        id: 's1',
+        sourceType: 'concall',
+        title: 'Q3 FY26 Earnings Call Transcript',
+        date: '2026-02-06',
+        url: 'https://www.bseindia.com/xml-data/corpfiling/AttachLive/concall.pdf',
+      },
+      {
+        id: 's2',
+        sourceType: 'analyst',
+        title: 'Brokerage Note',
+        url: 'https://example.com/broker-note',
+      },
+    ],
+    entries: [
+      {
+        metric: 'sales',
+        period: 'FY27E',
+        valueType: 'growth_pct',
+        low: 18,
+        high: 22,
+        rawPhrase: 'high teens to low 20s growth',
+        asOf: 'Q3 FY26',
+        speaker: 'MD & CEO',
+        src: 's1',
+        quote: 'Options premium and clearing revenue should grow 18-22% in FY27.',
+      },
+      {
+        metric: 'ebitda',
+        period: 'FY27E',
+        valueType: 'absolute_cr',
+        basis: 'estimated',
+        derivationBasis: 'Guided FY27E Sales × Guided OPM 65% = ₹4,200–4,500 Cr.',
+        low: 4200,
+        high: 4500,
+        asOf: 'Q3 FY26',
+        src: 's1',
+        quote: 'Operating leverage should sustain around 65% EBITDA margin.',
+      },
+    ],
+    drivers: [
+      {
+        sector: 'general',
+        name: 'Index Options ADT',
+        value: '₹18,000–22,000 Cr daily premium',
+        targetMetrics: ['sales', 'ebitda'],
+        note: 'Core transaction revenue driver.',
+        src: 's1',
+      },
+    ],
+  });
+
+  const parsed = parseExternalLlmGuidanceText(compactJson, {
+    fallbackTicker: 'BSE',
+    peers: [bse],
+  });
+
+  assert.equal(parsed.importedCount, 1);
+  const summary = parsed.summaries[0];
+  assert.equal(summary.directCount, 1);
+  assert.equal(summary.estimatedCount, 1);
+  assert.equal(summary.verifiedCitationCount, 2);
+  assert.equal(summary.unverifiedCitationCount, 0);
+  assert.equal(summary.analystSourceCount, 1);
+  assert.ok(parsed.warnings.some((w) => w.includes('analyst/third-party')));
+
+  const guid = parsed.guidanceByTicker['BSE'];
+  assert.equal(guid.sources.length, 2);
+  assert.equal(
+    guid.entries[0].revisions[0].sourceUrl,
+    'https://www.bseindia.com/xml-data/corpfiling/AttachLive/concall.pdf',
+  );
+  assert.equal(guid.entries[0].revisions[0].reportedDate, '2026-02-06');
+  assert.equal(guid.drivers[0].sourceUrl, 'https://www.bseindia.com/xml-data/corpfiling/AttachLive/concall.pdf');
+});
+
+test('computePeerForwardValuation and val_fwd_pe / val_fwd_ev_ebitda chart overlays compute accurate forward multiples', () => {
+  const trent = makeMockPeer('TRENT');
+  // Baseline TTM: Sales 18900, OP 3000, PAT 1600, EPS 45; MCap 180,000; Price ~4990
+  const guidance: ManagementGuidance = {
+    ticker: 'TRENT',
+    companyName: 'Trent Ltd',
+    horizonLabel: 'FY27E',
+    targets: { salesGrowthPct: 20, opmPct: 16, netProfitGrowthPct: null, epsTarget: null },
+    entries: [
+      {
+        id: 'g-eps-27',
+        metric: 'eps',
+        frequency: 'yearly',
+        periodLabel: 'FY27E',
+        periodEndDate: '2027-03-31',
+        valueType: 'eps_inr',
+        currentRange: { low: 80, mid: 100, high: 120 },
+        isHistorical: false,
+        derivedFromDriverIds: [],
+        revisions: [
+          {
+            id: 'r-eps-27',
+            asOfQuarter: 'Q2 FY26',
+            reportedDate: '2025-11-05',
+            low: 80,
+            mid: 100,
+            high: 120,
+            direction: 'initial',
+            speaker: 'MD',
+            sourceType: 'concall',
+            sourceTitle: 'Q2 Call',
+            quote: 'EPS runway Rs 80-120 by FY27E.',
+          },
+        ],
+      },
+      {
+        id: 'g-ebitda-27',
+        metric: 'ebitda',
+        frequency: 'yearly',
+        periodLabel: 'FY27E',
+        periodEndDate: '2027-03-31',
+        valueType: 'absolute_cr',
+        currentRange: { low: 4500, mid: 5000, high: 6000 },
+        isHistorical: false,
+        derivedFromDriverIds: [],
+        revisions: [],
+      },
+    ],
+    drivers: [],
+    statements: [],
+    sources: [],
+    sourceSummary: 'Test',
+    extractedAt: '2025-11-05T00:00:00.000Z',
+  };
+
+  // Add borrowings row to balanceSheet so trailing EV/EBITDA works
+  trent.screener.balanceSheet.columns = ['Mar 2024', 'Mar 2025'];
+  trent.screener.balanceSheet.rows = [
+    { label: 'Borrowings', values: [400, 500], rawValues: ['400', '500'], isStrong: false, isPercent: false },
+  ];
+  trent.screener.topRatios.marketCapCr = 180000;
+  trent.latestPrice = 4990;
+
+  const summary = computePeerForwardValuation(trent, guidance);
+  assert.equal(summary.horizonLabel, 'FY27E');
+  // Forward P/E = 4990 / [120, 100, 80] => low: 41.58, mid: 49.9, high: 62.38
+  assert.ok(summary.forwardPe);
+  assert.equal(summary.forwardPe.mid, 49.9);
+  assert.equal(summary.forwardPe.low, 41.58);
+  assert.equal(summary.forwardPe.high, 62.38);
+
+  // EV = 180000 + 500 = 180500; EBITDA [4500, 5000, 6000] => mid 36.1
+  assert.ok(summary.forwardEvEbitda);
+  assert.equal(summary.forwardEvEbitda.mid, 36.1);
+
+  assert.equal(isGuidanceOverlaySupportedMetric('val_fwd_pe'), true);
+  assert.equal(isGuidanceOverlaySupportedMetric('val_fwd_ev_ebitda'), true);
+  assert.equal(isGuidanceOverlaySupportedMetric('val_q_pe'), false);
+
+  const forwardEndMs = getMaxForwardGuidanceDateMsForPeers([trent], { TRENT: guidance }, 45);
+  const timeline = buildMasterWeeklyTimeline([trent], '5y', forwardEndMs);
+  const peBase = buildAlignedPaneData({
+    peers: [trent],
+    timeline,
+    metric: 'val_fwd_pe',
+    fairComparison: false,
+    reportingLagDays: 45,
+  });
+  const peOverlaid = applyMultiPeerGuidanceOverlayToPaneRows({
+    rows: peBase,
+    peers: [trent],
+    guidanceByTicker: { TRENT: guidance },
+    metric: 'val_fwd_pe',
+    fairComparison: false,
+    reportingLagDays: 45,
+  });
+  assert.equal(peOverlaid.hasGuidanceSeries, true);
+  const fwdPeRow = peOverlaid.rows.find((r) => r.guidMarkers?.['TRENT']?.periodLabel === 'FY27E');
+  assert.ok(fwdPeRow);
+  assert.equal(fwdPeRow['guidMid__TRENT'], 49.9);
+  assert.equal(fwdPeRow.guidMarkers?.['TRENT']?.unit, 'x');
 });
 
 test('parseExternalLlmGuidanceText resiliently handles markdown fences, single-stock, batch, qualitative ranges, and Q1->Q4 revisions', () => {

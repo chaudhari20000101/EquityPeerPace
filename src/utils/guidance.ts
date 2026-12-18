@@ -1,6 +1,10 @@
 import type {
   ChartGuidanceMarkerMeta,
   CompanyPeerData,
+  CrossPeerScorecardMetricCell,
+  CrossPeerScorecardRow,
+  ForwardValuationHorizon,
+  ForwardValuationRange,
   GuidanceArchiveSnapshot,
   GuidanceBasis,
   GuidanceCredibilitySummary,
@@ -28,14 +32,18 @@ import type {
   ManagementStyle,
   MetricKey,
   MetricUnit,
+  PeerForwardValuationSummary,
   ProjectedPeriodColumn,
   ProjectedRangeValue,
   ReliabilityTier,
 } from '../types/financial.ts';
 import {
   applyReportingLag,
+  computeTrailingEvEbitda,
   findRowByKeywords,
+  getLatestBorrowingsCr,
   getLatestTtmBaseline,
+  isBankOrFinancePeer,
   parsePeriodEndMs,
   type AlignedChartRow,
 } from './valuation.ts';
@@ -1237,6 +1245,114 @@ export function computeGuidanceDriftSeries(
   };
 }
 
+const SCORECARD_CORE_METRICS = ['sales', 'opm', 'ebitda', 'net_profit', 'eps'] as const;
+
+/**
+ * Builds an interactive cross-peer Promise-vs-Delivery scorecard summarizing each peer's
+ * overall credibility, beat/in-range/miss breakdown across core metrics, average drift %,
+ * revision momentum, and last-4-quarter delivery trail.
+ */
+export function buildCrossPeerGuidanceScorecard(
+  peers: CompanyPeerData[],
+  guidanceByTicker: Record<string, ManagementGuidance>,
+): CrossPeerScorecardRow[] {
+  return peers.map((peer) => {
+    const guidance = guidanceByTicker[peer.ticker] ?? null;
+    const cred = computeGuidanceCredibility(peer, guidance);
+    const heatmap = computeGuidanceReliabilityHeatmap(peer, guidance);
+    const drift = computeGuidanceDriftSeries(peer, guidance);
+
+    const allEntries = Array.isArray(guidance?.entries)
+      ? [...guidance.entries].sort((a, b) => a.periodEndDate.localeCompare(b.periodEndDate))
+      : [];
+
+    const metricVerdicts: CrossPeerScorecardRow['metricVerdicts'] = {};
+
+    for (const metric of SCORECARD_CORE_METRICS) {
+      const metricEntries = allEntries.filter((e) => e.metric === metric);
+      if (metricEntries.length === 0) continue;
+
+      let evaluated = 0;
+      let hits = 0;
+      let missed = 0;
+      let latestVerdict: GuidanceVerdict = 'pending';
+      let latestEntryId: string | null = null;
+      let latestPeriodLabel: string | null = null;
+
+      for (const entry of metricEntries) {
+        const res = evaluateEntryPromiseVsDelivery(peer, entry, allEntries);
+        if (res.verdict === 'beat' || res.verdict === 'in_range') {
+          evaluated++;
+          hits++;
+          latestVerdict = res.verdict;
+          latestEntryId = entry.id;
+          latestPeriodLabel = entry.periodLabel;
+        } else if (res.verdict === 'missed') {
+          evaluated++;
+          missed++;
+          latestVerdict = 'missed';
+          latestEntryId = entry.id;
+          latestPeriodLabel = entry.periodLabel;
+        } else if (latestEntryId === null) {
+          latestEntryId = entry.id;
+          latestPeriodLabel = entry.periodLabel;
+        }
+      }
+
+      const cell: CrossPeerScorecardMetricCell = {
+        evaluated,
+        hits,
+        missed,
+        latestVerdict,
+        latestEntryId,
+        latestPeriodLabel,
+      };
+      metricVerdicts[metric] = cell;
+    }
+
+    const quarterVerdicts: CrossPeerScorecardRow['quarterVerdicts'] = heatmap.quarters.map(
+      (q, qIdx) => {
+        let primaryEntryId: string | null = null;
+        for (const row of heatmap.rows) {
+          const cell = row.cells[qIdx];
+          if (cell?.entryId) {
+            primaryEntryId = cell.entryId;
+            if (row.metric === 'sales' || row.metric === 'net_profit') break;
+          }
+        }
+        return {
+          quarterLabel: q.quarterLabel,
+          shortLabel: q.shortLabel,
+          quarterEndDate: q.quarterEndDate,
+          status: q.status,
+          hits: q.inRangeCount + q.beatCount,
+          evaluated: q.evaluatedCount,
+          primaryEntryId,
+        };
+      },
+    );
+
+    return {
+      ticker: peer.ticker,
+      companyName: peer.companyName,
+      horizonLabel: guidance?.horizonLabel ?? null,
+      evaluatedCount: cred.evaluatedCount,
+      beatCount: cred.beatCount,
+      inRangeCount: cred.inRangeCount,
+      missedCount: cred.missedCount,
+      hitRatePct: cred.hitRatePct,
+      strictInRangePct: heatmap.strictInRangePct,
+      avgDriftPct: drift.overallAvgDriftPct,
+      managementStyle: cred.managementStyle,
+      reliabilityTier: heatmap.reliabilityTier,
+      netRevisionTrend: cred.netRevisionTrend,
+      latestSalesRange: cred.latestSalesGrowthRange,
+      metricVerdicts,
+      quarterVerdicts,
+    };
+  });
+}
+
 /**
  * Generates up to 3 forward fiscal year Projected columns for the Screener Profit & Loss table
  * strictly from real extracted or analyst-entered guidance (returns [] when unguided).
@@ -1617,6 +1733,284 @@ export function computeProjectedColumnsFromGuidance(
 }
 
 /**
+ * Computes Forward P/E and Forward EV/EBITDA multiples per guided forward FY horizon
+ * using current Market Cap / CMP + Latest Borrowings (or guided debt) and cascading
+ * forward projections derived from management guidance.
+ */
+export function computePeerForwardValuation(
+  peer: CompanyPeerData,
+  guidance: ManagementGuidance | null,
+): PeerForwardValuationSummary {
+  const isBank = isBankOrFinancePeer(peer);
+  const trailingEvEbitda = computeTrailingEvEbitda(peer);
+  const mcapCr =
+    peer.screener.topRatios.marketCapCr !== null &&
+    Number.isFinite(peer.screener.topRatios.marketCapCr) &&
+    peer.screener.topRatios.marketCapCr > 0
+      ? peer.screener.topRatios.marketCapCr
+      : null;
+  const currentPrice =
+    peer.latestPrice !== null && Number.isFinite(peer.latestPrice) && peer.latestPrice > 0
+      ? peer.latestPrice
+      : peer.screener.topRatios.currentPrice !== null &&
+          Number.isFinite(peer.screener.topRatios.currentPrice) &&
+          peer.screener.topRatios.currentPrice > 0
+        ? peer.screener.topRatios.currentPrice
+        : null;
+  const latestBorrowings = getLatestBorrowingsCr(peer);
+  const enterpriseValueCr =
+    !isBank && mcapCr !== null ? ROUND2(mcapCr + Math.max(0, latestBorrowings ?? 0)) : null;
+
+  const cols = computeProjectedColumnsFromGuidance(peer, guidance);
+  if (cols.length === 0) {
+    return {
+      horizonLabel: null,
+      forwardPe: null,
+      forwardEvEbitda: null,
+      trailingEvEbitda,
+      marketCapCr: mcapCr,
+      enterpriseValueCr,
+      horizons: [],
+    };
+  }
+
+  const normalizeMultipleRange = (
+    rawA: number | null,
+    rawMid: number | null,
+    rawB: number | null,
+    maxValid: number,
+  ): ForwardValuationRange | null => {
+    if (rawMid === null || !Number.isFinite(rawMid) || rawMid <= 0 || rawMid > maxValid) {
+      return null;
+    }
+    const candidates = [rawA, rawMid, rawB].filter(
+      (v): v is number => v !== null && Number.isFinite(v) && v > 0 && v <= maxValid,
+    );
+    const low = ROUND2(Math.min(...candidates, rawMid));
+    const high = ROUND2(Math.max(...candidates, rawMid));
+    return {
+      low,
+      mid: ROUND2(rawMid),
+      high,
+    };
+  };
+
+  const allEntries = guidance?.entries ?? [];
+  const horizons: ForwardValuationHorizon[] = cols.map((col) => {
+    // 1) Forward P/E: prefer Price / Guided EPS; fallback to Market Cap / Guided PAT
+    let forwardPe: ForwardValuationRange | null = null;
+    let peBasis = '';
+
+    if (currentPrice !== null && col.eps.mid !== null && col.eps.mid > 0.05) {
+      const midPe = currentPrice / col.eps.mid;
+      const fromHighEps =
+        col.eps.high !== null && col.eps.high > 0.05 ? currentPrice / col.eps.high : midPe;
+      const fromLowEps =
+        col.eps.low !== null && col.eps.low > 0.05 ? currentPrice / col.eps.low : midPe;
+      forwardPe = normalizeMultipleRange(fromHighEps, midPe, fromLowEps, 500);
+      if (forwardPe) {
+        peBasis = `CMP ₹${ROUND1(currentPrice)} ÷ ${col.horizonLabel} EPS ₹${ROUND1(col.eps.mid)}`;
+      }
+    } else if (mcapCr !== null && col.netProfit.mid !== null && col.netProfit.mid > 0.5) {
+      const midPe = mcapCr / col.netProfit.mid;
+      const fromHighPat =
+        col.netProfit.high !== null && col.netProfit.high > 0.5
+          ? mcapCr / col.netProfit.high
+          : midPe;
+      const fromLowPat =
+        col.netProfit.low !== null && col.netProfit.low > 0.5
+          ? mcapCr / col.netProfit.low
+          : midPe;
+      forwardPe = normalizeMultipleRange(fromHighPat, midPe, fromLowPat, 500);
+      if (forwardPe) {
+        peBasis = `MCap ₹${Math.round(mcapCr)} Cr ÷ ${col.horizonLabel} PAT ₹${Math.round(col.netProfit.mid)} Cr`;
+      }
+    }
+
+    // 2) Forward EV/EBITDA (non-bank peers only)
+    let forwardEvEbitda: ForwardValuationRange | null = null;
+    let evBasis = '';
+
+    if (!isBank && mcapCr !== null && col.operatingProfit.mid !== null && col.operatingProfit.mid > 0) {
+      // Check if management guided borrowings for this horizon; else use latest borrowings
+      const debtEntry = allEntries.find(
+        (e) =>
+          !e.isHistorical &&
+          e.metric === 'borrowings' &&
+          e.periodLabel.toLowerCase() === col.horizonLabel.toLowerCase(),
+      );
+      const resolvedDebt = debtEntry
+        ? resolveEntryToAbsoluteRange(peer, debtEntry, allEntries)?.mid ?? latestBorrowings ?? 0
+        : latestBorrowings ?? 0;
+      const horizonEv = Math.max(0, mcapCr + Math.max(0, resolvedDebt));
+      const midEv = horizonEv / col.operatingProfit.mid;
+      const fromHighEbitda =
+        col.operatingProfit.high !== null && col.operatingProfit.high > 0
+          ? horizonEv / col.operatingProfit.high
+          : midEv;
+      const fromLowEbitda =
+        col.operatingProfit.low !== null && col.operatingProfit.low > 0
+          ? horizonEv / col.operatingProfit.low
+          : midEv;
+      forwardEvEbitda = normalizeMultipleRange(fromHighEbitda, midEv, fromLowEbitda, 250);
+      if (forwardEvEbitda) {
+        evBasis = `EV ₹${Math.round(horizonEv)} Cr ÷ ${col.horizonLabel} EBITDA ₹${Math.round(col.operatingProfit.mid)} Cr`;
+      }
+    }
+
+    const basisNote = [peBasis, evBasis].filter(Boolean).join(' · ') || col.basisNote;
+
+    return {
+      horizonLabel: col.horizonLabel,
+      periodEndDate: col.periodEndDate,
+      forwardPe,
+      forwardEvEbitda,
+      projectedEpsMid: col.eps.mid,
+      projectedNetProfitMid: col.netProfit.mid,
+      projectedEbitdaMid: col.operatingProfit.mid,
+      basisNote,
+    };
+  });
+
+  const primaryHorizon =
+    horizons.find((h) => h.forwardPe !== null || h.forwardEvEbitda !== null) ?? horizons[0] ?? null;
+
+  return {
+    horizonLabel: primaryHorizon?.horizonLabel ?? null,
+    forwardPe: primaryHorizon?.forwardPe ?? null,
+    forwardEvEbitda: primaryHorizon?.forwardEvEbitda ?? null,
+    trailingEvEbitda,
+    marketCapCr: mcapCr,
+    enterpriseValueCr,
+    horizons,
+  };
+}
+
+/**
+ * Returns true if the given chart MetricKey supports plotting management guidance overlays
+ * (either direct fundamental guidance or Forward P/E / Forward EV/EBITDA valuation curves).
+ */
+export function isGuidanceOverlaySupportedMetric(metric: MetricKey): boolean {
+  return (
+    getGuidanceMappingForChartMetric(metric) !== null ||
+    metric === 'val_fwd_pe' ||
+    metric === 'val_fwd_ev_ebitda'
+  );
+}
+
+interface SnappedGuidanceAnchor {
+  rowIndex: number;
+  low: number;
+  mid: number;
+  high: number;
+  marker: ChartGuidanceMarkerMeta;
+}
+
+function buildForwardValuationAnchorsForPeer(params: {
+  peer: CompanyPeerData;
+  guidance: ManagementGuidance;
+  metric: 'val_fwd_pe' | 'val_fwd_ev_ebitda';
+  rows: AlignedChartRow[];
+  reportingLagDays: number;
+}): SnappedGuidanceAnchor[] {
+  const { peer, guidance, metric, rows, reportingLagDays } = params;
+  const summary = computePeerForwardValuation(peer, guidance);
+  if (summary.horizons.length === 0) return [];
+
+  const latestHistMs = getLatestHistoricalPriceDateMs(peer);
+  const future3YCutoffMs = latestHistMs + 3.15 * 365.25 * 24 * 60 * 60 * 1000;
+  const anchorsByRow = new Map<number, SnappedGuidanceAnchor>();
+  const allEntries = guidance.entries ?? [];
+
+  for (const h of summary.horizons) {
+    const range = metric === 'val_fwd_pe' ? h.forwardPe : h.forwardEvEbitda;
+    if (!range) continue;
+
+    const rawMs = Date.parse(`${h.periodEndDate}T00:00:00Z`);
+    if (!Number.isFinite(rawMs) || rawMs > future3YCutoffMs) continue;
+
+    const effectiveMs = applyReportingLag(rawMs, reportingLagDays);
+
+    let nearestIdx = -1;
+    let nearestDiff = Infinity;
+    for (let i = 0; i < rows.length; i++) {
+      const diff = Math.abs(rows[i].timestamp - effectiveMs);
+      if (diff < nearestDiff) {
+        nearestDiff = diff;
+        nearestIdx = i;
+      }
+    }
+    if (nearestIdx < 0 || nearestDiff > 16 * 24 * 60 * 60 * 1000) continue;
+
+    const preferredMetrics: GuidanceMetric[] =
+      metric === 'val_fwd_pe'
+        ? ['eps', 'net_profit', 'ebitda', 'opm', 'sales']
+        : ['ebitda', 'opm', 'sales', 'borrowings'];
+
+    const linkedEntry =
+      preferredMetrics
+        .map((m) =>
+          allEntries.find(
+            (e) =>
+              !e.isHistorical &&
+              e.metric === m &&
+              e.periodLabel.toLowerCase() === h.horizonLabel.toLowerCase(),
+          ),
+        )
+        .find((e): e is GuidancePeriodEntry => Boolean(e)) ??
+      allEntries.find((e) => !e.isHistorical && e.periodLabel.toLowerCase() === h.horizonLabel.toLowerCase()) ??
+      allEntries.find((e) => !e.isHistorical) ??
+      allEntries[0];
+
+    const orderedRevs = linkedEntry ? recomputeRevisionDirections(linkedEntry.revisions) : [];
+    const latestRev = orderedRevs[orderedRevs.length - 1] ?? null;
+
+    const marker: ChartGuidanceMarkerMeta = {
+      entryId: linkedEntry?.id ?? `fwd-val-${peer.ticker}-${h.horizonLabel}`,
+      ticker: peer.ticker,
+      metric: linkedEntry?.metric ?? (metric === 'val_fwd_pe' ? 'eps' : 'ebitda'),
+      periodLabel: h.horizonLabel,
+      isHistorical: false,
+      guidanceBasis: 'estimated',
+      derivationBasis: h.basisNote,
+      valueType: 'margin_pct',
+      originalLow: range.low,
+      originalMid: range.mid,
+      originalHigh: range.high,
+      low: range.low,
+      mid: range.mid,
+      high: range.high,
+      actual: null,
+      verdict: 'pending',
+      variancePct: null,
+      revisionCount: orderedRevs.length,
+      latestDirection: latestRev?.direction ?? 'initial',
+      latestAsOfQuarter: latestRev?.asOfQuarter ?? h.horizonLabel,
+      latestQuote: latestRev?.quote,
+      latestSpeaker: latestRev
+        ? formatSpeakerAttribution(
+            latestRev.speaker,
+            latestRev.speakerName,
+            latestRev.speakerDesignation,
+          )
+        : undefined,
+      latestSourceType: latestRev?.sourceType,
+      unit: 'x',
+    };
+
+    anchorsByRow.set(nearestIdx, {
+      rowIndex: nearestIdx,
+      low: range.low,
+      mid: range.mid,
+      high: range.high,
+      marker,
+    });
+  }
+
+  return Array.from(anchorsByRow.values()).sort((a, b) => a.rowIndex - b.rowIndex);
+}
+
+/**
  * Maps a chart pane MetricKey strictly to its supported fundamental GuidanceMetric + frequency.
  * Explicitly returns null for stock_price, valuation multiples, cash flow, and shareholding.
  */
@@ -1714,123 +2108,131 @@ export function applyGuidanceOverlayToPaneRows(params: {
     return { rows, hasGuidanceSeries: false };
   }
 
+  const isFwdValuation = metric === 'val_fwd_pe' || metric === 'val_fwd_ev_ebitda';
   const mapping = getGuidanceMappingForChartMetric(metric);
-  if (!mapping) {
+  if (!mapping && !isFwdValuation) {
     return { rows, hasGuidanceSeries: false };
   }
 
-  const matchingEntries = (guidance.entries ?? []).filter((e) => {
-    if (e.metric !== mapping.guidanceMetric) return false;
-    // Match exact frequency, or allow yearly ratio/margin guidance (OPM, GNPA, NNPA) on quarterly panes
-    if (e.frequency === mapping.frequency) return true;
-    if (
-      (mapping.guidanceMetric === 'opm' ||
-        mapping.guidanceMetric === 'gross_npa' ||
-        mapping.guidanceMetric === 'net_npa') &&
-      e.frequency === 'yearly'
-    ) {
-      return true;
-    }
-    return false;
-  });
-
-  if (matchingEntries.length === 0) {
-    return { rows, hasGuidanceSeries: false };
-  }
-
-  const latestHistMs = getLatestHistoricalPriceDateMs(peer);
-  const past4QCutoffMs = latestHistMs - 400 * 24 * 60 * 60 * 1000; // ~last 4 quarters
-  const future3YCutoffMs = latestHistMs + 3.15 * 365.25 * 24 * 60 * 60 * 1000;
-
-  interface SnappedGuidanceAnchor {
-    rowIndex: number;
-    low: number;
-    mid: number;
-    high: number;
-    marker: ChartGuidanceMarkerMeta;
-  }
-
+  let anchors: SnappedGuidanceAnchor[] = [];
   const anchorsByRow = new Map<number, SnappedGuidanceAnchor>();
 
-  // Sort entries chronologically so later entries win if two share the same week slot
-  const orderedEntries = [...matchingEntries].sort((a, b) =>
-    a.periodEndDate.localeCompare(b.periodEndDate),
-  );
-
-  for (const entry of orderedEntries) {
-    const rawMs = Date.parse(`${entry.periodEndDate}T00:00:00Z`);
-    if (!Number.isFinite(rawMs)) continue;
-
-    // Keep chart complexity clean: past ~4 quarters + future up to 3 years
-    if (entry.isHistorical && rawMs < past4QCutoffMs) continue;
-    if (!entry.isHistorical && rawMs > future3YCutoffMs) continue;
-
-    const evalResult = evaluateEntryPromiseVsDelivery(peer, entry, guidance.entries);
-    if (!evalResult.resolvedRange) continue;
-
-    const effectiveMs = applyReportingLag(rawMs, reportingLagDays);
-
-    // Snap to nearest weekly row in the currently visible window
-    let nearestIdx = -1;
-    let nearestDiff = Infinity;
-    for (let i = 0; i < rows.length; i++) {
-      const diff = Math.abs(rows[i].timestamp - effectiveMs);
-      if (diff < nearestDiff) {
-        nearestDiff = diff;
-        nearestIdx = i;
+  if (isFwdValuation) {
+    anchors = buildForwardValuationAnchorsForPeer({
+      peer,
+      guidance,
+      metric,
+      rows,
+      reportingLagDays,
+    });
+    for (const a of anchors) {
+      anchorsByRow.set(a.rowIndex, a);
+    }
+  } else if (mapping) {
+    const matchingEntries = (guidance.entries ?? []).filter((e) => {
+      if (e.metric !== mapping.guidanceMetric) return false;
+      // Match exact frequency, or allow yearly ratio/margin guidance (OPM, GNPA, NNPA) on quarterly panes
+      if (e.frequency === mapping.frequency) return true;
+      if (
+        (mapping.guidanceMetric === 'opm' ||
+          mapping.guidanceMetric === 'gross_npa' ||
+          mapping.guidanceMetric === 'net_npa') &&
+        e.frequency === 'yearly'
+      ) {
+        return true;
       }
+      return false;
+    });
+
+    if (matchingEntries.length === 0) {
+      return { rows, hasGuidanceSeries: false };
     }
 
-    // Only plot if within 16 days of a visible weekly slot
-    if (nearestIdx < 0 || nearestDiff > 16 * 24 * 60 * 60 * 1000) continue;
+    const latestHistMs = getLatestHistoricalPriceDateMs(peer);
+    const past4QCutoffMs = latestHistMs - 400 * 24 * 60 * 60 * 1000; // ~last 4 quarters
+    const future3YCutoffMs = latestHistMs + 3.15 * 365.25 * 24 * 60 * 60 * 1000;
 
-    const orderedRevs = recomputeRevisionDirections(entry.revisions);
-    const latestRev = orderedRevs[orderedRevs.length - 1] ?? null;
+    // Sort entries chronologically so later entries win if two share the same week slot
+    const orderedEntries = [...matchingEntries].sort((a, b) =>
+      a.periodEndDate.localeCompare(b.periodEndDate),
+    );
 
-    const marker: ChartGuidanceMarkerMeta = {
-      entryId: entry.id,
-      ticker: peer.ticker,
-      metric: entry.metric,
-      periodLabel: entry.periodLabel,
-      isHistorical: entry.isHistorical,
-      guidanceBasis: entry.guidanceBasis ?? 'direct',
-      ...(entry.derivationBasis ? { derivationBasis: entry.derivationBasis } : {}),
-      rawPhrase: entry.currentRange.rawPhrase,
-      valueType: entry.valueType,
-      originalLow: entry.currentRange.low,
-      originalMid: entry.currentRange.mid,
-      originalHigh: entry.currentRange.high,
-      low: evalResult.resolvedRange.low,
-      mid: evalResult.resolvedRange.mid,
-      high: evalResult.resolvedRange.high,
-      actual: evalResult.actual,
-      verdict: evalResult.verdict,
-      variancePct: evalResult.variancePct,
-      revisionCount: orderedRevs.length,
-      latestDirection: latestRev?.direction ?? 'initial',
-      latestAsOfQuarter: latestRev?.asOfQuarter ?? entry.periodLabel,
-      latestQuote: latestRev?.quote,
-      latestSpeaker: latestRev
-        ? formatSpeakerAttribution(
-            latestRev.speaker,
-            latestRev.speakerName,
-            latestRev.speakerDesignation,
-          )
-        : undefined,
-      latestSourceType: latestRev?.sourceType,
-      unit: mapping.unit,
-    };
+    for (const entry of orderedEntries) {
+      const rawMs = Date.parse(`${entry.periodEndDate}T00:00:00Z`);
+      if (!Number.isFinite(rawMs)) continue;
 
-    anchorsByRow.set(nearestIdx, {
-      rowIndex: nearestIdx,
-      low: evalResult.resolvedRange.low,
-      mid: evalResult.resolvedRange.mid,
-      high: evalResult.resolvedRange.high,
-      marker,
-    });
+      // Keep chart complexity clean: past ~4 quarters + future up to 3 years
+      if (entry.isHistorical && rawMs < past4QCutoffMs) continue;
+      if (!entry.isHistorical && rawMs > future3YCutoffMs) continue;
+
+      const evalResult = evaluateEntryPromiseVsDelivery(peer, entry, guidance.entries);
+      if (!evalResult.resolvedRange) continue;
+
+      const effectiveMs = applyReportingLag(rawMs, reportingLagDays);
+
+      // Snap to nearest weekly row in the currently visible window
+      let nearestIdx = -1;
+      let nearestDiff = Infinity;
+      for (let i = 0; i < rows.length; i++) {
+        const diff = Math.abs(rows[i].timestamp - effectiveMs);
+        if (diff < nearestDiff) {
+          nearestDiff = diff;
+          nearestIdx = i;
+        }
+      }
+
+      // Only plot if within 16 days of a visible weekly slot
+      if (nearestIdx < 0 || nearestDiff > 16 * 24 * 60 * 60 * 1000) continue;
+
+      const orderedRevs = recomputeRevisionDirections(entry.revisions);
+      const latestRev = orderedRevs[orderedRevs.length - 1] ?? null;
+
+      const marker: ChartGuidanceMarkerMeta = {
+        entryId: entry.id,
+        ticker: peer.ticker,
+        metric: entry.metric,
+        periodLabel: entry.periodLabel,
+        isHistorical: entry.isHistorical,
+        guidanceBasis: entry.guidanceBasis ?? 'direct',
+        ...(entry.derivationBasis ? { derivationBasis: entry.derivationBasis } : {}),
+        rawPhrase: entry.currentRange.rawPhrase,
+        valueType: entry.valueType,
+        originalLow: entry.currentRange.low,
+        originalMid: entry.currentRange.mid,
+        originalHigh: entry.currentRange.high,
+        low: evalResult.resolvedRange.low,
+        mid: evalResult.resolvedRange.mid,
+        high: evalResult.resolvedRange.high,
+        actual: evalResult.actual,
+        verdict: evalResult.verdict,
+        variancePct: evalResult.variancePct,
+        revisionCount: orderedRevs.length,
+        latestDirection: latestRev?.direction ?? 'initial',
+        latestAsOfQuarter: latestRev?.asOfQuarter ?? entry.periodLabel,
+        latestQuote: latestRev?.quote,
+        latestSpeaker: latestRev
+          ? formatSpeakerAttribution(
+              latestRev.speaker,
+              latestRev.speakerName,
+              latestRev.speakerDesignation,
+            )
+          : undefined,
+        latestSourceType: latestRev?.sourceType,
+        unit: mapping.unit,
+      };
+
+      anchorsByRow.set(nearestIdx, {
+        rowIndex: nearestIdx,
+        low: evalResult.resolvedRange.low,
+        mid: evalResult.resolvedRange.mid,
+        high: evalResult.resolvedRange.high,
+        marker,
+      });
+    }
+
+    anchors = Array.from(anchorsByRow.values()).sort((a, b) => a.rowIndex - b.rowIndex);
   }
 
-  const anchors = Array.from(anchorsByRow.values()).sort((a, b) => a.rowIndex - b.rowIndex);
   if (anchors.length === 0) {
     return { rows, hasGuidanceSeries: false };
   }
@@ -1974,8 +2376,9 @@ export function applyMultiPeerGuidanceOverlayToPaneRows(params: {
     return { rows, guidedTickers: [], hasGuidanceSeries: false };
   }
 
+  const isFwdValuation = metric === 'val_fwd_pe' || metric === 'val_fwd_ev_ebitda';
   const mapping = getGuidanceMappingForChartMetric(metric);
-  if (!mapping) {
+  if (!mapping && !isFwdValuation) {
     return { rows, guidedTickers: [], hasGuidanceSeries: false };
   }
 
@@ -1993,110 +2396,118 @@ export function applyMultiPeerGuidanceOverlayToPaneRows(params: {
       continue;
     }
 
-    const matchingEntries = guidance.entries.filter((e) => {
-      if (e.metric !== mapping.guidanceMetric) return false;
-      if (e.frequency === mapping.frequency) return true;
-      if (
-        (mapping.guidanceMetric === 'opm' ||
-          mapping.guidanceMetric === 'gross_npa' ||
-          mapping.guidanceMetric === 'net_npa') &&
-        e.frequency === 'yearly'
-      ) {
-        return true;
-      }
-      return false;
-    });
+    let anchors: SnappedGuidanceAnchor[] = [];
+    const anchorsByRow = new Map<number, SnappedGuidanceAnchor>();
 
-    if (matchingEntries.length === 0) continue;
-
-    const latestHistMs = getLatestHistoricalPriceDateMs(peer);
-    const past4QCutoffMs = latestHistMs - 400 * 24 * 60 * 60 * 1000;
-    const future3YCutoffMs = latestHistMs + 3.15 * 365.25 * 24 * 60 * 60 * 1000;
-
-    interface SnappedAnchor {
-      rowIndex: number;
-      low: number;
-      mid: number;
-      high: number;
-      marker: ChartGuidanceMarkerMeta;
-    }
-
-    const anchorsByRow = new Map<number, SnappedAnchor>();
-    const orderedEntries = [...matchingEntries].sort((a, b) =>
-      a.periodEndDate.localeCompare(b.periodEndDate),
-    );
-
-    for (const entry of orderedEntries) {
-      const rawMs = Date.parse(`${entry.periodEndDate}T00:00:00Z`);
-      if (!Number.isFinite(rawMs)) continue;
-
-      if (entry.isHistorical && rawMs < past4QCutoffMs) continue;
-      if (!entry.isHistorical && rawMs > future3YCutoffMs) continue;
-
-      const evalResult = evaluateEntryPromiseVsDelivery(peer, entry, guidance.entries);
-      if (!evalResult.resolvedRange) continue;
-
-      const effectiveMs = applyReportingLag(rawMs, reportingLagDays);
-
-      let nearestIdx = -1;
-      let nearestDiff = Infinity;
-      for (let i = 0; i < nextRows.length; i++) {
-        const diff = Math.abs(nextRows[i].timestamp - effectiveMs);
-        if (diff < nearestDiff) {
-          nearestDiff = diff;
-          nearestIdx = i;
-        }
-      }
-
-      if (nearestIdx < 0 || nearestDiff > 16 * 24 * 60 * 60 * 1000) continue;
-
-      const orderedRevs = recomputeRevisionDirections(entry.revisions);
-      const latestRev = orderedRevs[orderedRevs.length - 1] ?? null;
-
-      const marker: ChartGuidanceMarkerMeta = {
-        entryId: entry.id,
-        ticker: peer.ticker,
-        metric: entry.metric,
-        periodLabel: entry.periodLabel,
-        isHistorical: entry.isHistorical,
-        guidanceBasis: entry.guidanceBasis ?? 'direct',
-        ...(entry.derivationBasis ? { derivationBasis: entry.derivationBasis } : {}),
-        rawPhrase: entry.currentRange.rawPhrase,
-        valueType: entry.valueType,
-        originalLow: entry.currentRange.low,
-        originalMid: entry.currentRange.mid,
-        originalHigh: entry.currentRange.high,
-        low: evalResult.resolvedRange.low,
-        mid: evalResult.resolvedRange.mid,
-        high: evalResult.resolvedRange.high,
-        actual: evalResult.actual,
-        verdict: evalResult.verdict,
-        variancePct: evalResult.variancePct,
-        revisionCount: orderedRevs.length,
-        latestDirection: latestRev?.direction ?? 'initial',
-        latestAsOfQuarter: latestRev?.asOfQuarter ?? entry.periodLabel,
-        latestQuote: latestRev?.quote,
-        latestSpeaker: latestRev
-          ? formatSpeakerAttribution(
-              latestRev.speaker,
-              latestRev.speakerName,
-              latestRev.speakerDesignation,
-            )
-          : undefined,
-        latestSourceType: latestRev?.sourceType,
-        unit: mapping.unit,
-      };
-
-      anchorsByRow.set(nearestIdx, {
-        rowIndex: nearestIdx,
-        low: evalResult.resolvedRange.low,
-        mid: evalResult.resolvedRange.mid,
-        high: evalResult.resolvedRange.high,
-        marker,
+    if (isFwdValuation) {
+      anchors = buildForwardValuationAnchorsForPeer({
+        peer,
+        guidance,
+        metric,
+        rows: nextRows,
+        reportingLagDays,
       });
+      for (const a of anchors) {
+        anchorsByRow.set(a.rowIndex, a);
+      }
+    } else if (mapping) {
+      const matchingEntries = guidance.entries.filter((e) => {
+        if (e.metric !== mapping.guidanceMetric) return false;
+        if (e.frequency === mapping.frequency) return true;
+        if (
+          (mapping.guidanceMetric === 'opm' ||
+            mapping.guidanceMetric === 'gross_npa' ||
+            mapping.guidanceMetric === 'net_npa') &&
+          e.frequency === 'yearly'
+        ) {
+          return true;
+        }
+        return false;
+      });
+
+      if (matchingEntries.length === 0) continue;
+
+      const latestHistMs = getLatestHistoricalPriceDateMs(peer);
+      const past4QCutoffMs = latestHistMs - 400 * 24 * 60 * 60 * 1000;
+      const future3YCutoffMs = latestHistMs + 3.15 * 365.25 * 24 * 60 * 60 * 1000;
+
+      const orderedEntries = [...matchingEntries].sort((a, b) =>
+        a.periodEndDate.localeCompare(b.periodEndDate),
+      );
+
+      for (const entry of orderedEntries) {
+        const rawMs = Date.parse(`${entry.periodEndDate}T00:00:00Z`);
+        if (!Number.isFinite(rawMs)) continue;
+
+        if (entry.isHistorical && rawMs < past4QCutoffMs) continue;
+        if (!entry.isHistorical && rawMs > future3YCutoffMs) continue;
+
+        const evalResult = evaluateEntryPromiseVsDelivery(peer, entry, guidance.entries);
+        if (!evalResult.resolvedRange) continue;
+
+        const effectiveMs = applyReportingLag(rawMs, reportingLagDays);
+
+        let nearestIdx = -1;
+        let nearestDiff = Infinity;
+        for (let i = 0; i < nextRows.length; i++) {
+          const diff = Math.abs(nextRows[i].timestamp - effectiveMs);
+          if (diff < nearestDiff) {
+            nearestDiff = diff;
+            nearestIdx = i;
+          }
+        }
+
+        if (nearestIdx < 0 || nearestDiff > 16 * 24 * 60 * 60 * 1000) continue;
+
+        const orderedRevs = recomputeRevisionDirections(entry.revisions);
+        const latestRev = orderedRevs[orderedRevs.length - 1] ?? null;
+
+        const marker: ChartGuidanceMarkerMeta = {
+          entryId: entry.id,
+          ticker: peer.ticker,
+          metric: entry.metric,
+          periodLabel: entry.periodLabel,
+          isHistorical: entry.isHistorical,
+          guidanceBasis: entry.guidanceBasis ?? 'direct',
+          ...(entry.derivationBasis ? { derivationBasis: entry.derivationBasis } : {}),
+          rawPhrase: entry.currentRange.rawPhrase,
+          valueType: entry.valueType,
+          originalLow: entry.currentRange.low,
+          originalMid: entry.currentRange.mid,
+          originalHigh: entry.currentRange.high,
+          low: evalResult.resolvedRange.low,
+          mid: evalResult.resolvedRange.mid,
+          high: evalResult.resolvedRange.high,
+          actual: evalResult.actual,
+          verdict: evalResult.verdict,
+          variancePct: evalResult.variancePct,
+          revisionCount: orderedRevs.length,
+          latestDirection: latestRev?.direction ?? 'initial',
+          latestAsOfQuarter: latestRev?.asOfQuarter ?? entry.periodLabel,
+          latestQuote: latestRev?.quote,
+          latestSpeaker: latestRev
+            ? formatSpeakerAttribution(
+                latestRev.speaker,
+                latestRev.speakerName,
+                latestRev.speakerDesignation,
+              )
+            : undefined,
+          latestSourceType: latestRev?.sourceType,
+          unit: mapping.unit,
+        };
+
+        anchorsByRow.set(nearestIdx, {
+          rowIndex: nearestIdx,
+          low: evalResult.resolvedRange.low,
+          mid: evalResult.resolvedRange.mid,
+          high: evalResult.resolvedRange.high,
+          marker,
+        });
+      }
+
+      anchors = Array.from(anchorsByRow.values()).sort((a, b) => a.rowIndex - b.rowIndex);
     }
 
-    const anchors = Array.from(anchorsByRow.values()).sort((a, b) => a.rowIndex - b.rowIndex);
     if (anchors.length === 0) continue;
 
     // Index this peer's guidance strictly against THIS peer's visible-window base in Fair Comparison Mode

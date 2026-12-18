@@ -1,4 +1,6 @@
 import type {
+  BuiltInMetricKey,
+  CustomFormulaMetric,
   MetricCategory,
   MetricDefinition,
   MetricKey,
@@ -11,10 +13,10 @@ export interface MetricGuide {
 }
 
 /**
- * Plain-English analytical guide for every chartable financial parameter across all 9 categories.
- * Every MetricKey is strictly type-checked so no dropdown option is ever missing a hover guide.
+ * Plain-English analytical guide for every chartable financial parameter across all built-in categories.
+ * Every BuiltInMetricKey is strictly type-checked so no dropdown option is ever missing a hover guide.
  */
-export const METRIC_GUIDES: Record<MetricKey, MetricGuide> = {
+export const METRIC_GUIDES: Record<BuiltInMetricKey, MetricGuide> = {
   // Market
   stock_price: {
     what: 'Split-adjusted weekly closing share price in INR.',
@@ -494,10 +496,46 @@ export const METRIC_GUIDES: Record<MetricKey, MetricGuide> = {
     direction:
       'Lower suggests cheaper revenue valuation; rising requires expanding margins or faster growth to stay sustainable.',
   },
+  val_fwd_pe: {
+    what: 'Current stock price divided by guided forward EPS (or Market Cap ÷ guided PAT) shown as Low / Mid / High bounds extending from trailing TTM P/E.',
+    peerCheck:
+      'Lets you compare what each peer trades at on FY+1E / FY+2E management-guided earnings rather than just backward TTM numbers.',
+    direction:
+      'Steeper compression from trailing P/E to Forward P/E indicates faster earnings compounding implied by guidance; check Credibility before paying up.',
+  },
+  val_fwd_ev_ebitda: {
+    what: 'Current Enterprise Value (Market Cap + Debt) divided by guided forward EBITDA (Operating Profit), extended from trailing TTM EV/EBITDA.',
+    peerCheck:
+      'Preferred forward multiple for capital-intensive or debt-carrying non-bank peers; automatically omitted for banks and NBFCs.',
+    direction:
+      'Lower forward EV/EBITDA reflects EBITDA growth and/or guided deleveraging compressing the enterprise multiple over the guidance horizon.',
+  },
 };
 
-export function getMetricGuide(key: MetricKey): MetricGuide {
-  return METRIC_GUIDES[key];
+export function getMetricGuide(
+  key: MetricKey,
+  customMetrics: CustomFormulaMetric[] = [],
+): MetricGuide {
+  if (!key.startsWith('custom_')) {
+    return METRIC_GUIDES[key as BuiltInMetricKey];
+  }
+  const custom = customMetrics.find((m) => m.key === key);
+  if (custom) {
+    return {
+      what: custom.description?.trim()
+        ? `${custom.description.trim()} (Formula: ${custom.formula})`
+        : `Custom ratio evaluated across every aligned weekly slot using formula: ${custom.formula}.`,
+      peerCheck:
+        'Each peer evaluates the exact same formula on its native weekly and Screener statements, making cross-company comparisons apples-to-apples.',
+      direction:
+        'Compare absolute ratio levels or switch on Fair Comparison % to see which peer improved fastest over the selected window.',
+    };
+  }
+  return {
+    what: 'User-defined custom formula ratio evaluated over synchronized weekly peer series.',
+    peerCheck: 'Evaluates cleanly across every peer that has values for all referenced formula inputs.',
+    direction: 'Use alongside P/E, EV/EBITDA, or growth panes to spot valuation-vs-fundamental divergence.',
+  };
 }
 
 export interface MetricCategoryGroup {

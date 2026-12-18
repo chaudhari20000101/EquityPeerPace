@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -19,6 +20,7 @@ import {
   doc,
   getDoc,
   increment,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -34,14 +36,21 @@ import {
   buildFirestorePeerListCreatePayload,
   buildFirestorePeerListUpdatePayload,
   buildFirestoreUserProfilePayload,
+  buildFirestoreUserResearchPayload,
+  buildFirestoreUserStockThesisPayload,
   db,
   googleProvider,
   handleFirestoreError,
   hydrateChartSettingsFromFirestore,
   hydratePeerListFromFirestore,
+  hydrateUserResearchStateFromFirestore,
+  hydrateUserStockThesisFromFirestore,
   isFirebaseConfigured,
   OperationType,
   sanitizeDisplayName,
+  sanitizeTickerDocId,
+  type SyncedStockThesisInput,
+  type SyncedUserResearchState,
 } from '../lib/firebase.ts';
 import type {
   PeerListVisibility,
@@ -62,6 +71,10 @@ export interface CreateCloudPeerListInput {
   pinned?: boolean;
 }
 
+export type ResearchSyncStatus = 'local' | 'syncing' | 'synced' | 'error';
+
+export type HydratedCloudThesis = SyncedStockThesisInput & { updatedAt: string };
+
 interface AuthContextValue {
   user: User | null;
   authReady: boolean;
@@ -77,11 +90,19 @@ interface AuthContextValue {
   cloudListsLoaded: boolean;
   publicGalleryLoaded: boolean;
   cloudChartSettings: UserChartSettings | null;
+  cloudResearchState: SyncedUserResearchState | null;
+  cloudResearchLoaded: boolean;
+  cloudThesisNotes: Record<string, HydratedCloudThesis>;
+  cloudThesesLoaded: boolean;
+  researchSyncStatus: ResearchSyncStatus;
   createPeerListInCloud: (input: CreateCloudPeerListInput) => Promise<SavedPeerList>;
   updatePeerListInCloud: (list: SavedPeerList) => Promise<void>;
   deletePeerListInCloud: (listId: string) => Promise<void>;
   clonePublicPeerList: (sourceList: SavedPeerList) => Promise<SavedPeerList>;
   saveUserChartSettingsInCloud: (settings: UserChartSettings) => Promise<void>;
+  patchUserResearchStateInCloud: (patch: Partial<SyncedUserResearchState>) => Promise<void>;
+  saveUserThesisInCloud: (note: SyncedStockThesisInput) => Promise<void>;
+  deleteUserThesisInCloud: (ticker: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -115,6 +136,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [cloudListsLoaded, setCloudListsLoaded] = useState<boolean>(false);
   const [publicGalleryLoaded, setPublicGalleryLoaded] = useState<boolean>(false);
   const [cloudChartSettings, setCloudChartSettings] = useState<UserChartSettings | null>(null);
+  const [cloudResearchState, setCloudResearchState] = useState<SyncedUserResearchState | null>(null);
+  const [cloudResearchLoaded, setCloudResearchLoaded] = useState<boolean>(false);
+  const [cloudThesisNotes, setCloudThesisNotes] = useState<Record<string, HydratedCloudThesis>>({});
+  const [cloudThesesLoaded, setCloudThesesLoaded] = useState<boolean>(false);
+  const [researchSyncStatus, setResearchSyncStatus] = useState<ResearchSyncStatus>('local');
+  const latestResearchStateRef = useRef<SyncedUserResearchState>({
+    customMetrics: [],
+    savedLayouts: [],
+    collapsedSections: {},
+    showChartEvents: true,
+    promptPrefs: {
+      sectorOverride: 'auto',
+      includeSimpleMath: true,
+      includePast4Q: true,
+      horizonYears: 2,
+      customFocus: '',
+    },
+    scenarioOverrides: {},
+  });
 
   const isBootstrappedOwner = Boolean(
     user?.emailVerified &&
@@ -142,6 +182,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setMyPeerLists([]);
         setCloudListsLoaded(false);
         setCloudChartSettings(null);
+        setCloudResearchState(null);
+        setCloudResearchLoaded(false);
+        setCloudThesisNotes({});
+        setCloudThesesLoaded(false);
+        setResearchSyncStatus('local');
         return;
       }
 
@@ -291,6 +336,80 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           `userSettings/${user.uid}`,
         );
         console.error('Firestore Chart Settings Error:', JSON.stringify(info));
+      },
+    );
+
+    return () => unsubscribe();
+  }, [authReady, user]);
+
+  // Real-time Per-User Research State subscription (/userResearch/{uid})
+  useEffect(() => {
+    if (!authReady || !user || !db) return;
+    const researchRef = doc(db, 'userResearch', user.uid);
+
+    const unsubscribe = onSnapshot(
+      researchRef,
+      (docSnap) => {
+        if (!docSnap.exists()) {
+          setCloudResearchState(null);
+          setCloudResearchLoaded(true);
+          return;
+        }
+        const hydrated = hydrateUserResearchStateFromFirestore(
+          docSnap.data() as Record<string, unknown>,
+        );
+        if (hydrated) {
+          latestResearchStateRef.current = hydrated;
+          setCloudResearchState(hydrated);
+          setResearchSyncStatus('synced');
+        }
+        setCloudResearchLoaded(true);
+      },
+      (err) => {
+        const info = buildFirestoreErrorInfo(
+          err,
+          OperationType.GET,
+          `userResearch/${user.uid}`,
+        );
+        console.error('Firestore Research State Error:', JSON.stringify(info));
+        setCloudResearchLoaded(true);
+        setResearchSyncStatus('error');
+      },
+    );
+
+    return () => unsubscribe();
+  }, [authReady, user]);
+
+  // Real-time Per-User Stock Theses subscription (/userResearch/{uid}/theses)
+  useEffect(() => {
+    if (!authReady || !user || !db) return;
+    const thesesQuery = query(
+      collection(db, 'userResearch', user.uid, 'theses'),
+      limit(200),
+    );
+
+    const unsubscribe = onSnapshot(
+      thesesQuery,
+      (snapshot) => {
+        const nextMap: Record<string, HydratedCloudThesis> = {};
+        for (const docSnap of snapshot.docs) {
+          const item = hydrateUserStockThesisFromFirestore(
+            docSnap.data() as Record<string, unknown>,
+          );
+          if (item) nextMap[item.ticker] = item;
+        }
+        setCloudThesisNotes(nextMap);
+        setCloudThesesLoaded(true);
+      },
+      (err) => {
+        const info = buildFirestoreErrorInfo(
+          err,
+          OperationType.LIST,
+          `userResearch/${user.uid}/theses`,
+        );
+        console.error('Firestore Theses Error:', JSON.stringify(info));
+        setCloudThesesLoaded(true);
+        setResearchSyncStatus('error');
       },
     );
 
@@ -501,6 +620,75 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const patchUserResearchStateInCloud = useCallback(
+    async (patch: Partial<SyncedUserResearchState>): Promise<void> => {
+      const merged: SyncedUserResearchState = {
+        ...latestResearchStateRef.current,
+        ...patch,
+      };
+      latestResearchStateRef.current = merged;
+
+      const current = auth?.currentUser;
+      if (!current || !db || !current.emailVerified) return;
+
+      const payload = buildFirestoreUserResearchPayload(current.uid, merged);
+      const docPath = `userResearch/${current.uid}`;
+      setResearchSyncStatus('syncing');
+      try {
+        await setDoc(doc(db, 'userResearch', current.uid), {
+          ...payload,
+          updatedAt: serverTimestamp(),
+        });
+        setResearchSyncStatus('synced');
+      } catch (err) {
+        setResearchSyncStatus('error');
+        const info = buildFirestoreErrorInfo(err, OperationType.WRITE, docPath);
+        console.error('Firestore Save Research State Error:', JSON.stringify(info));
+      }
+    },
+    [],
+  );
+
+  const saveUserThesisInCloud = useCallback(
+    async (note: SyncedStockThesisInput): Promise<void> => {
+      const current = auth?.currentUser;
+      if (!current || !db || !current.emailVerified) return;
+
+      const payload = buildFirestoreUserStockThesisPayload(current.uid, note);
+      const docPath = `userResearch/${current.uid}/theses/${payload.tickerId}`;
+      setResearchSyncStatus('syncing');
+      try {
+        await setDoc(doc(db, 'userResearch', current.uid, 'theses', payload.tickerId), {
+          ...payload,
+          updatedAt: serverTimestamp(),
+        });
+        setResearchSyncStatus('synced');
+      } catch (err) {
+        setResearchSyncStatus('error');
+        const info = buildFirestoreErrorInfo(err, OperationType.WRITE, docPath);
+        console.error('Firestore Save Thesis Error:', JSON.stringify(info));
+      }
+    },
+    [],
+  );
+
+  const deleteUserThesisInCloud = useCallback(async (ticker: string): Promise<void> => {
+    const current = auth?.currentUser;
+    if (!current || !db || !current.emailVerified) return;
+
+    const tickerId = sanitizeTickerDocId(ticker);
+    const docPath = `userResearch/${current.uid}/theses/${tickerId}`;
+    setResearchSyncStatus('syncing');
+    try {
+      await deleteDoc(doc(db, 'userResearch', current.uid, 'theses', tickerId));
+      setResearchSyncStatus('synced');
+    } catch (err) {
+      setResearchSyncStatus('error');
+      const info = buildFirestoreErrorInfo(err, OperationType.DELETE, docPath);
+      console.error('Firestore Delete Thesis Error:', JSON.stringify(info));
+    }
+  }, []);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
@@ -517,11 +705,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       cloudListsLoaded,
       publicGalleryLoaded,
       cloudChartSettings,
+      cloudResearchState,
+      cloudResearchLoaded,
+      cloudThesisNotes,
+      cloudThesesLoaded,
+      researchSyncStatus,
       createPeerListInCloud,
       updatePeerListInCloud,
       deletePeerListInCloud,
       clonePublicPeerList,
       saveUserChartSettingsInCloud,
+      patchUserResearchStateInCloud,
+      saveUserThesisInCloud,
+      deleteUserThesisInCloud,
     }),
     [
       user,
@@ -537,11 +733,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       cloudListsLoaded,
       publicGalleryLoaded,
       cloudChartSettings,
+      cloudResearchState,
+      cloudResearchLoaded,
+      cloudThesisNotes,
+      cloudThesesLoaded,
+      researchSyncStatus,
       createPeerListInCloud,
       updatePeerListInCloud,
       deletePeerListInCloud,
       clonePublicPeerList,
       saveUserChartSettingsInCloud,
+      patchUserResearchStateInCloud,
+      saveUserThesisInCloud,
+      deleteUserThesisInCloud,
     ],
   );
 

@@ -51,7 +51,7 @@ test('filterMetricCategories filters by label, shortLabel, and category and omit
   const valRes = filterMetricCategories(groups, 'valuation');
   assert.equal(valRes.length, 1);
   assert.equal(valRes[0].category, 'Valuation');
-  assert.equal(valRes[0].options.length, 5);
+  assert.equal(valRes[0].options.length, 7);
 
   // Multi-token search across category + label
   const qtrPeRes = filterMetricCategories(groups, 'valuation qtr p/e');
@@ -72,28 +72,28 @@ test('getNextMetricOptionKey navigates ArrowDown, ArrowUp, wrap-around, PageDown
   })).filter((g) => g.options.length > 0);
 
   const valuationOpts = filterMetricCategories(groups, 'valuation').flatMap((g) => g.options);
-  assert.equal(valuationOpts.length, 5);
+  assert.equal(valuationOpts.length, 7);
 
   // Empty list returns null
   assert.equal(getNextMetricOptionKey([], null, 'next'), null);
 
   // Initial next/prev from null
   assert.equal(getNextMetricOptionKey(valuationOpts, null, 'next'), valuationOpts[0].key);
-  assert.equal(getNextMetricOptionKey(valuationOpts, null, 'prev'), valuationOpts[4].key);
+  assert.equal(getNextMetricOptionKey(valuationOpts, null, 'prev'), valuationOpts[6].key);
 
   // Step forward & wrap around
   assert.equal(getNextMetricOptionKey(valuationOpts, valuationOpts[0].key, 'next'), valuationOpts[1].key);
-  assert.equal(getNextMetricOptionKey(valuationOpts, valuationOpts[4].key, 'next'), valuationOpts[0].key);
+  assert.equal(getNextMetricOptionKey(valuationOpts, valuationOpts[6].key, 'next'), valuationOpts[0].key);
 
   // Step backward & wrap around
-  assert.equal(getNextMetricOptionKey(valuationOpts, valuationOpts[0].key, 'prev'), valuationOpts[4].key);
+  assert.equal(getNextMetricOptionKey(valuationOpts, valuationOpts[0].key, 'prev'), valuationOpts[6].key);
   assert.equal(getNextMetricOptionKey(valuationOpts, valuationOpts[2].key, 'prev'), valuationOpts[1].key);
 
   // Home / End / PageDown / PageUp clamping
   assert.equal(getNextMetricOptionKey(valuationOpts, valuationOpts[2].key, 'first'), valuationOpts[0].key);
-  assert.equal(getNextMetricOptionKey(valuationOpts, valuationOpts[2].key, 'last'), valuationOpts[4].key);
+  assert.equal(getNextMetricOptionKey(valuationOpts, valuationOpts[2].key, 'last'), valuationOpts[6].key);
   assert.equal(getNextMetricOptionKey(valuationOpts, valuationOpts[0].key, 'pageDown', 3), valuationOpts[3].key);
-  assert.equal(getNextMetricOptionKey(valuationOpts, valuationOpts[3].key, 'pageDown', 3), valuationOpts[4].key);
+  assert.equal(getNextMetricOptionKey(valuationOpts, valuationOpts[4].key, 'pageDown', 3), valuationOpts[6].key);
   assert.equal(getNextMetricOptionKey(valuationOpts, valuationOpts[4].key, 'pageUp', 3), valuationOpts[1].key);
   assert.equal(getNextMetricOptionKey(valuationOpts, valuationOpts[1].key, 'pageUp', 3), valuationOpts[0].key);
 });
