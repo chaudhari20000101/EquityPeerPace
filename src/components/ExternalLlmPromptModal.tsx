@@ -96,6 +96,11 @@ export function ExternalLlmPromptModal({
   const [copied, setCopied] = useState(false);
   const [rawJsonInput, setRawJsonInput] = useState('');
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
+  const [lastImportFeedback, setLastImportFeedback] = useState<{
+    tickers: string[];
+    importedCount: number;
+  } | null>(null);
+  const [sessionImportedTickers, setSessionImportedTickers] = useState<string[]>([]);
   const {
     user,
     cloudResearchState,
@@ -165,6 +170,8 @@ export function ExternalLlmPromptModal({
     setCopied(false);
     setRawJsonInput('');
     setUploadedFileName(null);
+    setLastImportFeedback(null);
+    setSessionImportedTickers([]);
   }, [isOpen, initialTicker, initialScope, peers]);
 
   // Close cleanly on Escape
@@ -313,9 +320,31 @@ export function ExternalLlmPromptModal({
 
   const handleCommitImport = () => {
     if (!parseState.result) return;
-    onConfirmImport(parseState.result);
-    onClose();
+    const importedResult = parseState.result;
+    const importedTickers = importedResult.summaries.map((s) => s.ticker);
+    onConfirmImport(importedResult);
+    setSessionImportedTickers((prev) => Array.from(new Set([...prev, ...importedTickers])));
+    setLastImportFeedback({
+      tickers: importedTickers,
+      importedCount: importedResult.importedCount,
+    });
+    setRawJsonInput('');
+    setUploadedFileName(null);
+    setCopied(false);
   };
+
+  const nextPeer = useMemo(() => {
+    if (scope !== 'single' || peers.length <= 1 || !selectedPeer) return null;
+    const idx = peers.findIndex((p) => p.ticker === selectedPeer.ticker);
+    if (idx < 0) return null;
+    for (let offset = 1; offset < peers.length; offset++) {
+      const candidate = peers[(idx + offset) % peers.length];
+      if (!sessionImportedTickers.includes(candidate.ticker)) {
+        return candidate;
+      }
+    }
+    return peers[(idx + 1) % peers.length] ?? null;
+  }, [scope, peers, selectedPeer, sessionImportedTickers]);
 
   const importCount = parseState.result?.importedCount ?? 0;
 
@@ -440,12 +469,16 @@ export function ExternalLlmPromptModal({
                     id="llm-prompt-stock-select"
                     data-testid="llm-prompt-stock-select"
                     value={selectedPeer.ticker}
-                    onChange={(e) => setSelectedTicker(e.target.value)}
+                    onChange={(e) => {
+                      setSelectedTicker(e.target.value);
+                      setCopied(false);
+                    }}
                     className="h-8 px-2.5 text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                   >
                     {peers.map((p) => (
                       <option key={p.ticker} value={p.ticker}>
                         {p.ticker} — {p.companyName}
+                        {sessionImportedTickers.includes(p.ticker) ? ' (imported)' : ''}
                       </option>
                     ))}
                   </select>
@@ -690,6 +723,7 @@ export function ExternalLlmPromptModal({
               onChange={(e) => {
                 setRawJsonInput(e.target.value);
                 if (uploadedFileName) setUploadedFileName(null);
+                if (lastImportFeedback) setLastImportFeedback(null);
               }}
               data-testid="llm-paste-json-textarea"
               aria-label="Paste external LLM JSON response"
@@ -703,18 +737,59 @@ export function ExternalLlmPromptModal({
             {/* Live Validation & Structured Preview */}
             <div className="flex-1 min-h-[116px]">
               {!rawJsonInput.trim() ? (
-                <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-md text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  <div className="font-semibold text-slate-800 dark:text-slate-200 mb-1">
-                    Primary-Source Citations &amp; Non-Destructive Merge
+                lastImportFeedback ? (
+                  <div
+                    role="status"
+                    data-testid="llm-import-success-banner"
+                    className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/80 rounded-md text-xs text-emerald-950 dark:text-emerald-100 flex flex-wrap items-center justify-between gap-3 leading-relaxed"
+                  >
+                    <div className="flex items-start gap-2 min-w-0">
+                      <CheckCircle2
+                        className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0">
+                        <div className="font-semibold">
+                          Imported guidance for{' '}
+                          <span className="font-mono">{lastImportFeedback.tickers.join(', ')}</span>{' '}
+                          ({lastImportFeedback.importedCount}{' '}
+                          {lastImportFeedback.importedCount === 1 ? 'stock' : 'stocks'})
+                        </div>
+                        <div className="text-emerald-800 dark:text-emerald-300 mt-0.5">
+                          Select the next stock on the left to copy its prompt and import again, or
+                          click Done when finished.
+                        </div>
+                      </div>
+                    </div>
+
+                    {nextPeer && (
+                      <button
+                        type="button"
+                        data-testid="llm-import-next-stock-btn"
+                        onClick={() => {
+                          setSelectedTicker(nextPeer.ticker);
+                          setCopied(false);
+                        }}
+                        className="h-7 px-3 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        Next: {nextPeer.ticker}
+                      </button>
+                    )}
                   </div>
-                  Accepts compact JSON (<code className="font-mono text-[11px] text-slate-800 dark:text-slate-200">src</code>{' '}
-                  source IDs, flat entries, omitted defaults) and full revision-trail payloads. Verifies
-                  primary disclosure URLs,{' '}
-                  <code className="font-mono text-[11px] text-slate-800 dark:text-slate-200">direct</code>{' '}
-                  vs.{' '}
-                  <code className="font-mono text-[11px] text-slate-800 dark:text-slate-200">estimated</code>{' '}
-                  math, and feeds Forward P/E &amp; EV/EBITDA multiples automatically.
-                </div>
+                ) : (
+                  <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-md text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                    <div className="font-semibold text-slate-800 dark:text-slate-200 mb-1">
+                      Primary-Source Citations &amp; Non-Destructive Merge
+                    </div>
+                    Accepts compact JSON (<code className="font-mono text-[11px] text-slate-800 dark:text-slate-200">src</code>{' '}
+                    source IDs, flat entries, omitted defaults) and full revision-trail payloads. Verifies
+                    primary disclosure URLs,{' '}
+                    <code className="font-mono text-[11px] text-slate-800 dark:text-slate-200">direct</code>{' '}
+                    vs.{' '}
+                    <code className="font-mono text-[11px] text-slate-800 dark:text-slate-200">estimated</code>{' '}
+                    math, and feeds Forward P/E &amp; EV/EBITDA multiples automatically.
+                  </div>
+                )
               ) : parseState.error ? (
                 <div
                   role="alert"
@@ -811,7 +886,7 @@ export function ExternalLlmPromptModal({
               onClick={onClose}
               className="h-8 px-3.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 rounded-md cursor-pointer whitespace-nowrap"
             >
-              Cancel
+              {sessionImportedTickers.length > 0 ? 'Done' : 'Cancel'}
             </button>
             <button
               type="button"
