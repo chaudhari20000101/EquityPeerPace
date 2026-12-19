@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
+// d3 sets "sideEffects": false in package.json, so production bundlers can tree-shake
+// d3-transition's prototype patch (selection.transition / selection.interrupt).
+import 'd3-transition';
 import type { CompanyPeerData } from '../types/financial.ts';
 import { getPeerColor } from '../utils/formatters.ts';
 import { useTheme } from '../context/ThemeContext.tsx';
