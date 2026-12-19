@@ -1,7 +1,7 @@
 # EquityPeerPace — Design Specification (DS)
 
 **Document ID:** EPP-DS-001  
-**Version:** 2.5  
+**Version:** 2.7  
 **Product:** EquityPeerPace  
 **Stack:** React 19, TypeScript, Vite, Tailwind CSS v4, Recharts 3, D3.js 7, jsPDF, Express.js, Model Context Protocol (`@modelcontextprotocol/sdk`), Drizzle ORM + libSQL (SQLite / Turso), Firebase Auth & Firestore, Cheerio
 
@@ -15,13 +15,17 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 ┌────────────────────────────────────────────────────────────────────────────┐
 │                        EquityPeerPace Browser SPA                          │
 │                                                                            │
-│  TopBar ──► Home Nav / Wordmark ──► handleGoHome & handleSignOutAndGoHome  │
+│  TopBar (Home · Notes+Badge · Screener) ──► Home / Notes / Screener        │
+│  MobileBottomBar (sticky <md: Home · Charts · Matrix · Notes / Screener)   │
 │  SectionJumpBar (sticky top-14, live counts, scroll-spy, expand/collapse)  │
+│  App.tsx + useThesisNotesSync + appWorkspaceHelpers (Lazy modals & PDFs)   │
 │             + AuthContext (firebaseConfig.ts env + public defaults)        │
 │             + AdminAccessModal (Session, Passcode/Google Owner, Inbox)     │
 │             + CommunityFeedbackModal (Login-gated Submit / Roadmap / Queue)│
 │             + ThemeContext + DocumentationModal (/docs/*.md via React AST) │
 │                                                                            │
+│  GlobalNotesHub (Lazy cross-basket KPI · Filters · Editor · CSV · PDF)     │
+│  GuidanceScreenerHub (Lazy · GET /api/guidance/screener · Raised/High-Hit) │
 │  PeerStudyLauncher ◄──► Cloud & Local Persistence Layer                    │
 │  ├── PeerGroupDirectory (250+ lists · Table/Cards · Sector Rail · A–Z)     │
 │  └── PeerBasketBar (Searchable Quick Switcher · Scrollable 1+ Stock Tray)  │
@@ -44,8 +48,8 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 │   │    ├── ScenarioValuationTable (Bull/Base/Bear · Sync · P/E & EV · PDF) │
 │   │    ├── RelativeValuationChart (A÷B Ratio · ±1σ Bands · Swap · CSV)     │
 │   │    ├── CashConversionPanel (CFO/FCF/CCC Table + Bar + Trend + CSV)     │
-│   │    ├── ThesisMemoPanel (Conviction · Targets · Per-Ticker Sync · PDF)  │
-│   │    └── PriceCorrelationMatrix (D3 v7 SVG Matrix + Clustering + 1Y..ALL)│
+│   │    ├── ThesisMemoPanel (Lazy · Quick-Fill Targets · Filters · PDF)     │
+│   │    └── PriceCorrelationMatrix (D3 v7 + d3-transition · Clustering)     │
 │   ├── GuidanceSection (Cards/Scorecard + Heatmap + Drift + 10-Sector LLM)  │
 │   ├── ScreenerMarketExplorerModal (~188 Industries + Range Filters)        │
 │   └── ScreenerTables (Abs / YoY % / QoQ % + pp deltas + CSV + 3Y Proj P&L) │

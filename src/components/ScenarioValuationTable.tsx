@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Cloud, CloudOff, Download, FileText, Loader2, RotateCcw } from 'lucide-react';
-import { jsPDF } from 'jspdf';
 import type { CompanyPeerData, ManagementGuidance } from '../types/financial.ts';
 import {
   formatCurrencyInr,
@@ -170,8 +169,9 @@ export function ScenarioValuationTable({
     window.setTimeout(() => setCsvExported(false), 2000);
   };
 
-  const handleExportPdf = () => {
+  const handleExportPdf = async () => {
     if (rows.length === 0) return;
+    const { jsPDF } = await import('jspdf');
     const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
     doc.setFontSize(15);
     doc.setFont('helvetica', 'bold');

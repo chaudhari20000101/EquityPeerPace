@@ -545,6 +545,42 @@ export class WorkspaceRepository {
     return map;
   }
 
+  async listGuidanceTickers(): Promise<string[]> {
+    const rows = await this.db
+      .select({ ticker: stockGuidance.ticker })
+      .from(stockGuidance);
+    return rows.map((row) => row.ticker);
+  }
+
+  async getGuidanceByTickers(
+    tickers: string[],
+  ): Promise<Record<string, ManagementGuidance>> {
+    const clean = Array.from(
+      new Set(tickers.map((t) => t.trim().toUpperCase()).filter(Boolean)),
+    );
+    if (clean.length === 0) return {};
+
+    const rows = await this.db
+      .select()
+      .from(stockGuidance)
+      .where(inArray(stockGuidance.ticker, clean));
+
+    const map: Record<string, ManagementGuidance> = {};
+    for (const row of rows) {
+      try {
+        const parsed = JSON.parse(row.guidanceJson) as ManagementGuidance;
+        const normalized = normalizeManagementGuidance(parsed);
+        map[row.ticker] = {
+          ...normalized,
+          aiFetchedAt: row.aiFetchedAt ?? normalized.aiFetchedAt ?? null,
+        };
+      } catch {
+        // Skip corrupt JSON rows safely
+      }
+    }
+    return map;
+  }
+
   /**
    * Saves user-edited / manual / document guidance directly to DB without wiping AI timestamp.
    */

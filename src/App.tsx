@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AdminAuthStatus,
   ChartPaneConfig,
@@ -40,10 +40,8 @@ import {
 } from './utils/chartEnhancements.ts';
 import {
   buildDefaultChartPanes,
-  findRowByKeywords,
   getAvailableMetricOptions,
   getLatestTtmBaseline,
-  parsePeriodEndMs,
   reconcileChartPanesForAvailable,
   shouldAdoptSavedChartPanes,
 } from './utils/valuation.ts';
@@ -51,7 +49,6 @@ import {
   computeGuidanceCredibility,
   computeProjectedColumnsFromGuidance,
   createGuidanceExportJson,
-  getScreenerTableForGuidanceMetric,
   loadStoredGuidanceMap,
   mergeManagementGuidance,
   normalizeGuidanceRange,
@@ -80,7 +77,6 @@ import {
   generateReadOnlySnapshotHtml,
   getSnapshotExportFilename,
 } from './utils/htmlSnapshotExport.ts';
-import { exportGuidanceToPdf } from './utils/guidancePdfExport.ts';
 import {
   canModifyPeerList,
   isAdminManagedPeerList,
@@ -94,13 +90,8 @@ import {
 import { TopBar } from './components/TopBar.tsx';
 import { PeerBasketBar } from './components/PeerBasketBar.tsx';
 import { PeerStudyLauncher } from './components/PeerStudyLauncher.tsx';
-import {
-  ScreenerMarketExplorerModal,
-  type SaveMarketPeerListPayload,
-} from './components/ScreenerMarketExplorerModal.tsx';
+import type { SaveMarketPeerListPayload } from './components/ScreenerMarketExplorerModal.tsx';
 import { FetchProgressBanner } from './components/FetchProgressBanner.tsx';
-import { ImportScreenerHtmlModal } from './components/ImportScreenerHtmlModal.tsx';
-import { ImportPriceCsvModal } from './components/ImportPriceCsvModal.tsx';
 import { MultiPaneCharts } from './components/MultiPaneCharts.tsx';
 import { SectionJumpBar } from './components/SectionJumpBar.tsx';
 import {
@@ -108,159 +99,79 @@ import {
   type NewGuidanceDriverInput,
   type NewGuidanceEntryInput,
 } from './components/GuidanceSection.tsx';
-import { GuidanceTrailDrawer } from './components/GuidanceTrailDrawer.tsx';
-import { ExternalLlmPromptModal } from './components/ExternalLlmPromptModal.tsx';
 import { ScreenerTables } from './components/ScreenerTables.tsx';
-import { PeerComparisonMatrix } from './components/PeerComparisonMatrix.tsx';
-import { DocumentationModal } from './components/DocumentationModal.tsx';
-import { AdminAccessModal } from './components/AdminAccessModal.tsx';
 import {
-  CommunityFeedbackModal,
-  type FeedbackModalTab,
-} from './components/CommunityFeedbackModal.tsx';
+  PeerComparisonMatrix,
+  type PeerMatrixTab,
+} from './components/PeerComparisonMatrix.tsx';
+import { MobileBottomBar } from './components/MobileBottomBar.tsx';
+import { useThesisNotesSync } from './hooks/useThesisNotesSync.ts';
+import {
+  abortablePacingDelay,
+  EXTRA_PANE_DEFAULTS,
+  extractRecentQuartersForApi,
+  getLatestFyLabel,
+  IDLE_PROGRESS_STATE,
+  INTER_STOCK_PACING_MS,
+  isHistoricalPeriodForPeer,
+  orderPeersByTickers,
+  parseRawTickerInput,
+} from './utils/appWorkspaceHelpers.ts';
+import type { FeedbackModalTab } from './components/CommunityFeedbackModal.tsx';
+
+const ScreenerMarketExplorerModal = lazy(() =>
+  import('./components/ScreenerMarketExplorerModal.tsx').then((m) => ({
+    default: m.ScreenerMarketExplorerModal,
+  })),
+);
+const ImportScreenerHtmlModal = lazy(() =>
+  import('./components/ImportScreenerHtmlModal.tsx').then((m) => ({
+    default: m.ImportScreenerHtmlModal,
+  })),
+);
+const ImportPriceCsvModal = lazy(() =>
+  import('./components/ImportPriceCsvModal.tsx').then((m) => ({
+    default: m.ImportPriceCsvModal,
+  })),
+);
+const GuidanceTrailDrawer = lazy(() =>
+  import('./components/GuidanceTrailDrawer.tsx').then((m) => ({
+    default: m.GuidanceTrailDrawer,
+  })),
+);
+const ExternalLlmPromptModal = lazy(() =>
+  import('./components/ExternalLlmPromptModal.tsx').then((m) => ({
+    default: m.ExternalLlmPromptModal,
+  })),
+);
+const DocumentationModal = lazy(() =>
+  import('./components/DocumentationModal.tsx').then((m) => ({
+    default: m.DocumentationModal,
+  })),
+);
+const AdminAccessModal = lazy(() =>
+  import('./components/AdminAccessModal.tsx').then((m) => ({
+    default: m.AdminAccessModal,
+  })),
+);
+const CommunityFeedbackModal = lazy(() =>
+  import('./components/CommunityFeedbackModal.tsx').then((m) => ({
+    default: m.CommunityFeedbackModal,
+  })),
+);
+const GlobalNotesHub = lazy(() =>
+  import('./components/GlobalNotesHub.tsx').then((m) => ({
+    default: m.GlobalNotesHub,
+  })),
+);
+const GuidanceScreenerHub = lazy(() =>
+  import('./components/GuidanceScreenerHub.tsx').then((m) => ({
+    default: m.GuidanceScreenerHub,
+  })),
+);
 import { useAuth } from './context/AuthContext.tsx';
 
-const INTER_STOCK_PACING_MS = 1500;
-
-const IDLE_PROGRESS_STATE: PeerFetchProgressState = {
-  active: false,
-  total: 0,
-  completed: 0,
-  currentTicker: null,
-  phase: 'idle',
-  pacingRemainingMs: 0,
-  statusMessage: '',
-  tickers: [],
-  itemStatus: {},
-  listId: null,
-  listName: null,
-};
-
-function orderPeersByTickers(
-  peersList: CompanyPeerData[],
-  tickerOrder: string[],
-): CompanyPeerData[] {
-  const map = new Map(peersList.map((p) => [p.ticker, p]));
-  const ordered: CompanyPeerData[] = [];
-  for (const t of tickerOrder) {
-    const found = map.get(t);
-    if (found) ordered.push(found);
-  }
-  return ordered;
-}
-
-function abortablePacingDelay(
-  totalMs: number,
-  signal: AbortSignal,
-  onTick: (remainingMs: number) => void,
-): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (signal.aborted) {
-      resolve(false);
-      return;
-    }
-
-    const start = Date.now();
-    onTick(totalMs);
-
-    const intervalId = window.setInterval(() => {
-      const remaining = Math.max(0, totalMs - (Date.now() - start));
-      onTick(remaining);
-    }, 250);
-
-    const finish = (completed: boolean) => {
-      window.clearInterval(intervalId);
-      window.clearTimeout(timeoutId);
-      signal.removeEventListener('abort', onAbort);
-      resolve(completed);
-    };
-
-    const onAbort = () => finish(false);
-    signal.addEventListener('abort', onAbort, { once: true });
-
-    const timeoutId = window.setTimeout(() => {
-      onTick(0);
-      finish(true);
-    }, totalMs);
-  });
-}
-
 const DEFAULT_PANES: ChartPaneConfig[] = buildDefaultChartPanes();
-
-const EXTRA_PANE_DEFAULTS: MetricKey[] = [
-  'q_net_profit',
-  'hist_pe',
-  'ratio_roce',
-  'ratio_roe',
-  'y_sales',
-  'y_opm',
-  'y_net_profit',
-  'ttm_sales',
-  'ttm_net_profit',
-  'bs_reserves',
-  'bs_deposits',
-  'cf_fcf',
-];
-
-function parseRawTickerInput(raw: string): string[] {
-  return raw
-    .split(/[\s,;]+/)
-    .map((token) => token.trim().toUpperCase().replace(/\.(NS|BO)$/i, ''))
-    .filter(Boolean);
-}
-
-function extractRecentQuartersForApi(peer: CompanyPeerData) {
-  const qTable = peer.screener.quarters;
-  const salesRow = findRowByKeywords(qTable, ['sales', 'revenue']);
-  const opmRow = findRowByKeywords(qTable, ['opm %', 'financing margin %']);
-  const npRow = findRowByKeywords(qTable, ['net profit']);
-  const epsRow = findRowByKeywords(qTable, ['eps in rs', 'eps']);
-
-  const datedIndices: number[] = [];
-  for (let i = 0; i < qTable.columns.length; i++) {
-    if (parsePeriodEndMs(qTable.columns[i]) !== null) {
-      datedIndices.push(i);
-    }
-  }
-
-  return datedIndices.slice(-4).map((idx) => ({
-    period: qTable.columns[idx].trim(),
-    sales: salesRow?.values[idx] ?? null,
-    opmPct: opmRow?.values[idx] ?? null,
-    netProfit: npRow?.values[idx] ?? null,
-    eps: epsRow?.values[idx] ?? null,
-  }));
-}
-
-function getLatestFyLabel(peer: CompanyPeerData): string | null {
-  const cols = peer.screener.profitLoss.columns.filter((c) => parsePeriodEndMs(c) !== null);
-  return cols.length > 0 ? cols[cols.length - 1].trim() : null;
-}
-
-function isHistoricalPeriodForPeer(
-  peer: CompanyPeerData,
-  metric: GuidanceMetric,
-  periodEndDate: string,
-  frequency: 'quarterly' | 'yearly',
-): boolean {
-  const targetMs = Date.parse(`${periodEndDate}T00:00:00Z`);
-  if (!Number.isFinite(targetMs)) return false;
-
-  const table = getScreenerTableForGuidanceMetric(peer, metric, frequency);
-  let maxReportedMs = 0;
-  for (const col of table.columns) {
-    const ms = parsePeriodEndMs(col);
-    if (ms !== null && ms > maxReportedMs) maxReportedMs = ms;
-  }
-  if (maxReportedMs > 0) {
-    return targetMs <= maxReportedMs + 15 * 24 * 60 * 60 * 1000;
-  }
-  const latestPriceMs =
-    peer.weeklyPrices.length > 0
-      ? peer.weeklyPrices[peer.weeklyPrices.length - 1].timestamp
-      : Date.now();
-  return targetMs <= latestPriceMs;
-}
 
 export default function App() {
   const {
@@ -278,12 +189,17 @@ export default function App() {
     cloudChartSettings,
     cloudResearchState,
     cloudResearchLoaded,
+    cloudThesisNotes,
+    cloudThesesLoaded,
+    researchSyncStatus,
     createPeerListInCloud,
     updatePeerListInCloud,
     deletePeerListInCloud,
     clonePublicPeerList,
     saveUserChartSettingsInCloud,
     patchUserResearchStateInCloud,
+    saveUserThesisInCloud,
+    deleteUserThesisInCloud,
   } = useAuth();
 
   const [tickers, setTickers] = useState<string[]>([]);
@@ -294,6 +210,28 @@ export default function App() {
   const [savedPeerLists, setSavedPeerLists] = useState<SavedPeerList[]>([]);
   const [activeListId, setActiveListId] = useState<string | null>(null);
   const [isLauncherOpen, setIsLauncherOpen] = useState<boolean>(true);
+  const [isNotesHubOpen, setIsNotesHubOpen] = useState<boolean>(false);
+  const [isScreenerOpen, setIsScreenerOpen] = useState<boolean>(false);
+  const [notesHubInitialTicker, setNotesHubInitialTicker] = useState<string | null>(null);
+  const [requestedPeerMatrixTab, setRequestedPeerMatrixTab] = useState<{
+    tab: PeerMatrixTab;
+    nonce: number;
+  } | null>(null);
+  const {
+    thesisNotes,
+    notesSummary,
+    notesSyncStatus,
+    handleUpdateThesisNote,
+    handleClearThesisNote,
+  } = useThesisNotesSync({
+    userId: user?.uid ?? null,
+    cloudThesisNotes,
+    cloudThesesLoaded,
+    researchSyncStatus,
+    saveUserThesisInCloud,
+    deleteUserThesisInCloud,
+    cachedPeersByTicker,
+  });
   const [marketExplorerModal, setMarketExplorerModal] = useState<{
     open: boolean;
     initialTickers?: string[];
@@ -327,6 +265,8 @@ export default function App() {
   const [guidanceByTicker, setGuidanceByTicker] = useState<Record<string, ManagementGuidance>>(
     () => loadStoredGuidanceMap(),
   );
+  const serverGuidanceTickersRef = useRef<Set<string>>(new Set());
+  const hydratedGuidanceTickersRef = useRef<Set<string>>(new Set());
   const [guidanceLoading, setGuidanceLoading] = useState<Record<string, boolean>>({});
   const [guidanceErrors, setGuidanceErrors] = useState<Record<string, string>>({});
   const [showGuidanceOverlay, setShowGuidanceOverlay] = useState<boolean>(true);
@@ -544,6 +484,47 @@ export default function App() {
     [],
   );
 
+  /**
+   * Fetches full management guidance records on demand from the shared DB for tickers
+   * present on the server (`serverGuidanceTickersRef`) that haven't been hydrated yet.
+   */
+  const hydrateGuidanceForTickers = useCallback(
+    async (targetTickers: string[], signal?: AbortSignal): Promise<void> => {
+      const serverSet = serverGuidanceTickersRef.current;
+      const toFetch = Array.from(new Set(targetTickers)).filter(
+        (t) => !hydratedGuidanceTickersRef.current.has(t) && (serverSet.size === 0 || serverSet.has(t)),
+      );
+      if (toFetch.length === 0) return;
+
+      for (const t of toFetch) hydratedGuidanceTickersRef.current.add(t);
+      try {
+        const res = await fetch('/api/guidance/batch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tickers: toFetch }),
+          signal,
+        });
+        if (!res.ok) {
+          for (const t of toFetch) hydratedGuidanceTickersRef.current.delete(t);
+          return;
+        }
+        const data = (await res.json()) as {
+          guidanceByTicker?: Record<string, ManagementGuidance>;
+        };
+        const incoming = data.guidanceByTicker ?? {};
+        if (Object.keys(incoming).length > 0) {
+          setGuidanceByTicker((prev) => ({
+            ...prev,
+            ...incoming,
+          }));
+        }
+      } catch {
+        for (const t of toFetch) hydratedGuidanceTickersRef.current.delete(t);
+      }
+    },
+    [],
+  );
+
   const handleGoHome = useCallback(() => {
     setMarketExplorerModal({ open: false });
     setFeedbackModal((prev) => ({ ...prev, open: false }));
@@ -560,6 +541,25 @@ export default function App() {
     setValidationError(null);
     setPeerImportNotice(null);
     setIsLauncherOpen(true);
+    setIsNotesHubOpen(false);
+    setIsScreenerOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleOpenNotesHub = useCallback((initialTicker?: string | null) => {
+    setIsDocsOpen(false);
+    setActiveTrailSelection(null);
+    setIsScreenerOpen(false);
+    setNotesHubInitialTicker(initialTicker ?? null);
+    setIsNotesHubOpen(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleOpenScreener = useCallback(() => {
+    setIsDocsOpen(false);
+    setActiveTrailSelection(null);
+    setIsNotesHubOpen(false);
+    setIsScreenerOpen(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
@@ -576,7 +576,9 @@ export default function App() {
         const el = document.getElementById(sectionId);
         el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       };
-      if (isLauncherOpen) {
+      if (isLauncherOpen || isNotesHubOpen || isScreenerOpen) {
+        setIsNotesHubOpen(false);
+        setIsScreenerOpen(false);
         setIsLauncherOpen(false);
         window.requestAnimationFrame(() => {
           window.requestAnimationFrame(scrollToTarget);
@@ -585,7 +587,7 @@ export default function App() {
         window.requestAnimationFrame(scrollToTarget);
       }
     },
-    [isLauncherOpen],
+    [isLauncherOpen, isNotesHubOpen, isScreenerOpen],
   );
 
   const handleSignOutAndGoHome = useCallback(async () => {
@@ -869,9 +871,10 @@ export default function App() {
       const currentPeers = peersRef.current.filter((p) => targetSet.has(p.ticker));
       const existingMap = new Map(currentPeers.map((p) => [p.ticker, p]));
 
-      // Hydrate any target tickers already stored in shared DB / local cache when not forcing refresh
+      // Hydrate any target tickers and management guidance already stored in shared DB when not forcing refresh
       if (!refresh && !onlyTickers) {
         const summaryTickers = getSummaryOnlyTickers(targetTickers, localCacheByTickerRef.current);
+        void hydrateGuidanceForTickers(targetTickers);
         if (summaryTickers.length > 0) {
           setIsLoadingPeers(true);
           await hydrateFullStocksFromServer(summaryTickers);
@@ -1133,9 +1136,6 @@ export default function App() {
     let cancelled = false;
 
     async function hydrateWorkspace() {
-      // Fetch lightweight admin status immediately in parallel so UI never misreports needs_bootstrap
-      void refreshAdminStatusFromServer();
-
       const [localStored, serverBoot] = await Promise.all([
         loadLocalWorkspaceFromDb(),
         fetch('/api/workspace/bootstrap')
@@ -1147,6 +1147,13 @@ export default function App() {
       if (serverBoot) {
         setAdminStatus(serverBoot.adminStatus);
 
+        const knownGuidanceTickers =
+          serverBoot.guidanceTickers ?? Object.keys(serverBoot.guidanceByTicker);
+        serverGuidanceTickersRef.current = new Set(knownGuidanceTickers);
+        for (const t of Object.keys(serverBoot.guidanceByTicker)) {
+          hydratedGuidanceTickersRef.current.add(t);
+        }
+
         // Compute browser-only items not yet in Turso/SQLite so the user can one-click sync
         const unsyncedPeers: Record<string, CompanyPeerData> = {};
         for (const [ticker, peer] of Object.entries(localStored.peersByTicker)) {
@@ -1157,7 +1164,7 @@ export default function App() {
         const localGuidance = loadStoredGuidanceMap();
         const unsyncedGuidance: Record<string, ManagementGuidance> = {};
         for (const [ticker, g] of Object.entries(localGuidance)) {
-          if (!serverBoot.guidanceByTicker[ticker]) {
+          if (!serverGuidanceTickersRef.current.has(ticker)) {
             unsyncedGuidance[ticker] = g;
           }
         }
@@ -1486,6 +1493,8 @@ export default function App() {
     setSoloTicker(null);
     setActiveListId(params.listId ?? null);
     setTickers(targetTickers);
+    setIsNotesHubOpen(false);
+    setIsScreenerOpen(false);
     setIsLauncherOpen(false);
     void saveActiveTickersToLocalDb(targetTickers);
 
@@ -1506,6 +1515,7 @@ export default function App() {
         peersRef.current = cachedPeers;
         setPeers(cachedPeers);
         setFocalTicker(cachedPeers[0]?.ticker ?? targetTickers[0] ?? null);
+        void hydrateGuidanceForTickers(targetTickers);
         return;
       }
 
@@ -1514,7 +1524,10 @@ export default function App() {
       setIsLoadingPeers(true);
       void (async () => {
         try {
-          await hydrateFullStocksFromServer(summaryTickers, controller.signal);
+          await Promise.all([
+            hydrateFullStocksFromServer(summaryTickers, controller.signal),
+            hydrateGuidanceForTickers(targetTickers, controller.signal),
+          ]);
           if (reqId !== activeRequestIdRef.current) return;
           const hydratedPeers = orderPeersByTickers(
             targetTickers
@@ -3712,6 +3725,7 @@ export default function App() {
   ): Promise<{ filename: string; snapshotCount: number }> => {
     const freshSnapshots = await handleLoadGuidanceSnapshots(peer.ticker);
     const archivedSnapshots = freshSnapshots ?? snapshotsByTicker[peer.ticker] ?? [];
+    const { exportGuidanceToPdf } = await import('./utils/guidancePdfExport.ts');
     const filename = exportGuidanceToPdf({
       peer,
       guidance: guidanceByTicker[peer.ticker] ?? null,
@@ -3798,8 +3812,24 @@ export default function App() {
 
   const activeGuidanceTicker = focalTicker ?? peers[0]?.ticker ?? '';
 
+  const handleOpenTickerFromNotesHub = (ticker: string) => {
+    setIsNotesHubOpen(false);
+    setIsScreenerOpen(false);
+    const inCurrentStudy = peersRef.current.some((p) => p.ticker === ticker);
+    if (inCurrentStudy) {
+      setIsLauncherOpen(false);
+      setFocalTicker(ticker);
+      setRequestedPeerMatrixTab({ tab: 'thesis', nonce: Date.now() });
+      window.requestAnimationFrame(() => {
+        document.getElementById('comparison')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      return;
+    }
+    handleOpenStudyList({ tickers: [ticker], listId: null, mode: 'cached-only' });
+  };
+
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col overflow-x-clip transition-colors">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col overflow-x-clip transition-colors pb-16 md:pb-0">
       <TopBar
         onExtractAllGuidance={() => void handleExtractAllGuidance()}
         onOpenDocs={() => setIsDocsOpen(true)}
@@ -3815,9 +3845,15 @@ export default function App() {
           setAdminModal({ open: true, reason: null, pendingAction: null })
         }
         onGoHome={handleGoHome}
+        onOpenNotesHub={() => handleOpenNotesHub(null)}
+        onOpenScreener={handleOpenScreener}
         onNavigateSection={handleNavigateToSection}
         onSignOut={() => void handleSignOutAndGoHome()}
-        isLauncherOpen={isLauncherOpen || peers.length === 0}
+        isLauncherOpen={!isNotesHubOpen && !isScreenerOpen && (isLauncherOpen || peers.length === 0)}
+        isNotesHubOpen={isNotesHubOpen}
+        isScreenerOpen={isScreenerOpen}
+        noteCount={notesSummary.totalNoted}
+        inBuyZoneCount={notesSummary.inBuyZoneCount}
         adminStatus={adminStatus}
         isExtractingAny={isExtractingAny}
         peerCount={peers.length}
@@ -3830,7 +3866,7 @@ export default function App() {
         guidanceByTicker={guidanceByTicker}
         savedPeerLists={effectivePeerLists}
         activeListId={activeListId}
-        isLauncherOpen={isLauncherOpen}
+        isLauncherOpen={isLauncherOpen || isNotesHubOpen || isScreenerOpen}
         fetchErrors={fetchErrors}
         validationError={validationError}
         importNotice={peerImportNotice}
@@ -3879,7 +3915,7 @@ export default function App() {
         }
       />
 
-      {!isLauncherOpen && peers.length > 0 && (
+      {!isNotesHubOpen && !isScreenerOpen && !isLauncherOpen && peers.length > 0 && (
         <SectionJumpBar
           paneCount={panes.length}
           peerCount={peers.length}
@@ -3917,7 +3953,57 @@ export default function App() {
           </div>
         )}
 
-        {!isLauncherOpen && isLoadingPeers && peers.length === 0 ? (
+        {isScreenerOpen ? (
+          <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-6">
+            <Suspense
+              fallback={
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md py-16 text-center text-xs text-slate-500 dark:text-slate-400">
+                  Loading Guidance Screener…
+                </div>
+              }
+            >
+              <GuidanceScreenerHub
+                notes={thesisNotes}
+                activePeerCount={peers.length}
+                onBackHome={handleGoHome}
+                onBackToStudy={() => {
+                  setIsScreenerOpen(false);
+                  setIsLauncherOpen(false);
+                }}
+                onOpenTickerInStudy={handleOpenTickerFromNotesHub}
+                onAddTickerToNotes={(ticker) => handleOpenNotesHub(ticker)}
+              />
+            </Suspense>
+          </div>
+        ) : isNotesHubOpen ? (
+          <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-6">
+            <Suspense
+              fallback={
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md py-16 text-center text-xs text-slate-500 dark:text-slate-400">
+                  Loading Notes &amp; Buy-Zone Hub…
+                </div>
+              }
+            >
+              <GlobalNotesHub
+                notes={thesisNotes}
+                cachedPeersByTicker={cachedPeersByTicker}
+                guidanceByTicker={guidanceByTicker}
+                credibilityByTicker={credibilityByTicker}
+                syncStatus={notesSyncStatus}
+                onUpdateNote={handleUpdateThesisNote}
+                onClearNote={handleClearThesisNote}
+                onOpenTickerInStudy={handleOpenTickerFromNotesHub}
+                onBackHome={handleGoHome}
+                activePeerCount={peers.length}
+                initialSelectedTicker={notesHubInitialTicker}
+                onBackToStudy={() => {
+                  setIsNotesHubOpen(false);
+                  setIsLauncherOpen(false);
+                }}
+              />
+            </Suspense>
+          </div>
+        ) : !isLauncherOpen && isLoadingPeers && peers.length === 0 ? (
           /* Clean Skeleton Loading State shown only while an explicitly triggered study fetch resolves its first stock */
           <div
             className="w-full px-2 sm:px-3 lg:px-4 space-y-6"
@@ -4030,6 +4116,11 @@ export default function App() {
                 focalTicker={focalTicker}
                 reportingLagDays={reportingLagDays}
                 onFocusPeer={handleFocusPeer}
+                thesisNotes={thesisNotes}
+                notesSyncStatus={user ? researchSyncStatus : 'local'}
+                onUpdateThesisNote={handleUpdateThesisNote}
+                onClearThesisNote={handleClearThesisNote}
+                requestedTab={requestedPeerMatrixTab}
                 isCollapsed={Boolean(collapsedSections.comparison)}
                 onToggleCollapse={() => handleToggleSectionCollapse('comparison')}
               />
@@ -4079,163 +4170,179 @@ export default function App() {
         )}
       </main>
 
-      {drawerContext && (
-        <GuidanceTrailDrawer
-          peer={drawerContext.peer}
-          entry={drawerContext.entry}
-          allEntries={drawerContext.guidance.entries}
-          linkedDrivers={drawerContext.linkedDrivers}
-          onClose={() => setActiveTrailSelection(null)}
-          onAppendRevision={handleAppendRevision}
-        />
-      )}
+      <Suspense fallback={null}>
+        {drawerContext && (
+          <GuidanceTrailDrawer
+            peer={drawerContext.peer}
+            entry={drawerContext.entry}
+            allEntries={drawerContext.guidance.entries}
+            linkedDrivers={drawerContext.linkedDrivers}
+            onClose={() => setActiveTrailSelection(null)}
+            onAppendRevision={handleAppendRevision}
+          />
+        )}
 
-      <ExternalLlmPromptModal
-        isOpen={externalPromptModal.open}
-        peers={peers}
-        initialTicker={externalPromptModal.ticker}
-        initialScope={externalPromptModal.scope}
-        apiErrorReason={externalPromptModal.apiErrorReason}
-        existingGuidanceByTicker={guidanceByTicker}
-        onClose={() =>
-          setExternalPromptModal((prev) => ({
-            ...prev,
-            open: false,
-            apiErrorReason: null,
-          }))
-        }
-        onConfirmImport={handleConfirmExternalLlmImport}
-      />
+        {externalPromptModal.open && (
+          <ExternalLlmPromptModal
+            isOpen={externalPromptModal.open}
+            peers={peers}
+            initialTicker={externalPromptModal.ticker}
+            initialScope={externalPromptModal.scope}
+            apiErrorReason={externalPromptModal.apiErrorReason}
+            existingGuidanceByTicker={guidanceByTicker}
+            onClose={() =>
+              setExternalPromptModal((prev) => ({
+                ...prev,
+                open: false,
+                apiErrorReason: null,
+              }))
+            }
+            onConfirmImport={handleConfirmExternalLlmImport}
+          />
+        )}
 
-      <ImportScreenerHtmlModal
-        isOpen={htmlImportModal.open}
-        targetTicker={htmlImportModal.targetTicker}
-        onClose={() => setHtmlImportModal({ open: false, targetTicker: null })}
-        onImportSuccess={handleHtmlImportSuccess}
-      />
+        {htmlImportModal.open && (
+          <ImportScreenerHtmlModal
+            isOpen={htmlImportModal.open}
+            targetTicker={htmlImportModal.targetTicker}
+            onClose={() => setHtmlImportModal({ open: false, targetTicker: null })}
+            onImportSuccess={handleHtmlImportSuccess}
+          />
+        )}
 
-      <ImportPriceCsvModal
-        isOpen={priceCsvModal.open}
-        peers={peers}
-        targetTicker={priceCsvModal.targetTicker}
-        onClose={() => setPriceCsvModal({ open: false, targetTicker: null })}
-        onImportSuccess={handlePriceCsvImportSuccess}
-      />
+        {priceCsvModal.open && (
+          <ImportPriceCsvModal
+            isOpen={priceCsvModal.open}
+            peers={peers}
+            targetTicker={priceCsvModal.targetTicker}
+            onClose={() => setPriceCsvModal({ open: false, targetTicker: null })}
+            onImportSuccess={handlePriceCsvImportSuccess}
+          />
+        )}
 
-      <ScreenerMarketExplorerModal
-        isOpen={marketExplorerModal.open}
-        cachedPeersByTicker={cachedPeersByTicker}
-        initialTickers={marketExplorerModal.initialTickers}
-        adminToken={adminToken}
-        onRequireAdmin={(reason) =>
-          setAdminModal({ open: true, reason, pendingAction: null })
-        }
-        onGoHome={handleGoHome}
-        onClose={() => setMarketExplorerModal({ open: false })}
-        onSavePeerList={handleSaveFromMarketExplorer}
-      />
+        {marketExplorerModal.open && (
+          <ScreenerMarketExplorerModal
+            isOpen={marketExplorerModal.open}
+            cachedPeersByTicker={cachedPeersByTicker}
+            initialTickers={marketExplorerModal.initialTickers}
+            adminToken={adminToken}
+            onRequireAdmin={(reason) =>
+              setAdminModal({ open: true, reason, pendingAction: null })
+            }
+            onGoHome={handleGoHome}
+            onClose={() => setMarketExplorerModal({ open: false })}
+            onSavePeerList={handleSaveFromMarketExplorer}
+          />
+        )}
 
-      <AdminAccessModal
-        open={adminModal.open}
-        adminStatus={adminStatus}
-        adminToken={adminToken}
-        reason={adminModal.reason}
-        onClose={() => setAdminModal({ open: false, reason: null, pendingAction: null })}
-        onAuthenticated={(token, nextStatus) => {
-          setAdminTokenState(token);
-          setAdminStatus(nextStatus);
-          const pending = adminModal.pendingAction;
-          setAdminModal({ open: false, reason: null, pendingAction: null });
-          if (pending) {
-            pending(token);
-          }
-        }}
-        onLogout={() => {
-          setAdminTokenState(null);
-          setAdminStatus((prev) => ({
-            ...prev,
-            authenticated: false,
-            unreadInboxCount: undefined,
-            pendingStockRequestCount: undefined,
-          }));
-          void refreshAdminStatusFromServer(null);
-          handleGoHome();
-        }}
-        onInboxCountsChange={(counts) => {
-          setAdminStatus((prev) => ({
-            ...prev,
-            unreadInboxCount: counts.unreadInboxCount,
-            pendingStockRequestCount: counts.pendingStockRequestCount,
-          }));
-        }}
-        onStockFetchedFromInbox={(fetchedPeer) => {
-          const nextCache = {
-            ...localCacheByTickerRef.current,
-            [fetchedPeer.ticker]: fetchedPeer,
-          };
-          localCacheByTickerRef.current = nextCache;
-          setCachedPeersByTicker(nextCache);
-          void savePeersToLocalDb([fetchedPeer]);
-          setLocalCacheStatus((prev) => ({
-            ...prev,
-            cachedPeerCount: Object.keys(nextCache).length,
-            lastSavedAt: fetchedPeer.fetchedAt,
-          }));
-          if (tickers.includes(fetchedPeer.ticker)) {
-            const nextList = orderPeersByTickers(
-              [...peersRef.current.filter((p) => p.ticker !== fetchedPeer.ticker), fetchedPeer],
-              tickers,
-            );
-            peersRef.current = nextList;
-            setPeers(nextList);
-          }
-        }}
-      />
+        {adminModal.open && (
+          <AdminAccessModal
+            open={adminModal.open}
+            adminStatus={adminStatus}
+            adminToken={adminToken}
+            reason={adminModal.reason}
+            onClose={() => setAdminModal({ open: false, reason: null, pendingAction: null })}
+            onAuthenticated={(token, nextStatus) => {
+              setAdminTokenState(token);
+              setAdminStatus(nextStatus);
+              const pending = adminModal.pendingAction;
+              setAdminModal({ open: false, reason: null, pendingAction: null });
+              if (pending) {
+                pending(token);
+              }
+            }}
+            onLogout={() => {
+              setAdminTokenState(null);
+              setAdminStatus((prev) => ({
+                ...prev,
+                authenticated: false,
+                unreadInboxCount: undefined,
+                pendingStockRequestCount: undefined,
+              }));
+              void refreshAdminStatusFromServer(null);
+              handleGoHome();
+            }}
+            onInboxCountsChange={(counts) => {
+              setAdminStatus((prev) => ({
+                ...prev,
+                unreadInboxCount: counts.unreadInboxCount,
+                pendingStockRequestCount: counts.pendingStockRequestCount,
+              }));
+            }}
+            onStockFetchedFromInbox={(fetchedPeer) => {
+              const nextCache = {
+                ...localCacheByTickerRef.current,
+                [fetchedPeer.ticker]: fetchedPeer,
+              };
+              localCacheByTickerRef.current = nextCache;
+              setCachedPeersByTicker(nextCache);
+              void savePeersToLocalDb([fetchedPeer]);
+              setLocalCacheStatus((prev) => ({
+                ...prev,
+                cachedPeerCount: Object.keys(nextCache).length,
+                lastSavedAt: fetchedPeer.fetchedAt,
+              }));
+              if (tickers.includes(fetchedPeer.ticker)) {
+                const nextList = orderPeersByTickers(
+                  [...peersRef.current.filter((p) => p.ticker !== fetchedPeer.ticker), fetchedPeer],
+                  tickers,
+                );
+                peersRef.current = nextList;
+                setPeers(nextList);
+              }
+            }}
+          />
+        )}
 
-      <CommunityFeedbackModal
-        isOpen={feedbackModal.open}
-        initialTab={feedbackModal.tab}
-        initialCategory={feedbackModal.category}
-        initialTicker={feedbackModal.ticker}
-        activeTickers={tickers}
-        focalTicker={focalTicker}
-        peerCount={peers.length}
-        cachedPeersByTicker={cachedPeersByTicker}
-        isAdminAuthenticated={adminStatus.authenticated}
-        adminToken={adminToken}
-        onOpenAdminLogin={() => {
-          setFeedbackModal((prev) => ({ ...prev, open: false }));
-          setAdminModal({
-            open: true,
-            reason: 'Sign in with Google or unlock Admin to submit requests or fetch missing stocks.',
-            pendingAction: null,
-          });
-        }}
-        onGoHome={handleGoHome}
-        onClose={() => setFeedbackModal((prev) => ({ ...prev, open: false }))}
-        onOpenTickerInStudy={(selectedTicker) => {
-          const nextTickers = [
-            selectedTicker,
-            ...tickers.filter((t) => t !== selectedTicker),
-          ];
-          handleOpenStudyList({
-            tickers: nextTickers,
-            listId: null,
-            mode: 'cached-only',
-          });
-        }}
-        onFeedbackSubmitted={() => {
-          if (adminStatus.authenticated) {
-            void refreshAdminStatusFromServer();
-          }
-        }}
-      />
+        {feedbackModal.open && (
+          <CommunityFeedbackModal
+            isOpen={feedbackModal.open}
+            initialTab={feedbackModal.tab}
+            initialCategory={feedbackModal.category}
+            initialTicker={feedbackModal.ticker}
+            activeTickers={tickers}
+            focalTicker={focalTicker}
+            peerCount={peers.length}
+            cachedPeersByTicker={cachedPeersByTicker}
+            isAdminAuthenticated={adminStatus.authenticated}
+            adminToken={adminToken}
+            onOpenAdminLogin={() => {
+              setFeedbackModal((prev) => ({ ...prev, open: false }));
+              setAdminModal({
+                open: true,
+                reason: 'Sign in with Google or unlock Admin to submit requests or fetch missing stocks.',
+                pendingAction: null,
+              });
+            }}
+            onGoHome={handleGoHome}
+            onClose={() => setFeedbackModal((prev) => ({ ...prev, open: false }))}
+            onOpenTickerInStudy={(selectedTicker) => {
+              const nextTickers = [
+                selectedTicker,
+                ...tickers.filter((t) => t !== selectedTicker),
+              ];
+              handleOpenStudyList({
+                tickers: nextTickers,
+                listId: null,
+                mode: 'cached-only',
+              });
+            }}
+            onFeedbackSubmitted={() => {
+              if (adminStatus.authenticated) {
+                void refreshAdminStatusFromServer();
+              }
+            }}
+          />
+        )}
 
-      <DocumentationModal
-        isOpen={isDocsOpen}
-        onGoHome={handleGoHome}
-        onClose={() => setIsDocsOpen(false)}
-      />
+        {isDocsOpen && (
+          <DocumentationModal
+            isOpen={isDocsOpen}
+            onGoHome={handleGoHome}
+            onClose={() => setIsDocsOpen(false)}
+          />
+        )}
+      </Suspense>
 
       <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 mt-12 transition-colors">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -4266,6 +4373,33 @@ export default function App() {
           </div>
         </div>
       </footer>
+
+      <MobileBottomBar
+        mode={
+          isScreenerOpen
+            ? 'screener'
+            : isNotesHubOpen
+              ? 'notes'
+              : isLauncherOpen || peers.length === 0
+                ? 'home'
+                : 'study'
+        }
+        hasActiveStudy={peers.length > 0}
+        noteCount={notesSummary.totalNoted}
+        inBuyZoneCount={notesSummary.inBuyZoneCount}
+        onGoHome={handleGoHome}
+        onJumpCharts={() => handleNavigateToSection('charts')}
+        onJumpMatrix={() => handleNavigateToSection('comparison')}
+        onOpenScreener={handleOpenScreener}
+        onOpenNotes={() => {
+          if (!isNotesHubOpen && !isScreenerOpen && !isLauncherOpen && peers.length > 0) {
+            setRequestedPeerMatrixTab({ tab: 'thesis', nonce: Date.now() });
+            handleNavigateToSection('comparison');
+            return;
+          }
+          handleOpenNotesHub(null);
+        }}
+      />
     </div>
   );
 }

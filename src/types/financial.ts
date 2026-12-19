@@ -946,6 +946,7 @@ export interface WorkspaceBootstrapResponse {
   driver: 'turso' | 'local_sqlite';
   peersByTicker: Record<string, CompanyPeerData>;
   guidanceByTicker: Record<string, ManagementGuidance>;
+  guidanceTickers?: string[];
   savedPeerLists: SavedPeerList[];
   chartSettings: UserChartSettings | null;
   adminStatus: AdminAuthStatus;

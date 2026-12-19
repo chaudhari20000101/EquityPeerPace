@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Download, Flame } from 'lucide-react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, ChevronRight, Download, Flame, Loader2, StickyNote } from 'lucide-react';
 import type {
   CompanyPeerData,
   GuidanceCredibilitySummary,
@@ -28,22 +28,50 @@ import {
   HEATMAP_LEGEND_STEPS,
 } from '../utils/peerMatrixHeatmap.ts';
 import { PeerRadarChart } from './PeerRadarChart.tsx';
-import { PriceCorrelationMatrix } from './PriceCorrelationMatrix.tsx';
-import { ValuationGrowthScatter } from './ValuationGrowthScatter.tsx';
-import { ScenarioValuationTable } from './ScenarioValuationTable.tsx';
-import { RelativeValuationChart } from './RelativeValuationChart.tsx';
-import { CashConversionPanel } from './CashConversionPanel.tsx';
-import { ThesisMemoPanel, getConvictionTone } from './ThesisMemoPanel.tsx';
 import {
-  createEmptyThesisNote,
+  getConvictionTone,
   hasThesisContent,
-  loadThesisNotes,
-  saveThesisNotes,
   type StockThesisNote,
   type ThesisNotesMap,
 } from '../utils/researchThesis.ts';
+
+const PriceCorrelationMatrix = lazy(() =>
+  import('./PriceCorrelationMatrix.tsx').then((m) => ({ default: m.PriceCorrelationMatrix })),
+);
+const ValuationGrowthScatter = lazy(() =>
+  import('./ValuationGrowthScatter.tsx').then((m) => ({ default: m.ValuationGrowthScatter })),
+);
+const ScenarioValuationTable = lazy(() =>
+  import('./ScenarioValuationTable.tsx').then((m) => ({ default: m.ScenarioValuationTable })),
+);
+const RelativeValuationChart = lazy(() =>
+  import('./RelativeValuationChart.tsx').then((m) => ({ default: m.RelativeValuationChart })),
+);
+const CashConversionPanel = lazy(() =>
+  import('./CashConversionPanel.tsx').then((m) => ({ default: m.CashConversionPanel })),
+);
+const ThesisMemoPanel = lazy(() =>
+  import('./ThesisMemoPanel.tsx').then((m) => ({ default: m.ThesisMemoPanel })),
+);
+
+function PeerMatrixTabFallback() {
+  return (
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md py-12 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+      <span>Loading view…</span>
+    </div>
+  );
+}
 import { useTheme } from '../context/ThemeContext.tsx';
-import { useAuth } from '../context/AuthContext.tsx';
+
+export type PeerMatrixTab =
+  | 'metrics'
+  | 'scatter'
+  | 'scenarios'
+  | 'relative'
+  | 'cash_wc'
+  | 'thesis'
+  | 'correlation';
 
 interface PeerComparisonMatrixProps {
   peers: CompanyPeerData[];
@@ -52,6 +80,11 @@ interface PeerComparisonMatrixProps {
   focalTicker: string | null;
   reportingLagDays?: number;
   onFocusPeer: (ticker: string) => void;
+  thesisNotes: ThesisNotesMap;
+  notesSyncStatus: 'local' | 'syncing' | 'synced' | 'error';
+  onUpdateThesisNote: (ticker: string, patch: Partial<StockThesisNote>) => void;
+  onClearThesisNote: (ticker: string) => void;
+  requestedTab?: { tab: PeerMatrixTab; nonce: number } | null;
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
 }
@@ -75,139 +108,24 @@ export function PeerComparisonMatrix({
   focalTicker,
   reportingLagDays = 45,
   onFocusPeer,
+  thesisNotes,
+  notesSyncStatus,
+  onUpdateThesisNote,
+  onClearThesisNote,
+  requestedTab = null,
   isCollapsed = false,
   onToggleCollapse,
 }: PeerComparisonMatrixProps) {
   const { isDark } = useTheme();
-  const {
-    user,
-    cloudThesisNotes,
-    cloudThesesLoaded,
-    researchSyncStatus,
-    saveUserThesisInCloud,
-    deleteUserThesisInCloud,
-  } = useAuth();
-  const [activeTab, setActiveTab] = useState<
-    'metrics' | 'scatter' | 'scenarios' | 'relative' | 'cash_wc' | 'thesis' | 'correlation'
-  >('metrics');
-  const [thesisNotes, setThesisNotes] = useState<ThesisNotesMap>(() => loadThesisNotes());
+  const [activeTab, setActiveTab] = useState<PeerMatrixTab>('metrics');
   const [recentlyExported, setRecentlyExported] = useState(false);
   const [heatmapEnabled, setHeatmapEnabled] = useState(false);
   const resetTimerRef = useRef<number | null>(null);
-  const appliedCloudThesisUidRef = useRef<string | null>(null);
-  const thesisSaveTimersRef = useRef<Record<string, number>>({});
-
-  // Merge per-user Firestore thesis notes once per signed-in session (and upload any local-only notes)
-  useEffect(() => {
-    if (!user) {
-      appliedCloudThesisUidRef.current = null;
-      return;
-    }
-    if (!cloudThesesLoaded) return;
-    if (appliedCloudThesisUidRef.current === user.uid) return;
-    appliedCloudThesisUidRef.current = user.uid;
-
-    const merged: ThesisNotesMap = { ...loadThesisNotes() };
-    const localOnlyToPush: StockThesisNote[] = [];
-
-    for (const [ticker, note] of Object.entries(cloudThesisNotes)) {
-      merged[ticker] = {
-        ticker: note.ticker,
-        conviction: note.conviction,
-        stance: note.stance,
-        targetBuyPrice: note.targetBuyPrice,
-        targetExitPrice: note.targetExitPrice,
-        thesis: note.thesis,
-        catalysts: note.catalysts,
-        risks: note.risks,
-        updatedAt: note.updatedAt,
-      };
-    }
-
-    for (const [ticker, localNote] of Object.entries(merged)) {
-      if (!cloudThesisNotes[ticker] && hasThesisContent(localNote)) {
-        localOnlyToPush.push(localNote);
-      }
-    }
-
-    setThesisNotes(merged);
-    saveThesisNotes(merged);
-
-    for (const note of localOnlyToPush.slice(0, 25)) {
-      void saveUserThesisInCloud({
-        ticker: note.ticker,
-        conviction: note.conviction,
-        stance: note.stance,
-        targetBuyPrice: note.targetBuyPrice,
-        targetExitPrice: note.targetExitPrice,
-        thesis: note.thesis,
-        catalysts: note.catalysts,
-        risks: note.risks,
-      });
-    }
-  }, [user, cloudThesesLoaded, cloudThesisNotes, saveUserThesisInCloud]);
 
   useEffect(() => {
-    const timers = thesisSaveTimersRef.current;
-    return () => {
-      for (const id of Object.values(timers)) {
-        window.clearTimeout(id);
-      }
-    };
-  }, []);
-
-  const handleUpdateThesisNote = (ticker: string, patch: Partial<StockThesisNote>) => {
-    setThesisNotes((prev) => {
-      const existing = prev[ticker] ?? createEmptyThesisNote(ticker);
-      const updatedNote: StockThesisNote = {
-        ...existing,
-        ...patch,
-        ticker,
-        updatedAt: new Date().toISOString(),
-      };
-      const next: ThesisNotesMap = {
-        ...prev,
-        [ticker]: updatedNote,
-      };
-      saveThesisNotes(next);
-
-      if (user) {
-        if (thesisSaveTimersRef.current[ticker]) {
-          window.clearTimeout(thesisSaveTimersRef.current[ticker]);
-        }
-        thesisSaveTimersRef.current[ticker] = window.setTimeout(() => {
-          void saveUserThesisInCloud({
-            ticker: updatedNote.ticker,
-            conviction: updatedNote.conviction,
-            stance: updatedNote.stance,
-            targetBuyPrice: updatedNote.targetBuyPrice,
-            targetExitPrice: updatedNote.targetExitPrice,
-            thesis: updatedNote.thesis,
-            catalysts: updatedNote.catalysts,
-            risks: updatedNote.risks,
-          });
-        }, 1200);
-      }
-
-      return next;
-    });
-  };
-
-  const handleClearThesisNote = (ticker: string) => {
-    setThesisNotes((prev) => {
-      const next = { ...prev };
-      delete next[ticker];
-      saveThesisNotes(next);
-      return next;
-    });
-    if (thesisSaveTimersRef.current[ticker]) {
-      window.clearTimeout(thesisSaveTimersRef.current[ticker]);
-      delete thesisSaveTimersRef.current[ticker];
-    }
-    if (user) {
-      void deleteUserThesisInCloud(ticker);
-    }
-  };
+    if (!requestedTab) return;
+    setActiveTab(requestedTab.tab);
+  }, [requestedTab]);
 
   const canShowHeatmap = peers.length >= 2;
   const isHeatmapActive = heatmapEnabled && canShowHeatmap;
@@ -230,6 +148,20 @@ export function PeerComparisonMatrix({
         : null,
     [isHeatmapActive, peers, credibilityByTicker, guidanceByTicker]
   );
+
+  const activeNoteCount = useMemo(
+    () =>
+      peers.reduce((count, peer) => {
+        const note = thesisNotes[peer.ticker];
+        return note && hasThesisContent(note) ? count + 1 : count;
+      }, 0),
+    [peers, thesisNotes],
+  );
+
+  const handleOpenNotesForTicker = (ticker: string) => {
+    onFocusPeer(ticker);
+    setActiveTab('thesis');
+  };
 
   useEffect(() => {
     return () => {
@@ -304,7 +236,26 @@ export function PeerComparisonMatrix({
         </div>
 
         {!isCollapsed && (
-        <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
+          {activeTab !== 'thesis' && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('thesis')}
+              data-testid="peer-matrix-quick-notes-btn"
+              title="Open stock notes, conviction tracker, and research memos"
+              className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
+            >
+              <StickyNote
+                className={`w-3.5 h-3.5 ${
+                  activeNoteCount > 0
+                    ? 'text-blue-600 dark:text-blue-400'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+                aria-hidden="true"
+              />
+              <span>Notes{activeNoteCount > 0 ? ` (${activeNoteCount})` : ''}</span>
+            </button>
+          )}
           {activeTab === 'metrics' && (
             <button
               type="button"
@@ -463,6 +414,11 @@ export function PeerComparisonMatrix({
           }`}
         >
           Thesis &amp; Memo
+          {activeNoteCount > 0 && (
+            <span className="ml-1.5 px-1.5 py-0.5 text-[10px] font-mono leading-none rounded bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+              {activeNoteCount}
+            </span>
+          )}
         </button>
         <button
           type="button"
@@ -639,36 +595,59 @@ export function PeerComparisonMatrix({
                             : ''
                         }`}
                       >
-                        <button
-                          type="button"
-                          onClick={() => onFocusPeer(peer.ticker)}
-                          className="inline-flex items-center gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:underline"
-                        >
-                          <span
-                            className="w-2.5 h-2.5 rounded-xs shrink-0"
-                            style={{ backgroundColor: getPeerColor(idx, isDark) }}
-                            aria-hidden="true"
-                          />
-                          <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                            {peer.ticker}
-                          </span>
-                          {thesisNotes[peer.ticker]?.conviction &&
-                            thesisNotes[peer.ticker].conviction !== 'None' && (
-                              <span
-                                title={`Conviction: ${thesisNotes[peer.ticker].conviction} (${thesisNotes[peer.ticker].stance})`}
-                                className={`px-1 py-0.5 text-[9px] font-semibold leading-none rounded border ${getConvictionTone(
-                                  thesisNotes[peer.ticker].conviction,
-                                )}`}
-                              >
-                                {thesisNotes[peer.ticker].conviction === 'Watchlist'
-                                  ? 'W'
-                                  : thesisNotes[peer.ticker].conviction[0]}
-                              </span>
-                            )}
-                          <span className="text-slate-500 dark:text-slate-400 truncate max-w-[100px]">
-                            {peer.companyName}
-                          </span>
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onFocusPeer(peer.ticker)}
+                            className="inline-flex items-center gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:underline"
+                          >
+                            <span
+                              className="w-2.5 h-2.5 rounded-xs shrink-0"
+                              style={{ backgroundColor: getPeerColor(idx, isDark) }}
+                              aria-hidden="true"
+                            />
+                            <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                              {peer.ticker}
+                            </span>
+                            {thesisNotes[peer.ticker]?.conviction &&
+                              thesisNotes[peer.ticker].conviction !== 'None' && (
+                                <span
+                                  title={`Conviction: ${thesisNotes[peer.ticker].conviction} (${thesisNotes[peer.ticker].stance})`}
+                                  className={`px-1 py-0.5 text-[9px] font-semibold leading-none rounded border ${getConvictionTone(
+                                    thesisNotes[peer.ticker].conviction,
+                                  )}`}
+                                >
+                                  {thesisNotes[peer.ticker].conviction === 'Watchlist'
+                                    ? 'W'
+                                    : thesisNotes[peer.ticker].conviction[0]}
+                                </span>
+                              )}
+                            <span className="text-slate-500 dark:text-slate-400 truncate max-w-[100px]">
+                              {peer.companyName}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`open-note-btn-${peer.ticker}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenNotesForTicker(peer.ticker);
+                            }}
+                            title={
+                              thesisNotes[peer.ticker] && hasThesisContent(thesisNotes[peer.ticker])
+                                ? `View or edit notes for ${peer.ticker}`
+                                : `Add note for ${peer.ticker}`
+                            }
+                            aria-label={`Open notes for ${peer.ticker}`}
+                            className={`p-0.5 rounded transition-colors cursor-pointer shrink-0 ${
+                              thesisNotes[peer.ticker] && hasThesisContent(thesisNotes[peer.ticker])
+                                ? 'text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/60'
+                                : 'text-slate-300 dark:text-slate-600 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            <StickyNote className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        </div>
                       </td>
                       <td
                         data-heatmap-tier={mktCapStyle?.tier}
@@ -898,13 +877,15 @@ export function PeerComparisonMatrix({
           role="tabpanel"
           aria-labelledby="peer-matrix-tab-scatter"
         >
-          <ValuationGrowthScatter
-            peers={peers}
-            guidanceByTicker={guidanceByTicker}
-            credibilityByTicker={credibilityByTicker}
-            focalTicker={focalTicker}
-            onFocusPeer={onFocusPeer}
-          />
+          <Suspense fallback={<PeerMatrixTabFallback />}>
+            <ValuationGrowthScatter
+              peers={peers}
+              guidanceByTicker={guidanceByTicker}
+              credibilityByTicker={credibilityByTicker}
+              focalTicker={focalTicker}
+              onFocusPeer={onFocusPeer}
+            />
+          </Suspense>
         </div>
       ) : activeTab === 'scenarios' ? (
         <div
@@ -912,12 +893,14 @@ export function PeerComparisonMatrix({
           role="tabpanel"
           aria-labelledby="peer-matrix-tab-scenarios"
         >
-          <ScenarioValuationTable
-            peers={peers}
-            guidanceByTicker={guidanceByTicker}
-            focalTicker={focalTicker}
-            onFocusPeer={onFocusPeer}
-          />
+          <Suspense fallback={<PeerMatrixTabFallback />}>
+            <ScenarioValuationTable
+              peers={peers}
+              guidanceByTicker={guidanceByTicker}
+              focalTicker={focalTicker}
+              onFocusPeer={onFocusPeer}
+            />
+          </Suspense>
         </div>
       ) : activeTab === 'relative' ? (
         <div
@@ -925,11 +908,13 @@ export function PeerComparisonMatrix({
           role="tabpanel"
           aria-labelledby="peer-matrix-tab-relative"
         >
-          <RelativeValuationChart
-            peers={peers}
-            focalTicker={focalTicker}
-            reportingLagDays={reportingLagDays}
-          />
+          <Suspense fallback={<PeerMatrixTabFallback />}>
+            <RelativeValuationChart
+              peers={peers}
+              focalTicker={focalTicker}
+              reportingLagDays={reportingLagDays}
+            />
+          </Suspense>
         </div>
       ) : activeTab === 'cash_wc' ? (
         <div
@@ -937,11 +922,13 @@ export function PeerComparisonMatrix({
           role="tabpanel"
           aria-labelledby="peer-matrix-tab-cash-wc"
         >
-          <CashConversionPanel
-            peers={peers}
-            focalTicker={focalTicker}
-            onFocusPeer={onFocusPeer}
-          />
+          <Suspense fallback={<PeerMatrixTabFallback />}>
+            <CashConversionPanel
+              peers={peers}
+              focalTicker={focalTicker}
+              onFocusPeer={onFocusPeer}
+            />
+          </Suspense>
         </div>
       ) : activeTab === 'thesis' ? (
         <div
@@ -949,17 +936,19 @@ export function PeerComparisonMatrix({
           role="tabpanel"
           aria-labelledby="peer-matrix-tab-thesis"
         >
-          <ThesisMemoPanel
-            peers={peers}
-            notes={thesisNotes}
-            onUpdateNote={handleUpdateThesisNote}
-            onClearNote={handleClearThesisNote}
-            guidanceByTicker={guidanceByTicker}
-            credibilityByTicker={credibilityByTicker}
-            focalTicker={focalTicker}
-            onFocusPeer={onFocusPeer}
-            syncStatus={user ? researchSyncStatus : 'local'}
-          />
+          <Suspense fallback={<PeerMatrixTabFallback />}>
+            <ThesisMemoPanel
+              peers={peers}
+              notes={thesisNotes}
+              onUpdateNote={onUpdateThesisNote}
+              onClearNote={onClearThesisNote}
+              guidanceByTicker={guidanceByTicker}
+              credibilityByTicker={credibilityByTicker}
+              focalTicker={focalTicker}
+              onFocusPeer={onFocusPeer}
+              syncStatus={notesSyncStatus}
+            />
+          </Suspense>
         </div>
       ) : (
         <div
@@ -967,11 +956,13 @@ export function PeerComparisonMatrix({
           role="tabpanel"
           aria-labelledby="peer-matrix-tab-correlation"
         >
-          <PriceCorrelationMatrix
-            peers={peers}
-            focalTicker={focalTicker}
-            onFocusPeer={onFocusPeer}
-          />
+          <Suspense fallback={<PeerMatrixTabFallback />}>
+            <PriceCorrelationMatrix
+              peers={peers}
+              focalTicker={focalTicker}
+              onFocusPeer={onFocusPeer}
+            />
+          </Suspense>
         </div>
       )}
         </>

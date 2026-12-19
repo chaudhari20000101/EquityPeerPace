@@ -1,7 +1,7 @@
 # EquityPeerPace — User Manual (UM)
 
 **Document ID:** EPP-UM-001  
-**Version:** 2.5  
+**Version:** 2.7  
 **Product:** EquityPeerPace — Indian Equity Peer Comparison Workbench
 
 ---
@@ -10,7 +10,7 @@
 
 1. Open **EquityPeerPace** in your browser. Nothing is scraped automatically on load—instead, the **Peer Study Launcher** opens immediately as **Guest Mode (`Guest · Sign In`)** using already-fetched stocks from your shared **SQLite / Turso DB** and local **IndexedDB**.
 2. Choose any saved list under **My Peer Lists**, browse shared baskets in **Public Community Gallery**, pick combinations directly from the **Shared Cached Stocks** table (**Open Instant**), launch a cached **Starter Sector Template**, or click **Screener Market** to build a basket from ~188 Screener.in industries.
-3. Click **Home** in the Top Bar (or click the **EquityPeerPace** brand logo, or **Home** inside any modal header) at any time to close open modals and return directly to the Landing Page. The **Charts**, **Peer Matrix**, **Guidance**, and **Financials** links appear in the Top Bar once a study is open; clicking any of them from **Home** returns straight to the active study and scrolls to that section.
+3. Click **Home** in the Top Bar (or click the **EquityPeerPace** brand logo, or **Home** inside any modal header) at any time to close open modals and return directly to the Landing Page. Click **Notes** to open the cross-basket **Notes & Buy-Zone Hub** (with a live emerald Buy-Zone or blue note count badge), or click **Screener** to find cached companies with **Guidance raised** and **High hit rate (≥75%)** and jump straight into **Open Study** or **Add to Notes**. On mobile phones, use the sticky bottom bar to switch between **Home**, **Screener**, and **Notes** (or **Home**, **Charts**, **Matrix**, and **Notes** inside an active study).
 4. Click **Guest · Sign In** (or **Sign in with Google**) whenever you want to request new uncached stock fetches, send bug reports/feature requests/messages to Admin, upvote roadmap items, sync personal peer lists across devices, or clone community lists. Clicking **Sign Out** (or **Lock Admin Session**) automatically signs you out and returns you to the Landing Page.
 5. Use the **Light / Dark** toggle anytime and click **Docs** in the Top Bar to reopen this manual or read the technical specifications.
 
@@ -101,8 +101,9 @@ The **Side-by-Side Peer Matrix** section (`#comparison`) provides **seven synchr
 - Review the sortable latest-FY table covering **CFO**, **Capex\***, **FCF**, **CFO/EBITDA %**, **CFO/PAT %**, **3Y Avg CFO/PAT**, **FCF/PAT %**, **Debtor**, **Inventory**, **Payable**, **CCC** (with YoY Δ badge), and **WC Days** (banks/NBFCs are excluded from WC benchmarks).
 - Compare peers via the **Cash Conversion Benchmark** bar chart, click any row to inspect that stock's multi-year **CFO / Capex / FCF + CCC Trend** chart, and click **CSV** to export.
 
-### Tab 6: `Thesis & Memo`
-- Record per-stock **Conviction** (`High` / `Medium` / `Low` / `Watchlist` / `None`), **Stance** (`Bullish` / `Neutral` / `Bearish`), **Buy Zone**, and **Exit Target** with live `%` distance to CMP, plus structured **Core Thesis**, **Key Catalysts**, and **Key Risks** notes (saved locally and synced per stock to Firestore when signed in).
+### Tab 6: `Thesis & Memo` & Global `Notes & Buy-Zone Hub`
+- Record per-stock **Conviction** (`High` / `Medium` / `Low` / `Watchlist` / `None`), **Stance** (`Bullish` / `Neutral` / `Bearish`), **Buy Zone**, and **Exit Target** (with Bear/Base/Bull quick-fill target buttons and live `%` distance to CMP), plus structured **Core Thesis**, **Key Catalysts**, and **Key Risks** notes (saved locally and synced per stock to Firestore when signed in).
+- Open the cross-basket **Notes & Buy-Zone Hub** from the Top Bar **Notes** link (or the sticky mobile bottom bar on Home) to see every noted stock across all baskets, KPIs (`Noted Stocks`, `In Buy Zone`, `High Conviction`, `Avg Exit Upside`), buy-zone filters, sorting, **Add Stock Note**, **Export CSV**, and one-click jump into any stock's Study view.
 - Review the live scenario & guidance context strip, export a **Basket CSV**, or download a one-page per-stock **Research Memo PDF** (`equitypeerpace-memo-<ticker>.pdf`).
 
 ### Tab 7: `Correlation Matrix` (D3 Heatmap)

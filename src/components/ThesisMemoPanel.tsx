@@ -1,5 +1,16 @@
 import { useMemo, useState } from 'react';
-import { Check, Cloud, CloudOff, Download, FileText, Loader2, Trash2 } from 'lucide-react';
+import {
+  Check,
+  Cloud,
+  CloudOff,
+  Download,
+  FileText,
+  HardDrive,
+  Loader2,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type {
   CompanyPeerData,
   GuidanceCredibilitySummary,
@@ -16,8 +27,8 @@ import {
   computePriceDistancePct,
   CONVICTION_OPTIONS,
   createEmptyThesisNote,
-  exportStockResearchMemoPdf,
   generateThesisBasketCsv,
+  getConvictionTone,
   hasThesisContent,
   STANCE_OPTIONS,
   type ConvictionLevel,
@@ -26,6 +37,10 @@ import {
   type ThesisNotesMap,
 } from '../utils/researchThesis.ts';
 import { useTheme } from '../context/ThemeContext.tsx';
+
+export { getConvictionTone };
+
+type TrackerFilter = 'all' | 'notes' | 'buy_zone' | 'high';
 
 interface ThesisMemoPanelProps {
   peers: CompanyPeerData[];
@@ -39,25 +54,17 @@ interface ThesisMemoPanelProps {
   syncStatus?: 'local' | 'syncing' | 'synced' | 'error';
 }
 
-export function getConvictionTone(level: ConvictionLevel): string {
-  switch (level) {
-    case 'High':
-      return 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800';
-    case 'Medium':
-      return 'bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-800';
-    case 'Low':
-      return 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800';
-    case 'Watchlist':
-      return 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700';
-    default:
-      return 'bg-transparent text-slate-400 dark:text-slate-500 border-transparent';
-  }
-}
-
 function getStanceTone(stance: ResearchStance): string {
   if (stance === 'Bullish') return 'text-emerald-700 dark:text-emerald-400';
   if (stance === 'Bearish') return 'text-red-700 dark:text-red-400';
   return 'text-slate-600 dark:text-slate-400';
+}
+
+function formatNotePreview(note: StockThesisNote): string | null {
+  const raw = note.thesis.trim() || note.catalysts.trim() || note.risks.trim();
+  if (!raw) return null;
+  const oneLine = raw.replace(/\s+/g, ' ');
+  return oneLine.length > 52 ? `${oneLine.slice(0, 52)}…` : oneLine;
 }
 
 export function ThesisMemoPanel({
@@ -73,6 +80,10 @@ export function ThesisMemoPanel({
 }: ThesisMemoPanelProps) {
   const { isDark } = useTheme();
   const [csvExported, setCsvExported] = useState(false);
+  const [exportingPdfTicker, setExportingPdfTicker] = useState<string | null>(null);
+  const [trackerFilter, setTrackerFilter] = useState<TrackerFilter>('all');
+  const [trackerSearch, setTrackerSearch] = useState('');
+  const [confirmClearTicker, setConfirmClearTicker] = useState<string | null>(null);
 
   const selectedPeer =
     peers.find((p) => p.ticker === focalTicker) ?? peers[0] ?? null;
@@ -94,6 +105,54 @@ export function ThesisMemoPanel({
     });
   }, [selectedPeer, peers, guidanceByTicker]);
 
+  const filterCounts = useMemo(() => {
+    let withNotes = 0;
+    let inBuyZone = 0;
+    let highConviction = 0;
+    for (const peer of peers) {
+      const note = notes[peer.ticker];
+      if (!note) continue;
+      if (hasThesisContent(note)) withNotes++;
+      if (note.conviction === 'High') highConviction++;
+      const cmp = peer.latestPrice ?? peer.screener.topRatios.currentPrice;
+      if (cmp !== null && note.targetBuyPrice !== null && cmp <= note.targetBuyPrice) {
+        inBuyZone++;
+      }
+    }
+    return { withNotes, inBuyZone, highConviction };
+  }, [peers, notes]);
+
+  const filteredPeers = useMemo(() => {
+    const q = trackerSearch.trim().toLowerCase();
+    return peers
+      .map((peer, idx) => ({ peer, idx }))
+      .filter(({ peer }) => {
+        const note = notes[peer.ticker] ?? createEmptyThesisNote(peer.ticker);
+        const cmp = peer.latestPrice ?? peer.screener.topRatios.currentPrice;
+        if (trackerFilter === 'notes' && !hasThesisContent(note)) return false;
+        if (trackerFilter === 'high' && note.conviction !== 'High') return false;
+        if (
+          trackerFilter === 'buy_zone' &&
+          !(cmp !== null && note.targetBuyPrice !== null && cmp <= note.targetBuyPrice)
+        ) {
+          return false;
+        }
+        if (q) {
+          const hay = [
+            peer.ticker,
+            peer.companyName,
+            note.thesis,
+            note.catalysts,
+            note.risks,
+          ]
+            .join(' ')
+            .toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+  }, [peers, notes, trackerFilter, trackerSearch]);
+
   const handleExportBasketCsv = () => {
     if (peers.length === 0) return;
     const csv = generateThesisBasketCsv(peers, notes, credibilityByTicker);
@@ -106,14 +165,21 @@ export function ThesisMemoPanel({
     window.setTimeout(() => setCsvExported(false), 2000);
   };
 
-  const handleDownloadMemoPdf = (peer: CompanyPeerData) => {
-    const note = notes[peer.ticker] ?? createEmptyThesisNote(peer.ticker);
-    exportStockResearchMemoPdf({
-      peer,
-      note,
-      guidance: guidanceByTicker[peer.ticker] ?? null,
-      credibility: credibilityByTicker[peer.ticker] ?? null,
-    });
+  const handleDownloadMemoPdf = async (peer: CompanyPeerData) => {
+    if (exportingPdfTicker) return;
+    setExportingPdfTicker(peer.ticker);
+    try {
+      const { exportStockResearchMemoPdf } = await import('../utils/researchThesisPdf.ts');
+      const note = notes[peer.ticker] ?? createEmptyThesisNote(peer.ticker);
+      exportStockResearchMemoPdf({
+        peer,
+        note,
+        guidance: guidanceByTicker[peer.ticker] ?? null,
+        credibility: credibilityByTicker[peer.ticker] ?? null,
+      });
+    } finally {
+      setExportingPdfTicker(null);
+    }
   };
 
   if (!selectedPeer || !selectedNote) return null;
@@ -130,6 +196,47 @@ export function ThesisMemoPanel({
   );
   const selectedCred = credibilityByTicker[selectedPeer.ticker] ?? null;
 
+  const renderSyncBadge = () => (
+    <span
+      data-testid="thesis-sync-status"
+      className={`inline-flex items-center gap-1 font-medium whitespace-nowrap ${
+        syncStatus === 'synced'
+          ? 'text-emerald-700 dark:text-emerald-400'
+          : syncStatus === 'syncing'
+            ? 'text-blue-700 dark:text-blue-400'
+            : syncStatus === 'error'
+              ? 'text-red-700 dark:text-red-400'
+              : 'text-slate-500 dark:text-slate-400'
+      }`}
+    >
+      {syncStatus === 'syncing' ? (
+        <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+      ) : syncStatus === 'error' ? (
+        <CloudOff className="w-3 h-3" aria-hidden="true" />
+      ) : syncStatus === 'synced' ? (
+        <Cloud className="w-3 h-3" aria-hidden="true" />
+      ) : (
+        <HardDrive className="w-3 h-3" aria-hidden="true" />
+      )}
+      <span>
+        {syncStatus === 'syncing'
+          ? 'Syncing…'
+          : syncStatus === 'synced'
+            ? 'Cloud synced'
+            : syncStatus === 'error'
+              ? 'Sync error'
+              : 'Saved locally'}
+      </span>
+    </span>
+  );
+
+  const filterOptions: Array<{ key: TrackerFilter; label: string; count: number }> = [
+    { key: 'all', label: 'All', count: peers.length },
+    { key: 'notes', label: 'With notes', count: filterCounts.withNotes },
+    { key: 'buy_zone', label: 'Buy zone', count: filterCounts.inBuyZone },
+    { key: 'high', label: 'High conv.', count: filterCounts.highConviction },
+  ];
+
   return (
     <div
       className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start"
@@ -137,60 +244,87 @@ export function ThesisMemoPanel({
     >
       {/* Left: Basket Conviction Tracker Table */}
       <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex items-center justify-between gap-2">
-          <div>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-              Basket Conviction Tracker
-            </h3>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-1.5">
-              <span>Click any stock to edit thesis, catalysts, risks &amp; price zones</span>
-              {syncStatus !== 'local' && (
-                <span
-                  data-testid="thesis-sync-status"
-                  className={`inline-flex items-center gap-1 font-medium whitespace-nowrap ${
-                    syncStatus === 'synced'
-                      ? 'text-emerald-700 dark:text-emerald-400'
-                      : syncStatus === 'syncing'
-                        ? 'text-blue-700 dark:text-blue-400'
-                        : 'text-red-700 dark:text-red-400'
-                  }`}
-                >
-                  {syncStatus === 'syncing' ? (
-                    <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
-                  ) : syncStatus === 'error' ? (
-                    <CloudOff className="w-3 h-3" aria-hidden="true" />
-                  ) : (
-                    <Cloud className="w-3 h-3" aria-hidden="true" />
-                  )}
-                  <span>
-                    {syncStatus === 'syncing'
-                      ? 'Syncing…'
-                      : syncStatus === 'synced'
-                        ? 'Cloud synced'
-                        : 'Sync error'}
-                  </span>
-                </span>
+        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                Basket Conviction Tracker
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-1.5">
+                <span>Click any stock to edit notes &amp; price zones</span>
+                <span aria-hidden="true">·</span>
+                {renderSyncBadge()}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleExportBasketCsv}
+              data-testid="export-thesis-csv-btn"
+              className="inline-flex items-center gap-1.5 h-7 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {csvExported ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>CSV</span>
+                </>
+              ) : (
+                <>
+                  <Download className="w-3.5 h-3.5 text-slate-500" />
+                  <span>CSV</span>
+                </>
               )}
-            </p>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={handleExportBasketCsv}
-            data-testid="export-thesis-csv-btn"
-            className="inline-flex items-center gap-1.5 h-7 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded cursor-pointer whitespace-nowrap shrink-0"
-          >
-            {csvExported ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>CSV</span>
-              </>
-            ) : (
-              <>
-                <Download className="w-3.5 h-3.5 text-slate-500" />
-                <span>CSV</span>
-              </>
-            )}
-          </button>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <div className="relative flex-1 min-w-0">
+              <Search
+                className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={trackerSearch}
+                onChange={(e) => setTrackerSearch(e.target.value)}
+                data-testid="thesis-tracker-search"
+                placeholder="Filter ticker or note text..."
+                className="w-full h-7 pl-8 pr-7 text-[11px] bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+              {trackerSearch && (
+                <button
+                  type="button"
+                  onClick={() => setTrackerSearch('')}
+                  aria-label="Clear note filter"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1 overflow-x-auto pb-0.5 sm:pb-0">
+              {filterOptions.map((opt) => {
+                const active = trackerFilter === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setTrackerFilter(opt.key)}
+                    aria-pressed={active}
+                    data-testid={`thesis-filter-${opt.key}`}
+                    className={`h-7 px-2 text-[10px] font-semibold rounded border whitespace-nowrap cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-300 dark:border-blue-700'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {opt.label}
+                    <span className="ml-1 font-mono opacity-75">{opt.count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         <div className="overflow-x-auto screener-scroll">
@@ -218,131 +352,165 @@ export function ThesisMemoPanel({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {peers.map((peer, idx) => {
-                const note = notes[peer.ticker] ?? createEmptyThesisNote(peer.ticker);
-                const cmp = peer.latestPrice ?? peer.screener.topRatios.currentPrice;
-                const buyDist = computePriceDistancePct(note.targetBuyPrice, cmp);
-                const exitDist = computePriceDistancePct(note.targetExitPrice, cmp);
-                const isSelected = peer.ticker === selectedPeer.ticker;
-                const inBuyZone =
-                  cmp !== null &&
-                  note.targetBuyPrice !== null &&
-                  cmp <= note.targetBuyPrice;
-
-                return (
-                  <tr
-                    key={peer.ticker}
-                    onClick={() => onFocusPeer(peer.ticker)}
-                    className={`cursor-pointer transition-colors ${
-                      isSelected
-                        ? 'bg-blue-50/55 dark:bg-blue-950/35'
-                        : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'
-                    }`}
+              {filteredPeers.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={6}
+                    className="py-8 px-4 text-center text-xs text-slate-500 dark:text-slate-400"
                   >
-                    <td
-                      className={`py-2.5 pl-4 pr-2 whitespace-nowrap ${
+                    No stocks match the current filter.{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTrackerFilter('all');
+                        setTrackerSearch('');
+                      }}
+                      className="text-blue-700 dark:text-blue-400 font-semibold hover:underline cursor-pointer"
+                    >
+                      Show all
+                    </button>
+                  </td>
+                </tr>
+              ) : (
+                filteredPeers.map(({ peer, idx }) => {
+                  const note = notes[peer.ticker] ?? createEmptyThesisNote(peer.ticker);
+                  const cmp = peer.latestPrice ?? peer.screener.topRatios.currentPrice;
+                  const buyDist = computePriceDistancePct(note.targetBuyPrice, cmp);
+                  const exitDist = computePriceDistancePct(note.targetExitPrice, cmp);
+                  const isSelected = peer.ticker === selectedPeer.ticker;
+                  const inBuyZone =
+                    cmp !== null &&
+                    note.targetBuyPrice !== null &&
+                    cmp <= note.targetBuyPrice;
+                  const preview = formatNotePreview(note);
+
+                  return (
+                    <tr
+                      key={peer.ticker}
+                      onClick={() => {
+                        setConfirmClearTicker(null);
+                        onFocusPeer(peer.ticker);
+                      }}
+                      className={`cursor-pointer transition-colors ${
                         isSelected
-                          ? 'border-l-2 border-l-blue-600 dark:border-l-blue-400 pl-3.5'
-                          : ''
+                          ? 'bg-blue-50/55 dark:bg-blue-950/35'
+                          : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'
                       }`}
                     >
-                      <div className="inline-flex items-center gap-1.5">
-                        <span
-                          className="w-2 h-2 rounded-xs shrink-0"
-                          style={{ backgroundColor: getPeerColor(idx, isDark) }}
-                        />
-                        <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
-                          {peer.ticker}
-                        </span>
-                      </div>
-                      {note.updatedAt && (
-                        <div className="text-[10px] font-mono text-slate-400 dark:text-slate-500 mt-0.5">
-                          {note.updatedAt.slice(0, 10)}
-                        </div>
-                      )}
-                    </td>
-
-                    <td className="py-2.5 px-2 whitespace-nowrap">
-                      {note.conviction !== 'None' ? (
-                        <span
-                          className={`inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold rounded border ${getConvictionTone(
-                            note.conviction,
-                          )}`}
-                        >
-                          {note.conviction}
-                        </span>
-                      ) : (
-                        <span className="text-[11px] text-slate-400 dark:text-slate-500">—</span>
-                      )}
-                    </td>
-
-                    <td
-                      className={`py-2.5 px-2 whitespace-nowrap text-[11px] font-semibold ${getStanceTone(
-                        note.stance,
-                      )}`}
-                    >
-                      {hasThesisContent(note) ? note.stance : '—'}
-                    </td>
-
-                    <td className="py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap">
-                      <div className="text-slate-900 dark:text-slate-100 font-semibold">
-                        {formatCurrencyInr(cmp, 0)}
-                      </div>
-                      <div
-                        className={`text-[10px] ${
-                          inBuyZone
-                            ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
-                            : 'text-slate-500 dark:text-slate-400'
+                      <td
+                        className={`py-2.5 pl-4 pr-2 ${
+                          isSelected
+                            ? 'border-l-2 border-l-blue-600 dark:border-l-blue-400 pl-3.5'
+                            : ''
                         }`}
                       >
-                        {note.targetBuyPrice !== null
-                          ? `Buy ₹${note.targetBuyPrice.toLocaleString('en-IN')}${
-                              buyDist !== null ? ` (${formatPercent(buyDist, 1, true)})` : ''
-                            }`
-                          : 'No buy zone'}
-                      </div>
-                    </td>
-
-                    <td className="py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap">
-                      {note.targetExitPrice !== null ? (
-                        <>
-                          <div className="text-slate-900 dark:text-slate-100 font-semibold">
-                            ₹{note.targetExitPrice.toLocaleString('en-IN')}
+                        <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                          <span
+                            className="w-2 h-2 rounded-xs shrink-0"
+                            style={{ backgroundColor: getPeerColor(idx, isDark) }}
+                          />
+                          <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                            {peer.ticker}
+                          </span>
+                        </div>
+                        {preview ? (
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate max-w-[165px]">
+                            {preview}
                           </div>
-                          {exitDist !== null && (
-                            <div
-                              className={`text-[10px] font-semibold ${
-                                exitDist >= 0
-                                  ? 'text-emerald-700 dark:text-emerald-400'
-                                  : 'text-red-700 dark:text-red-400'
-                              }`}
-                            >
-                              {formatPercent(exitDist, 1, true)}
-                            </div>
-                          )}
-                        </>
-                      ) : (
-                        <span className="text-slate-400 dark:text-slate-500">—</span>
-                      )}
-                    </td>
+                        ) : note.updatedAt ? (
+                          <div className="text-[10px] font-mono text-slate-400 dark:text-slate-500 mt-0.5">
+                            {note.updatedAt.slice(0, 10)}
+                          </div>
+                        ) : null}
+                      </td>
 
-                    <td className="py-2.5 pl-2 pr-4 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDownloadMemoPdf(peer);
-                        }}
-                        title={`Export ${peer.ticker} Research Memo PDF`}
-                        className="inline-flex items-center gap-1 h-6 px-2 text-[10px] font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded cursor-pointer"
+                      <td className="py-2.5 px-2 whitespace-nowrap">
+                        {note.conviction !== 'None' ? (
+                          <span
+                            className={`inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold rounded border ${getConvictionTone(
+                              note.conviction,
+                            )}`}
+                          >
+                            {note.conviction}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 dark:text-slate-500">—</span>
+                        )}
+                      </td>
+
+                      <td
+                        className={`py-2.5 px-2 whitespace-nowrap text-[11px] font-semibold ${getStanceTone(
+                          note.stance,
+                        )}`}
                       >
-                        <FileText className="w-3 h-3" />
-                        <span>PDF</span>
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
+                        {hasThesisContent(note) ? note.stance : '—'}
+                      </td>
+
+                      <td className="py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap">
+                        <div className="text-slate-900 dark:text-slate-100 font-semibold">
+                          {formatCurrencyInr(cmp, 0)}
+                        </div>
+                        <div
+                          className={`text-[10px] ${
+                            inBuyZone
+                              ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {note.targetBuyPrice !== null
+                            ? `Buy ₹${note.targetBuyPrice.toLocaleString('en-IN')}${
+                                buyDist !== null ? ` (${formatPercent(buyDist, 1, true)})` : ''
+                              }`
+                            : 'No buy zone'}
+                        </div>
+                      </td>
+
+                      <td className="py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap">
+                        {note.targetExitPrice !== null ? (
+                          <>
+                            <div className="text-slate-900 dark:text-slate-100 font-semibold">
+                              ₹{note.targetExitPrice.toLocaleString('en-IN')}
+                            </div>
+                            {exitDist !== null && (
+                              <div
+                                className={`text-[10px] font-semibold ${
+                                  exitDist >= 0
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-red-700 dark:text-red-400'
+                                }`}
+                              >
+                                {formatPercent(exitDist, 1, true)}
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <span className="text-slate-400 dark:text-slate-500">—</span>
+                        )}
+                      </td>
+
+                      <td className="py-2.5 pl-2 pr-4 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleDownloadMemoPdf(peer);
+                          }}
+                          disabled={exportingPdfTicker === peer.ticker}
+                          title={`Export ${peer.ticker} Research Memo PDF`}
+                          className="inline-flex items-center gap-1 h-6 px-2 text-[10px] font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-60 rounded cursor-pointer"
+                        >
+                          {exportingPdfTicker === peer.ticker ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <FileText className="w-3 h-3" />
+                          )}
+                          <span>PDF</span>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
@@ -351,7 +519,7 @@ export function ThesisMemoPanel({
       {/* Right: Structured Research Memo Editor */}
       <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-wrap items-center justify-between gap-2">
-          <div>
+          <div className="min-w-0">
             <h3 className="text-sm font-display font-bold text-slate-900 dark:text-slate-100">
               {selectedPeer.ticker} · Research Memo
             </h3>
@@ -360,48 +528,109 @@ export function ThesisMemoPanel({
               {selectedCred?.hitRatePct != null
                 ? ` · Guidance Hit Rate ${selectedCred.hitRatePct}%`
                 : ''}
+              {selectedNote.updatedAt
+                ? ` · Updated ${selectedNote.updatedAt.slice(0, 10)}`
+                : ''}
             </p>
           </div>
 
           <div className="flex items-center gap-1.5">
-            {hasThesisContent(selectedNote) && (
-              <button
-                type="button"
-                onClick={() => onClearNote(selectedPeer.ticker)}
-                title={`Clear thesis note for ${selectedPeer.ticker}`}
-                className="inline-flex items-center gap-1 h-7 px-2 text-xs font-medium text-slate-500 hover:text-red-700 dark:text-slate-400 dark:hover:text-red-400 border border-slate-200 dark:border-slate-700 rounded cursor-pointer"
-              >
-                <Trash2 className="w-3 h-3" />
-              </button>
-            )}
+            {hasThesisContent(selectedNote) &&
+              (confirmClearTicker === selectedPeer.ticker ? (
+                <div className="inline-flex items-center gap-1 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded px-1.5 h-7">
+                  <span className="text-[10px] font-semibold text-red-700 dark:text-red-300">
+                    Clear?
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="confirm-clear-thesis-btn"
+                    onClick={() => {
+                      onClearNote(selectedPeer.ticker);
+                      setConfirmClearTicker(null);
+                    }}
+                    className="px-1.5 py-0.5 text-[10px] font-bold text-white bg-red-600 hover:bg-red-700 rounded cursor-pointer"
+                  >
+                    Yes
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearTicker(null)}
+                    className="px-1 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                  >
+                    No
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="clear-thesis-btn"
+                  onClick={() => setConfirmClearTicker(selectedPeer.ticker)}
+                  title={`Clear thesis note for ${selectedPeer.ticker}`}
+                  className="inline-flex items-center gap-1 h-7 px-2 text-xs font-medium text-slate-500 hover:text-red-700 dark:text-slate-400 dark:hover:text-red-400 border border-slate-200 dark:border-slate-700 rounded cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              ))}
             <button
               type="button"
               data-testid="export-memo-pdf-btn"
-              onClick={() => handleDownloadMemoPdf(selectedPeer)}
-              className="inline-flex items-center gap-1.5 h-7 px-3 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded cursor-pointer whitespace-nowrap"
+              disabled={exportingPdfTicker === selectedPeer.ticker}
+              onClick={() => void handleDownloadMemoPdf(selectedPeer)}
+              className="inline-flex items-center gap-1.5 h-7 px-3 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-70 rounded cursor-pointer whitespace-nowrap"
             >
-              <FileText className="w-3.5 h-3.5" />
+              {exportingPdfTicker === selectedPeer.ticker ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <FileText className="w-3.5 h-3.5" />
+              )}
               <span>Export Memo PDF</span>
             </button>
           </div>
         </div>
 
         <div className="p-4 space-y-3.5">
-          {/* Quick Context Strip from Scenarios */}
+          {/* Quick Context Strip from Scenarios — click Bear / Bull to populate targets */}
           {selectedScenario && (
             <div className="px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
               <span className="font-sans font-semibold text-slate-600 dark:text-slate-300">
                 P/E Scenarios ({selectedScenario.horizonLabel}):
               </span>
-              <span className="text-red-700 dark:text-red-400">
+              <button
+                type="button"
+                title="Use Bear price as Buy Zone target"
+                onClick={() =>
+                  onUpdateNote(selectedPeer.ticker, {
+                    targetBuyPrice: Math.round(selectedScenario.bear.impliedPrice),
+                  })
+                }
+                className="text-red-700 dark:text-red-400 hover:underline cursor-pointer"
+              >
                 Bear ₹{selectedScenario.bear.impliedPrice}
-              </span>
-              <span className="font-bold text-slate-900 dark:text-slate-100">
+              </button>
+              <button
+                type="button"
+                title="Use Base price as Exit Target"
+                onClick={() =>
+                  onUpdateNote(selectedPeer.ticker, {
+                    targetExitPrice: Math.round(selectedScenario.base.impliedPrice),
+                  })
+                }
+                className="font-bold text-slate-900 dark:text-slate-100 hover:underline cursor-pointer"
+              >
                 Base ₹{selectedScenario.base.impliedPrice}
-              </span>
-              <span className="text-emerald-700 dark:text-emerald-400">
+              </button>
+              <button
+                type="button"
+                title="Use Bull price as Exit Target"
+                onClick={() =>
+                  onUpdateNote(selectedPeer.ticker, {
+                    targetExitPrice: Math.round(selectedScenario.bull.impliedPrice),
+                  })
+                }
+                className="text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+              >
                 Bull ₹{selectedScenario.bull.impliedPrice}
-              </span>
+              </button>
             </div>
           )}
 
@@ -526,16 +755,21 @@ export function ThesisMemoPanel({
 
           {/* Core Thesis */}
           <div>
-            <label
-              htmlFor="thesis-core-textarea"
-              className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1"
-            >
-              Core Investment Thesis
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label
+                htmlFor="thesis-core-textarea"
+                className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+              >
+                Core Investment Thesis
+              </label>
+              <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                Auto-saves as you type
+              </span>
+            </div>
             <textarea
               id="thesis-core-textarea"
               data-testid="thesis-core-textarea"
-              rows={3}
+              rows={4}
               value={selectedNote.thesis}
               onChange={(e) =>
                 onUpdateNote(selectedPeer.ticker, { thesis: e.target.value })

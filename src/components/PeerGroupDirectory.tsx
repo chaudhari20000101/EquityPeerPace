@@ -55,7 +55,8 @@ import {
 } from '../utils/peerListPermissions.ts';
 
 const VIEW_MODE_STORAGE_KEY = 'equitypeerpace_peer_dir_view_v1';
-const PAGE_SIZE_OPTIONS = [12, 25, 50] as const;
+const PAGE_SIZE_OPTIONS = [30, 60, 100] as const;
+const DEFAULT_PAGE_SIZE = 30;
 
 interface PeerGroupDirectoryProps {
   mode: 'my' | 'public';
@@ -156,7 +157,7 @@ export function PeerGroupDirectory({
   const [startsWithLetter, setStartsWithLetter] = useState<AlphabetBucket | null>(null);
   const [sortBy, setSortBy] = useState<PeerListSortKey>('pinned_recent');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(25);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const [explicitViewMode, setExplicitViewMode] = useState<PeerListViewMode | null>(() =>
@@ -1952,7 +1953,23 @@ export function PeerGroupDirectory({
               </div>
 
               {queryResult.totalPages > 1 && (
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {queryResult.currentPage === 1 && queryResult.filteredCount > queryResult.endIndex && (
+                    <button
+                      type="button"
+                      data-testid="directory-load-more-btn"
+                      onClick={() =>
+                        setPageSize((prev) =>
+                          Math.min(queryResult.filteredCount, prev + DEFAULT_PAGE_SIZE),
+                        )
+                      }
+                      className="h-8 sm:h-7 px-3 mr-1 inline-flex items-center gap-1 rounded border border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 cursor-pointer text-xs sm:text-[11px] font-semibold whitespace-nowrap"
+                    >
+                      <span>
+                        Load more ({Math.min(DEFAULT_PAGE_SIZE, queryResult.filteredCount - queryResult.endIndex)})
+                      </span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={queryResult.currentPage <= 1}

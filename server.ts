@@ -32,6 +32,8 @@ import {
   stripFeedbackItemForStockQueue,
   validateFeedbackSubmission,
 } from './src/utils/feedback.ts';
+import { computeGuidanceCredibility } from './src/utils/guidance.ts';
+import type { GuidanceScreenerRow } from './src/utils/guidanceScreener.ts';
 import { AdminAuthService } from './server/adminAuth.ts';
 import { createDbContext } from './server/db/index.ts';
 import { WorkspaceRepository } from './server/db/repository.ts';
@@ -122,10 +124,64 @@ async function startServer(): Promise<void> {
   const adminAuth = new AdminAuthService(repo);
   const stockService = new SharedStockService(repo);
 
-  const buildAdminStatus = async (req: Request): Promise<AdminAuthStatus> => {
+  type BootstrapSharedSnapshot = {
+    peersByTicker: Record<string, CompanyPeerData>;
+    guidanceTickers: string[];
+    savedPeerLists: SavedPeerList[];
+    chartSettings: UserChartSettings | null;
+    stats: Awaited<ReturnType<WorkspaceRepository['getDbStats']>>;
+    builtAt: number;
+  };
+
+  const BOOTSTRAP_CACHE_TTL_MS = 60_000;
+  let bootstrapCache: BootstrapSharedSnapshot | null = null;
+  let bootstrapInFlight: Promise<BootstrapSharedSnapshot> | null = null;
+  let guidanceScreenerCache: { rows: GuidanceScreenerRow[]; builtAt: number } | null = null;
+  let guidanceScreenerInFlight: Promise<{ rows: GuidanceScreenerRow[]; builtAt: number }> | null =
+    null;
+
+  const invalidateBootstrapCache = () => {
+    bootstrapCache = null;
+    guidanceScreenerCache = null;
+  };
+
+  const getBootstrapSnapshot = async (): Promise<BootstrapSharedSnapshot> => {
+    if (bootstrapCache && Date.now() - bootstrapCache.builtAt < BOOTSTRAP_CACHE_TTL_MS) {
+      return bootstrapCache;
+    }
+    if (bootstrapInFlight) return bootstrapInFlight;
+    bootstrapInFlight = Promise.all([
+      repo.getAllStockSummaries(),
+      repo.listGuidanceTickers(),
+      repo.getAllPeerLists(),
+      repo.getChartSettings('default'),
+      repo.getDbStats(),
+    ])
+      .then(([peersByTicker, guidanceTickers, savedPeerLists, chartSettings, stats]) => {
+        const snapshot: BootstrapSharedSnapshot = {
+          peersByTicker,
+          guidanceTickers,
+          savedPeerLists,
+          chartSettings,
+          stats,
+          builtAt: Date.now(),
+        };
+        bootstrapCache = snapshot;
+        return snapshot;
+      })
+      .finally(() => {
+        bootstrapInFlight = null;
+      });
+    return bootstrapInFlight;
+  };
+
+  const buildAdminStatus = async (
+    req: Request,
+    statsOverride?: Awaited<ReturnType<WorkspaceRepository['getDbStats']>>,
+  ): Promise<AdminAuthStatus> => {
     const [mode, stats, verification] = await Promise.all([
       adminAuth.getMode(),
-      repo.getDbStats(),
+      statsOverride ? Promise.resolve(statsOverride) : repo.getDbStats(),
       adminAuth.verifyRequestAdmin(req),
     ]);
     const inboxCounts = verification.authenticated ? await repo.getAdminInboxCounts() : null;
@@ -241,32 +297,118 @@ async function startServer(): Promise<void> {
 
   app.get('/api/workspace/bootstrap', async (req: Request, res: Response) => {
     try {
-      const [peersByTicker, guidanceByTicker, savedPeerLists, chartSettings, adminStatus, stats] =
-        await Promise.all([
-          repo.getAllStockSummaries(),
-          repo.getAllGuidance(),
-          repo.getAllPeerLists(),
-          repo.getChartSettings('default'),
-          buildAdminStatus(req),
-          repo.getDbStats(),
-        ]);
+      const snapshot = await getBootstrapSnapshot();
+      const adminStatus = await buildAdminStatus(req, snapshot.stats);
 
       const visiblePeerLists = adminStatus.authenticated
-        ? savedPeerLists
-        : savedPeerLists.filter((list) => list.visibility !== 'private');
+        ? snapshot.savedPeerLists
+        : snapshot.savedPeerLists.filter((list) => list.visibility !== 'private');
 
       const payload: WorkspaceBootstrapResponse = {
         driver: dbCtx.driver,
-        peersByTicker,
-        guidanceByTicker,
+        peersByTicker: snapshot.peersByTicker,
+        guidanceByTicker: {},
+        guidanceTickers: snapshot.guidanceTickers,
         savedPeerLists: visiblePeerLists,
-        chartSettings,
+        chartSettings: snapshot.chartSettings,
         adminStatus,
-        lastUpdatedAt: stats.lastUpdatedAt,
+        lastUpdatedAt: snapshot.stats.lastUpdatedAt,
       };
       await sendJsonCompressed(req, res, payload);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to hydrate workspace from database.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  // On-demand batch guidance hydration for an opened peer list (zero AI/upstream calls)
+  app.post('/api/guidance/batch', async (req: Request, res: Response) => {
+    try {
+      const rawTickers = (req.body as { tickers?: unknown })?.tickers;
+      if (!Array.isArray(rawTickers) || rawTickers.length === 0) {
+        res.status(400).json({ error: 'Provide a non-empty array of stock tickers.' });
+        return;
+      }
+
+      const cleanTickers = Array.from(
+        new Set(
+          rawTickers
+            .filter((t): t is string => typeof t === 'string')
+            .map((t) => sanitizeTicker(t))
+            .filter((t): t is string => Boolean(t)),
+        ),
+      ).slice(0, 100);
+
+      if (cleanTickers.length === 0) {
+        res.status(400).json({ error: 'No valid stock tickers provided.' });
+        return;
+      }
+
+      const guidanceByTicker = await repo.getGuidanceByTickers(cleanTickers);
+      await sendJsonCompressed(req, res, { guidanceByTicker });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to load management guidance.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  // On-demand cross-market guidance screener (zero AI/upstream calls; cached 60s & invalidated on writes)
+  app.get('/api/guidance/screener', async (req: Request, res: Response) => {
+    try {
+      if (
+        guidanceScreenerCache &&
+        Date.now() - guidanceScreenerCache.builtAt < BOOTSTRAP_CACHE_TTL_MS
+      ) {
+        await sendJsonCompressed(req, res, { rows: guidanceScreenerCache.rows });
+        return;
+      }
+
+      if (!guidanceScreenerInFlight) {
+        guidanceScreenerInFlight = (async () => {
+          const allGuidance = await repo.getAllGuidance();
+          const guidedTickers = Object.keys(allGuidance);
+          const peersByTicker =
+            guidedTickers.length > 0 ? await repo.getStocksByTickers(guidedTickers) : {};
+
+          const rows: GuidanceScreenerRow[] = [];
+          for (const ticker of guidedTickers) {
+            const peer = peersByTicker[ticker];
+            const guidance = allGuidance[ticker];
+            if (!peer || !guidance) continue;
+            const cred = computeGuidanceCredibility(peer, guidance);
+            rows.push({
+              ticker,
+              companyName: peer.companyName || ticker,
+              cmp: peer.latestPrice ?? peer.screener?.topRatios?.currentPrice ?? null,
+              marketCapCr: peer.screener?.topRatios?.marketCapCr ?? null,
+              evaluatedCount: cred.evaluatedCount,
+              beatCount: cred.beatCount,
+              inRangeCount: cred.inRangeCount,
+              missedCount: cred.missedCount,
+              hitRatePct: cred.hitRatePct,
+              managementStyle: cred.managementStyle,
+              netRevisionTrend: cred.netRevisionTrend,
+              latestSalesDirection: cred.latestSalesDirection,
+              latestSalesGrowthLow: cred.latestSalesGrowthRange?.low ?? null,
+              latestSalesGrowthHigh: cred.latestSalesGrowthRange?.high ?? null,
+              aiFetchedAt: guidance.aiFetchedAt ?? null,
+              entryCount: Array.isArray(guidance.entries) ? guidance.entries.length : 0,
+            });
+          }
+
+          const snapshot = { rows, builtAt: Date.now() };
+          guidanceScreenerCache = snapshot;
+          return snapshot;
+        })().finally(() => {
+          guidanceScreenerInFlight = null;
+        });
+      }
+
+      const snapshot = await guidanceScreenerInFlight;
+      await sendJsonCompressed(req, res, { rows: snapshot.rows });
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Failed to build guidance screener.';
       res.status(500).json({ error: msg });
     }
   });
@@ -354,6 +496,7 @@ async function startServer(): Promise<void> {
           }
         }
 
+        invalidateBootstrapCache();
         res.json({
           ok: true,
           importedStocks,
@@ -424,6 +567,7 @@ async function startServer(): Promise<void> {
         return;
       }
 
+      invalidateBootstrapCache();
       await repo.resolveStockRequestsForTicker(
         outcome.peer.ticker,
         'Fetched live data and added to shared database.',
@@ -535,6 +679,7 @@ async function startServer(): Promise<void> {
             'Fetched live fundamentals and weekly prices into shared database.',
           );
         }
+        invalidateBootstrapCache();
         res.json(outcome);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Unable to refetch stock data.';
@@ -680,6 +825,7 @@ async function startServer(): Promise<void> {
         errors,
         fetchedAt: new Date().toISOString(),
       };
+      if (peers.length > 0) invalidateBootstrapCache();
       res.json(payload);
     } catch (err) {
       const msg =
@@ -731,6 +877,7 @@ async function startServer(): Promise<void> {
         sourceNote: `Weekly prices imported from CSV (${fileName})`,
         fetchedAt: nowIso,
       });
+      invalidateBootstrapCache();
 
       const payload: ImportPriceCsvResponse = {
         ticker,
@@ -927,6 +1074,7 @@ async function startServer(): Promise<void> {
         ...(body.guidance as ManagementGuidance),
         ticker,
       });
+      invalidateBootstrapCache();
       res.json({ guidance: saved });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to save guidance changes.';
@@ -1146,6 +1294,7 @@ async function startServer(): Promise<void> {
           });
           return;
         }
+        invalidateBootstrapCache();
         res.status(201).json({ peerList: saved });
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Unable to save peer list.';
@@ -1169,6 +1318,7 @@ async function startServer(): Promise<void> {
         res.status(404).json({ error: 'Peer list not found.' });
         return;
       }
+      invalidateBootstrapCache();
       res.json({ ok: true, id });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to delete peer list.';
@@ -1218,6 +1368,7 @@ async function startServer(): Promise<void> {
           : {}),
       };
       const saved = await repo.saveChartSettings(sanitized, 'default');
+      invalidateBootstrapCache();
       res.json({ chartSettings: saved });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to save chart settings.';
@@ -1613,8 +1764,16 @@ async function startServer(): Promise<void> {
 
   if (IS_PROD) {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      '/assets',
+      express.static(path.join(distDir, 'assets'), {
+        maxAge: '365d',
+        immutable: true,
+      }),
+    );
+    app.use(express.static(distDir, { maxAge: '1h' }));
     app.get('*', (_req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {

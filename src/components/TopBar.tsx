@@ -9,6 +9,8 @@ import {
   LogOut,
   MessageSquarePlus,
   Home,
+  StickyNote,
+  TrendingUp,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
@@ -20,9 +22,15 @@ interface TopBarProps {
   onOpenFeedback: () => void;
   onOpenAdminModal: () => void;
   onGoHome: () => void;
+  onOpenNotesHub: () => void;
+  onOpenScreener: () => void;
   onNavigateSection: (sectionId: 'charts' | 'comparison' | 'guidance' | 'financials') => void;
   onSignOut: () => void;
   isLauncherOpen: boolean;
+  isNotesHubOpen: boolean;
+  isScreenerOpen: boolean;
+  noteCount: number;
+  inBuyZoneCount: number;
   adminStatus: AdminAuthStatus;
   isExtractingAny: boolean;
   peerCount: number;
@@ -44,9 +52,15 @@ export function TopBar({
   onOpenFeedback,
   onOpenAdminModal,
   onGoHome,
+  onOpenNotesHub,
+  onOpenScreener,
   onNavigateSection,
   onSignOut,
   isLauncherOpen,
+  isNotesHubOpen,
+  isScreenerOpen,
+  noteCount,
+  inBuyZoneCount,
   adminStatus,
   isExtractingAny,
   peerCount,
@@ -94,6 +108,53 @@ export function TopBar({
           >
             <Home className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Home</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenNotesHub}
+            data-testid="topbar-notes-btn"
+            aria-current={isNotesHubOpen ? 'page' : undefined}
+            title="Open Global Notes & Buy-Zone Hub"
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 rounded-xs ${
+              isNotesHubOpen
+                ? 'text-blue-700 dark:text-blue-400 border-blue-700 dark:border-blue-400 font-semibold'
+                : 'border-transparent hover:text-slate-900 dark:hover:text-slate-100 hover:border-slate-300 dark:hover:border-slate-600'
+            }`}
+          >
+            <StickyNote className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Notes</span>
+            {(inBuyZoneCount > 0 || noteCount > 0) && (
+              <span
+                data-testid="topbar-notes-badge"
+                title={
+                  inBuyZoneCount > 0
+                    ? `${inBuyZoneCount} stock${inBuyZoneCount === 1 ? '' : 's'} currently in Buy Zone (${noteCount} noted)`
+                    : `${noteCount} noted stock${noteCount === 1 ? '' : 's'}`
+                }
+                className={`px-1.5 py-0.5 text-[10px] font-mono font-bold rounded leading-none ${
+                  inBuyZoneCount > 0
+                    ? 'bg-emerald-100 dark:bg-emerald-900/70 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-blue-100 dark:bg-blue-900/60 text-blue-800 dark:text-blue-200'
+                }`}
+              >
+                {inBuyZoneCount > 0 ? inBuyZoneCount : noteCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenScreener}
+            data-testid="topbar-screener-btn"
+            aria-current={isScreenerOpen ? 'page' : undefined}
+            title="Open Guidance Raised & Hit-Rate Screener"
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 rounded-xs ${
+              isScreenerOpen
+                ? 'text-blue-700 dark:text-blue-400 border-blue-700 dark:border-blue-400 font-semibold'
+                : 'border-transparent hover:text-slate-900 dark:hover:text-slate-100 hover:border-slate-300 dark:hover:border-slate-600'
+            }`}
+          >
+            <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Screener</span>
           </button>
           {peerCount > 0 &&
             STUDY_SECTION_LINKS.map((sec) => (

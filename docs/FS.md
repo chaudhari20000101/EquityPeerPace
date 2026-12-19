@@ -1,7 +1,7 @@
 # EquityPeerPace — Functional Specification (FS)
 
 **Document ID:** EPP-FS-001  
-**Version:** 2.5  
+**Version:** 2.7  
 **Product:** EquityPeerPace  
 **Audience:** Product Owners, Engineers, QA Reviewers
 
@@ -14,17 +14,18 @@ EquityPeerPace operates as a single-page analytical workbench structured around 
 | Top Bar Zone | Elements | Behavior |
 | :--- | :--- | :--- |
 | **Left (Brand)** | `EquityPeerPace` wordmark | Returns directly to Landing Page (`Home`), closes open modals/drawers, and scrolls to `#top` |
-| **Center (Navigation)** | `Home` · `Charts` · `Peer Matrix` · `Guidance` · `Financials` · `Docs` | `Home` (always visible on mobile & desktop) returns to `PeerStudyLauncher`; `Charts`, `Peer Matrix`, `Guidance`, and `Financials` remain hidden until a peer study is loaded (`peerCount > 0`), and clicking any of them from `Home` exits the launcher and smooth-scrolls to that section; `Docs` opens the in-app Documentation Viewer Modal |
+| **Center (Navigation)** | `Home` · `Notes` *(with badge)* · `Screener` · `Charts` · `Peer Matrix` · `Guidance` · `Financials` · `Docs` | `Home` returns to `PeerStudyLauncher`; `Notes` opens the cross-basket **Global Notes & Buy-Zone Hub** (displaying an emerald Buy-Zone count badge when any noted stock trades at or below its Buy Zone, or a blue total-noted badge otherwise); `Screener` opens the lazy **Guidance Screener** (`Guidance raised` & `High hit rate ≥75%` filters with `Open Study` / `Add to Notes`); `Charts`, `Peer Matrix`, `Guidance`, and `Financials` remain hidden until a peer study is loaded (`peerCount > 0`); `Docs` opens the in-app Documentation Viewer Modal |
 | **Right (Auth, Feedback, Admin, Theme & CTA)** | `Guest · Sign In` / User Avatar Chip (`Sign Out`) · `Feedback` · `Admin` *(with Inbox badge)* / `Setup Admin` · `Light / Dark` · `Extract Guidance` | Google Sign-In & Sign-Out (sign-out returns automatically to `Home`); Community Feedback / Roadmap / Stock Queue modal; Admin DB/refetch & Inbox modal; Light/Dark toggle; server-side AI guidance extraction across loaded peers |
 
 - **Quick Section Jump Bar (`SectionJumpBar`) & Collapsible Section Panels:** Inside an active study, a sticky bar directly beneath the Top Bar displays jump pills for **Charts**, **Peer Matrix**, **Guidance**, and **Financials** with live item counts, scroll-spy active highlighting, auto-expand on jump (`scroll-mt-28`), and global **Expand All / Collapse All** controls. Section collapse states persist locally (`equitypeerpace.collapsedSections.v1`).
+- **Mobile Sticky Bottom Navigation Bar (`MobileBottomBar`):** Visible strictly below `md` (`< 768px`) with safe-area inset padding (`pb-[env(safe-area-inset-bottom)]`), showing `Home | Screener | Notes` on landing/hub screens and `Home | Charts | Matrix | Notes` inside an active study. Tapping `Notes` inside a study activates the Peer Matrix **Thesis & Memo** tab and scrolls directly to `#comparison`; tapping `Notes` on Home opens `GlobalNotesHub`.
 
 ---
 
 ## 2. Study Launcher, Cloud Sync & Local Persistence Lifecycle
 
 ### 2.1 Shared DB & IndexedDB Hydration (Zero Idle Scraping)
-1. On application mount, EquityPeerPace queries `GET /api/workspace/bootstrap` to hydrate cached stocks, guidance, saved peer lists, default chart settings, and Admin status from the shared **SQLite / Turso** database, and concurrently reads Browser IndexedDB (`equitypeerpace-local-db`, Version 2).
+1. On application mount, EquityPeerPace queries `GET /api/workspace/bootstrap` (backed by a coalesced 60s server snapshot cache invalidated on writes, returning `guidanceTickers` index instead of full guidance payloads) and concurrently reads Browser IndexedDB (`equitypeerpace-local-db`, Version 2). Full guidance entries hydrate on demand via `POST /api/guidance/batch` when a study opens.
 2. No external stock, market, or Gemini API requests fire automatically on page load.
 3. If an Admin has locally cached stocks or peer lists in Browser IndexedDB not yet in the shared database, **Sync Local (N) → DB** copies them to `/api/db/import-local` without re-scraping upstream sources.
 4. Legacy storage (`peerpace-local-db`, `peerpace:guidance:v2`, `peerlens:guidance:v2`) migrates automatically on first load.
@@ -91,8 +92,9 @@ EquityPeerPace operates as a single-page analytical workbench structured around 
   - **`Bull / Base / Bear`:** Interactive forward valuation scenario table with `Forward P/E` and `Forward EV/EBITDA` modes, inline editable overrides synced to Firestore per user (`Cloud synced` / `Syncing…` / `Sync error` status), CMP-vs-range visual bars, Risk/Reward ratios, CSV export, and landscape PDF export.
   - **`Relative Ratio`:** Historical `Stock A ÷ Stock B` valuation ratio chart (**P/E**, **EV/EBITDA**, **P/B**, **MCap/Sales**) with A↔B swap, `1Y`/`3Y`/`5Y`/`All` lookbacks, `Median` / `±1σ` / `1.0x` parity lines, Z-score & `% vs Median` summary strip, reporting-lag alignment, and CSV export.
   - **`Cash & WC`:** Sortable latest-FY cash conversion and working capital efficiency table (`CFO`, `Capex*`, `FCF`, `CFO/EBITDA %`, `CFO/PAT %`, `3Y Avg CFO/PAT`, `FCF/PAT %`, `Debtor`, `Inventory`, `Payable`, `CCC` with YoY Δ, `WC Days`), peer `CFO/PAT %` vs `FCF/PAT %` bar benchmark, focal stock multi-year CFO/Capex/FCF + CCC trend chart, and CSV export.
-  - **`Thesis & Memo`:** Conviction tracker, Buy Zone / Exit Target alerts, structured qualitative notes synced per ticker to Firestore (`/userResearch/{uid}/theses/{tickerId}` with status badge), live context strip, basket CSV export, and per-stock A4 Research Memo PDF export.
-  - **`Correlation Matrix`:** Full-width D3 historical weekly price correlation heatmap + Basket Co-Movement panel.
+  - **`Thesis & Memo`:** Conviction tracker, Buy Zone / Exit Target alerts (with Bear/Base/Bull quick-fill target buttons), search & filters, inline `Clear? Yes/No`, structured qualitative notes synced per ticker via shared lifted state in `App.tsx` to Firestore (`/userResearch/{uid}/theses/{tickerId}` with status badge), live context strip, basket CSV export, and lazy per-stock A4 Research Memo PDF export.
+  - **`Correlation Matrix`:** Full-width D3 historical weekly price correlation heatmap (`d3-transition` imported explicitly for production bundles) + Basket Co-Movement panel.
+- **Global Notes & Buy-Zone Hub (`GlobalNotesHub`):** Lazy-loaded cross-basket page (`src/components/GlobalNotesHub.tsx`) presenting KPI summary strip, filter chips (`All`, `In buy zone`, `Within 10% of buy`, `High conviction`, `Bullish`, `Bearish`), sort dropdown, mobile card list / desktop table, inline live editor sharing state with `ThesisMemoPanel`, **Add Stock Note** picker across all cached stocks, **Export CSV**, and lazy **Research Memo PDF** export.
 - **Header Toolbar Actions:**
   - **`Heatmap` Toggle** *(Metrics & Radar tab)*: Color-codes numerical matrix cells by basket-relative percentile rank across 5 accessible tiers (`Bottom 0–19th`, `Low 20–39th`, `Mid 40–59th`, `High 60–79th`, `Top 80–100th`) with an explanatory legend footer. **P/E** is inverted (`lower is cheaper` = greener), **ROCE / ROE** blends both percentiles, **CMP (₹)** remains unshaded, and ties receive identical mid-rank percentiles. Disabled when `< 2` peers are active.
   - **`Export CSV (N)` Button**: Downloads `equitypeerpace-peer-matrix-<TICKERS>-<YYYY-MM-DD>.csv` containing 28 columns (ticker, company, source type, market cap, CMP, 52W High/Low, P/E, BV, dividend yield, TTM P&L/OPM/EPS, ROCE/ROE, Radar YoY growth/NPM, guided sales low/mid/high, direction, hit rate, management style, fetch date) encoded in UTF-8 BOM + RFC 4180 CSV with formula-injection escaping (`=`, `+`, `-`, `@`, tab, CR prefixed with `'`).

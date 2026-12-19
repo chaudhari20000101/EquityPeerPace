@@ -105,7 +105,6 @@ import { MetricSelectorDropdown } from './MetricSelectorDropdown.tsx';
 import { CustomFormulaModal } from './CustomFormulaModal.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
-import { exportChartsToPdf } from '../utils/pdfChartExport.ts';
 import {
   DEFAULT_VERTICAL_WINDOW,
   MIN_VERTICAL_SPAN,
@@ -980,28 +979,31 @@ export function MultiPaneCharts({
     if (exportingPdf || peers.length === 0 || paneDatasets.length === 0) return;
     setExportingPdf(true);
     window.requestAnimationFrame(() => {
-      try {
-        exportChartsToPdf({
-          peers,
-          visiblePeersWithIdx,
-          paneDatasets,
-          availableMetricOptions,
-          timeline: fullMasterTimeline,
-          zoomWindow: safeZoomWindow,
-          timeframe,
-          fairComparison: effectiveFairComparison,
-          multiYAxis,
-          reportingLagDays,
-          showGuidanceOverlay,
-          focalTicker,
-          soloTicker: activeSoloTicker,
-          hiddenTickers,
-          lastHistoricalDate,
-          hasForwardGuidance: Boolean(forwardEndMs),
-        });
-      } finally {
-        setExportingPdf(false);
-      }
+      void (async () => {
+        try {
+          const { exportChartsToPdf } = await import('../utils/pdfChartExport.ts');
+          exportChartsToPdf({
+            peers,
+            visiblePeersWithIdx,
+            paneDatasets,
+            availableMetricOptions,
+            timeline: fullMasterTimeline,
+            zoomWindow: safeZoomWindow,
+            timeframe,
+            fairComparison: effectiveFairComparison,
+            multiYAxis,
+            reportingLagDays,
+            showGuidanceOverlay,
+            focalTicker,
+            soloTicker: activeSoloTicker,
+            hiddenTickers,
+            lastHistoricalDate,
+            hasForwardGuidance: Boolean(forwardEndMs),
+          });
+        } finally {
+          setExportingPdf(false);
+        }
+      })();
     });
   };
 

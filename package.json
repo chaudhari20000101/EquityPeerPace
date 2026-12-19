@@ -10,7 +10,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test:unit": "tsx --test src/utils/*.test.ts src/lib/*.test.ts server/*.test.ts server/db/*.test.ts server/mcp/*.test.ts firestore.rules.test.ts",
+    "test:e2e": "node tests/e2e/smoke.mjs"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

@@ -63,7 +63,6 @@ import {
 import { GuidanceScorecardMatrix } from './GuidanceScorecardMatrix.tsx';
 import { GuidanceDriftChart } from './GuidanceDriftChart.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
-import { exportGuidanceToPdf } from '../utils/guidancePdfExport.ts';
 
 export interface NewGuidanceEntryInput {
   metric: GuidanceMetric;
@@ -944,6 +943,7 @@ export function GuidanceSection({
                           message: `Exported structured guidance & revision history PDF for ${activePeer.ticker}${fileLabel}.`,
                         });
                       } else {
+                        const { exportGuidanceToPdf } = await import('../utils/guidancePdfExport.ts');
                         const filename = exportGuidanceToPdf({
                           peer: activePeer,
                           guidance: activeGuidance,
