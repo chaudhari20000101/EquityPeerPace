@@ -1,7 +1,7 @@
 # EquityPeerPace — Test Plan (TP)
 
 **Document ID:** EPP-TP-001  
-**Version:** 2.7  
+**Version:** 3.1  
 **Product:** EquityPeerPace  
 **Verification Strategy:** Deterministic Unit Tests (`node:test`) + Static Build/Lint + Headless Browser E2E Verification
 
@@ -10,14 +10,14 @@
 ## 1. Test Objectives & Quality Gates
 
 Every EquityPeerPace release must satisfy four mandatory gates prior to sign-off:
-1. **Unit Test Gate (`npm run test:unit`):** 100% pass rate (`159/159` tests across `34` test files) covering financial math, historical valuation bands & AST custom formulas, scatter/scenarios/events, relative valuation ratios, cash conversion & working capital efficiency, thesis memo, global notes hub, guidance screener (`guidanceScreener`), Screener YoY/QoQ growth, guidance, drift, radar normalization, CSV export, percentile heatmap, D3 correlation math & clustering, scalable 250+ peer group catalog indexing/facets/pagination, cached stocks & permissions helpers, market filtering, chart & guidance PDF exports, HTML snapshot, Firebase config resolution, feedback/PII sanitization, database repository, User & Admin Auth RBAC, Screener/price parsers, MCP Server tools/resources/prompts/auth, and Firestore security rules (6 collections).
+1. **Unit Test Gate (`npm run test:unit`):** 100% pass rate (`167/167` tests across `35` test files) covering financial math, historical valuation bands & AST custom formulas, scatter/scenarios/events, relative valuation ratios, cash conversion & working capital efficiency, thesis memo, global notes hub, guidance & fundamental screeners (`guidanceScreener`, `fundamentalScreener` custom numeric/sector filters & multi-select custom baskets), Screener YoY/QoQ growth, guidance, drift, radar normalization, CSV export, percentile heatmap, D3 correlation math & clustering, scalable 250+ peer group catalog indexing/facets/pagination, cached stocks & permissions helpers, market filtering, chart & guidance PDF exports, HTML snapshot, Firebase config resolution, feedback/PII sanitization, database repository, User & Admin Auth RBAC, Screener/price parsers, MCP Server tools/resources/prompts/auth, and Firestore security rules (6 collections).
 2. **TypeScript & Production Build Gate (`npm run build`):** Zero compilation or bundling errors.
 3. **Static Lint Gate (`npm run lint`):** Zero TypeScript errors (`tsc --noEmit`).
-4. **Headless Browser Verification (`npm run test:e2e`):** Automated Playwright suite (`tests/e2e/smoke.mjs`) validating desktop (`1440×900`) and mobile (`390×844`) viewports across Home, Screener, Notes Hub, Active Study, Thesis sync, and Correlation Matrix with zero uncaught console errors and zero horizontal overflow.
+4. **Headless Browser Verification (`npm run test:e2e`):** Automated Playwright suite (`tests/e2e/smoke.mjs`) validating desktop (`1440×900`) and mobile (`390×844`) viewports across Home, Guidance & Fundamental Screener tabs (2,591 cached stocks, sector dropdown, collapsible custom numeric range filters, clear filters, search, pagination, multi-select checkboxes, inline Save as Peer List with intercepted `POST /api/peer-lists`, and mobile ranges + checkbox selection), Notes Hub, Active Study, Thesis sync, D3 Correlation Matrix, External LLM Prompt Modal stay-open + auto-advance queue (route-intercepted PUTs), and chart timeframe (`1Y`/`3Y`/`5Y`) & peer visibility toggle fade/scale transitions (`motion-reduce:transition-none`) with zero uncaught console errors and zero horizontal overflow.
 
 ---
 
-## 2. Automated Unit Test Matrix (34 Test Files · 159 Tests)
+## 2. Automated Unit Test Matrix (35 Test Files · 167 Tests)
 
 | Suite | Module Covered | Key Test Cases |
 | :--- | :--- | :--- |
@@ -44,6 +44,7 @@ Every EquityPeerPace release must satisfy four mandatory gates prior to sign-off
 | **Thesis Memo & Screener YoY/QoQ Growth** | `src/utils/researchThesis.test.ts` | Conviction/stance persistence helpers, Buy Zone / Exit Target `%` distance math, Screener exact-month YoY / sequential QoQ / annual TTM deltas, `pp` margin changes, zero-base `NM` handling, and Research Memo CSV/PDF export helpers |
 | **Global Notes & Buy-Zone Hub** | `src/utils/globalNotesHub.test.ts` | Cross-basket row builder, Buy-Zone / Near-Buy / High-Conviction / Avg Exit Upside KPI math, filter chips, sorting (`buy_distance`, `exit_upside`, `conviction`, `updated`, `ticker`), search, and RFC 4180 CSV export |
 | **Guidance Screener** | `src/utils/guidanceScreener.test.ts` | `isGuidanceRaised` and `isHighHitRate` thresholds (`>= 75%` across `>= 2` evaluated periods), summary KPI counts, filter chips (`raised`, `high_hit`, `raised_and_high`, `conservative`, `lowered`), search, and sorting |
+| **Fundamental Screener** | `src/utils/fundamentalScreener.test.ts` | Summary stock extraction from `cachedPeersByTicker`, guidance/note flags, filter chips (`has_guidance`, `high_roce`, `low_pe`, `large_cap`, `in_notes`), industry dropdown counts, custom numeric range filters (`minRoce`, `minRoe`, `maxPe`, `minMcapCr`, null/negative P/E exclusion), `parseOptionalFilterNumber`, `countActiveCustomFilters`, multi-select custom basket helpers, null-last sorting, search, and 50-row pagination clamping |
 | **Chart Vertical Zoom & Launcher Helpers** | `src/utils/chartVerticalZoom.test.ts`, `src/utils/cachedStocksTable.test.ts`, `src/utils/peerListPermissions.test.ts`, `src/utils/stockSummaryHydration.test.ts` | Chart vertical Y-axis zoom bounds, cached stocks table filtering/sorting, peer list visibility/edit permissions, and stock summary hydration helpers |
 | **Relative Valuation Ratios** | `src/utils/relativeValuation.test.ts` | Aligned A÷B ratio calculation (`P/E`, `EV/EBITDA`, `P/B`, `MCap/Sales`), `median`/`±1σ`/`Z-score` math, identical-ticker & missing-EBITDA guards, and CSV export |
 | **Cash Conversion & Working Capital** | `src/utils/cashWorkingCapital.test.ts` | Annual FY row extraction (excluding `TTM`), Capex derivation (`Δ Fixed Assets + CWIP`), FCF & conversion ratios, `3Y Avg CFO/PAT %`, YoY CCC delta, bank/NBFC flag, and CSV export |

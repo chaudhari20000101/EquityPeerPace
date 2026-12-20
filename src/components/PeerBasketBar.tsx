@@ -1123,10 +1123,10 @@ export function PeerBasketBar({
                     type="button"
                     onClick={() => onTimeframeChange(tf)}
                     aria-pressed={timeframe === tf}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`px-3 py-1.5 text-xs font-semibold rounded transition-all duration-150 ease-out active:scale-[0.97] motion-reduce:transition-none whitespace-nowrap cursor-pointer ${
                       timeframe === tf
-                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs scale-100 opacity-100'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 opacity-85 hover:opacity-100'
                     }`}
                   >
                     {tf.toUpperCase()}

@@ -1,7 +1,7 @@
 # EquityPeerPace — User Manual (UM)
 
 **Document ID:** EPP-UM-001  
-**Version:** 2.7  
+**Version:** 3.1  
 **Product:** EquityPeerPace — Indian Equity Peer Comparison Workbench
 
 ---

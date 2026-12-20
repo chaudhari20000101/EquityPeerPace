@@ -24,6 +24,27 @@ import {
 import { useAuth } from '../context/AuthContext.tsx';
 
 const PROMPT_PREFS_STORAGE_KEY = 'equitypeerpace.promptPrefs.v1';
+const AUTO_ADVANCE_STORAGE_KEY = 'equitypeerpace.llmAutoAdvance.v1';
+
+function loadAutoAdvancePref(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const raw = window.localStorage.getItem(AUTO_ADVANCE_STORAGE_KEY);
+    if (raw === '0' || raw === 'false') return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function saveAutoAdvancePref(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(AUTO_ADVANCE_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 interface SavedPromptPrefs {
   sectorOverride: PromptSectorArchetype | 'auto';
@@ -99,8 +120,11 @@ export function ExternalLlmPromptModal({
   const [lastImportFeedback, setLastImportFeedback] = useState<{
     tickers: string[];
     importedCount: number;
+    autoAdvancedTo: string | null;
+    remainingUnguided: number;
   } | null>(null);
   const [sessionImportedTickers, setSessionImportedTickers] = useState<string[]>([]);
+  const [autoAdvance, setAutoAdvance] = useState<boolean>(() => loadAutoAdvancePref());
   const {
     user,
     cloudResearchState,
@@ -318,15 +342,67 @@ export function ExternalLlmPromptModal({
     reader.readAsText(file);
   };
 
+  const isPeerGuided = (ticker: string, extraImported: string[] = []): boolean =>
+    (existingGuidanceByTicker[ticker]?.entries?.length ?? 0) > 0 ||
+    sessionImportedTickers.includes(ticker) ||
+    extraImported.includes(ticker);
+
+  const guidedCount = peers.filter((p) => isPeerGuided(p.ticker)).length;
+  const remainingUnguidedCount = Math.max(0, peers.length - guidedCount);
+
+  const findNextUnguidedPeer = (
+    fromTicker: string,
+    extraImported: string[] = [],
+  ): CompanyPeerData | null => {
+    if (peers.length <= 1) return null;
+    const startIdx = Math.max(
+      0,
+      peers.findIndex((p) => p.ticker === fromTicker),
+    );
+    for (let offset = 1; offset < peers.length; offset++) {
+      const candidate = peers[(startIdx + offset) % peers.length];
+      if (!isPeerGuided(candidate.ticker, extraImported)) {
+        return candidate;
+      }
+    }
+    return null;
+  };
+
+  const handleToggleAutoAdvance = (checked: boolean) => {
+    setAutoAdvance(checked);
+    saveAutoAdvancePref(checked);
+  };
+
   const handleCommitImport = () => {
     if (!parseState.result) return;
     const importedResult = parseState.result;
     const importedTickers = importedResult.summaries.map((s) => s.ticker);
+    const nextSessionImported = Array.from(
+      new Set([...sessionImportedTickers, ...importedTickers]),
+    );
+    const remainingAfter = peers.filter(
+      (p) => !isPeerGuided(p.ticker, nextSessionImported),
+    ).length;
+
+    let autoAdvancedTo: string | null = null;
+    if (scope === 'single' && autoAdvance && peers.length > 1) {
+      const nextUnguided = findNextUnguidedPeer(
+        selectedPeer?.ticker || importedTickers[0] || '',
+        nextSessionImported,
+      );
+      if (nextUnguided && nextUnguided.ticker !== selectedTicker) {
+        setSelectedTicker(nextUnguided.ticker);
+        autoAdvancedTo = nextUnguided.ticker;
+      }
+    }
+
     onConfirmImport(importedResult);
-    setSessionImportedTickers((prev) => Array.from(new Set([...prev, ...importedTickers])));
+    setSessionImportedTickers(nextSessionImported);
     setLastImportFeedback({
       tickers: importedTickers,
       importedCount: importedResult.importedCount,
+      autoAdvancedTo,
+      remainingUnguided: remainingAfter,
     });
     setRawJsonInput('');
     setUploadedFileName(null);
@@ -339,12 +415,19 @@ export function ExternalLlmPromptModal({
     if (idx < 0) return null;
     for (let offset = 1; offset < peers.length; offset++) {
       const candidate = peers[(idx + offset) % peers.length];
+      const hasEntries = (existingGuidanceByTicker[candidate.ticker]?.entries?.length ?? 0) > 0;
+      if (!hasEntries && !sessionImportedTickers.includes(candidate.ticker)) {
+        return candidate;
+      }
+    }
+    for (let offset = 1; offset < peers.length; offset++) {
+      const candidate = peers[(idx + offset) % peers.length];
       if (!sessionImportedTickers.includes(candidate.ticker)) {
         return candidate;
       }
     }
     return peers[(idx + 1) % peers.length] ?? null;
-  }, [scope, peers, selectedPeer, sessionImportedTickers]);
+  }, [scope, peers, selectedPeer, sessionImportedTickers, existingGuidanceByTicker]);
 
   const importCount = parseState.result?.importedCount ?? 0;
 
@@ -475,14 +558,49 @@ export function ExternalLlmPromptModal({
                     }}
                     className="h-8 px-2.5 text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
                   >
-                    {peers.map((p) => (
-                      <option key={p.ticker} value={p.ticker}>
-                        {p.ticker} — {p.companyName}
-                        {sessionImportedTickers.includes(p.ticker) ? ' (imported)' : ''}
-                      </option>
-                    ))}
+                    {peers.map((p) => {
+                      const importedHere = sessionImportedTickers.includes(p.ticker);
+                      const alreadyGuided =
+                        (existingGuidanceByTicker[p.ticker]?.entries?.length ?? 0) > 0;
+                      const suffix = importedHere
+                        ? ' (imported)'
+                        : alreadyGuided
+                          ? ' (guided)'
+                          : '';
+                      return (
+                        <option key={p.ticker} value={p.ticker}>
+                          {p.ticker} — {p.companyName}
+                          {suffix}
+                        </option>
+                      );
+                    })}
                   </select>
+                  <span
+                    data-testid="llm-guided-progress"
+                    className={`text-[11px] font-mono tabular-nums font-semibold whitespace-nowrap ${
+                      remainingUnguidedCount === 0
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {remainingUnguidedCount === 0
+                      ? `All ${peers.length} guided`
+                      : `${guidedCount} / ${peers.length} guided`}
+                  </span>
                 </div>
+
+                {peers.length > 1 && (
+                  <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={autoAdvance}
+                      data-testid="llm-auto-advance-toggle"
+                      onChange={(e) => handleToggleAutoAdvance(e.target.checked)}
+                      className="rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600"
+                    />
+                    <span>Auto-advance to next unguided peer after import</span>
+                  </label>
+                )}
 
                 <div className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400 leading-relaxed">
                   <span>
@@ -756,25 +874,55 @@ export function ExternalLlmPromptModal({
                           {lastImportFeedback.importedCount === 1 ? 'stock' : 'stocks'})
                         </div>
                         <div className="text-emerald-800 dark:text-emerald-300 mt-0.5">
-                          Select the next stock on the left to copy its prompt and import again, or
-                          click Done when finished.
+                          {lastImportFeedback.autoAdvancedTo ? (
+                            <>
+                              Switched to{' '}
+                              <span className="font-mono font-semibold">
+                                {lastImportFeedback.autoAdvancedTo}
+                              </span>{' '}
+                              ({lastImportFeedback.remainingUnguided}{' '}
+                              {lastImportFeedback.remainingUnguided === 1 ? 'peer' : 'peers'} left
+                              unguided). Copy its prompt and paste the next JSON, or click Done.
+                            </>
+                          ) : lastImportFeedback.remainingUnguided === 0 ? (
+                            'All peers in this study now have guidance. Click Done when finished.'
+                          ) : (
+                            'Select the next stock on the left to copy its prompt and import again, or click Done when finished.'
+                          )}
                         </div>
                       </div>
                     </div>
 
-                    {nextPeer && (
-                      <button
-                        type="button"
-                        data-testid="llm-import-next-stock-btn"
-                        onClick={() => {
-                          setSelectedTicker(nextPeer.ticker);
-                          setCopied(false);
-                        }}
-                        className="h-7 px-3 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        Next: {nextPeer.ticker}
-                      </button>
-                    )}
+                    <div className="flex items-center gap-2 shrink-0">
+                      {lastImportFeedback.autoAdvancedTo &&
+                        lastImportFeedback.tickers[0] &&
+                        peers.some((p) => p.ticker === lastImportFeedback.tickers[0]) && (
+                          <button
+                            type="button"
+                            data-testid="llm-import-back-btn"
+                            onClick={() => {
+                              setSelectedTicker(lastImportFeedback.tickers[0]);
+                              setCopied(false);
+                            }}
+                            className="h-7 px-2.5 text-[11px] font-semibold text-emerald-900 dark:text-emerald-200 bg-white dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/50 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            Back to {lastImportFeedback.tickers[0]}
+                          </button>
+                        )}
+                      {!lastImportFeedback.autoAdvancedTo && nextPeer && (
+                        <button
+                          type="button"
+                          data-testid="llm-import-next-stock-btn"
+                          onClick={() => {
+                            setSelectedTicker(nextPeer.ticker);
+                            setCopied(false);
+                          }}
+                          className="h-7 px-3 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          Next: {nextPeer.ticker}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ) : (
                   <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-md text-xs text-slate-600 dark:text-slate-400 leading-relaxed">

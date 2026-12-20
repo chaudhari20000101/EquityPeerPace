@@ -7,8 +7,6 @@ import { gzip } from 'node:zlib';
 import type {
   AdminAuthStatus,
   CompanyPeerData,
-  FeedbackAdminStatus,
-  FeedbackCategory,
   ImportPriceCsvResponse,
   ImportScreenerHtmlResponse,
   ManagementGuidance,
@@ -16,33 +14,14 @@ import type {
   PeersApiResponse,
   PriceDataSource,
   RefetchScope,
-  RoadmapStatus,
   SavedPeerList,
   SinglePeerApiResponse,
   UserChartSettings,
   WorkspaceBootstrapResponse,
 } from './src/types/financial.ts';
-import {
-  isValidFeedbackAdminStatus,
-  isValidFeedbackCategory,
-  isValidRoadmapStatus,
-  normalizeFeedbackTicker,
-  normalizeVoterKey,
-  stripFeedbackItemForPublicRoadmap,
-  stripFeedbackItemForStockQueue,
-  validateFeedbackSubmission,
-} from './src/utils/feedback.ts';
-import { computeGuidanceCredibility } from './src/utils/guidance.ts';
-import type { GuidanceScreenerRow } from './src/utils/guidanceScreener.ts';
 import { AdminAuthService } from './server/adminAuth.ts';
 import { createDbContext } from './server/db/index.ts';
 import { WorkspaceRepository } from './server/db/repository.ts';
-import {
-  fetchScreenerIndustryCompanies,
-  fetchScreenerMarketDirectory,
-  parseUploadedScreenerMarketHtml,
-  validateScreenerMarketPath,
-} from './server/screenerMarket.ts';
 import {
   parseUploadedScreenerHtml,
   sanitizeTicker,
@@ -59,6 +38,12 @@ import {
   MCP_TOOL_CATALOG_SUMMARY,
   createEquityPeerPaceMcpServer,
 } from './server/mcp/createMcpServer.ts';
+import {
+  parseRecentQuarters,
+  registerGuidanceRoutes,
+} from './server/routes/guidanceRoutes.ts';
+import { registerMarketAndListsRoutes } from './server/routes/marketAndListsRoutes.ts';
+import { registerFeedbackRoutes } from './server/routes/feedbackRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -103,21 +88,6 @@ function parseRangeParam(raw: unknown): '1y' | '3y' | '5y' | '10y' {
     : '5y';
 }
 
-function parseRecentQuarters(raw: unknown) {
-  if (!Array.isArray(raw)) return undefined;
-  return raw
-    .slice(-4)
-    .filter((q): q is Record<string, unknown> => Boolean(q && typeof q === 'object'))
-    .map((q) => ({
-      period: String(q.period || '').slice(0, 24),
-      sales: typeof q.sales === 'number' ? q.sales : null,
-      opmPct: typeof q.opmPct === 'number' ? q.opmPct : null,
-      netProfit: typeof q.netProfit === 'number' ? q.netProfit : null,
-      eps: typeof q.eps === 'number' ? q.eps : null,
-    }))
-    .filter((q) => q.period.length > 0);
-}
-
 async function startServer(): Promise<void> {
   const dbCtx = await createDbContext();
   const repo = new WorkspaceRepository(dbCtx.db);
@@ -136,13 +106,11 @@ async function startServer(): Promise<void> {
   const BOOTSTRAP_CACHE_TTL_MS = 60_000;
   let bootstrapCache: BootstrapSharedSnapshot | null = null;
   let bootstrapInFlight: Promise<BootstrapSharedSnapshot> | null = null;
-  let guidanceScreenerCache: { rows: GuidanceScreenerRow[]; builtAt: number } | null = null;
-  let guidanceScreenerInFlight: Promise<{ rows: GuidanceScreenerRow[]; builtAt: number }> | null =
-    null;
+  let invalidateGuidanceScreenerCache = () => {};
 
   const invalidateBootstrapCache = () => {
     bootstrapCache = null;
-    guidanceScreenerCache = null;
+    invalidateGuidanceScreenerCache();
   };
 
   const getBootstrapSnapshot = async (): Promise<BootstrapSharedSnapshot> => {
@@ -321,97 +289,15 @@ async function startServer(): Promise<void> {
     }
   });
 
-  // On-demand batch guidance hydration for an opened peer list (zero AI/upstream calls)
-  app.post('/api/guidance/batch', async (req: Request, res: Response) => {
-    try {
-      const rawTickers = (req.body as { tickers?: unknown })?.tickers;
-      if (!Array.isArray(rawTickers) || rawTickers.length === 0) {
-        res.status(400).json({ error: 'Provide a non-empty array of stock tickers.' });
-        return;
-      }
-
-      const cleanTickers = Array.from(
-        new Set(
-          rawTickers
-            .filter((t): t is string => typeof t === 'string')
-            .map((t) => sanitizeTicker(t))
-            .filter((t): t is string => Boolean(t)),
-        ),
-      ).slice(0, 100);
-
-      if (cleanTickers.length === 0) {
-        res.status(400).json({ error: 'No valid stock tickers provided.' });
-        return;
-      }
-
-      const guidanceByTicker = await repo.getGuidanceByTickers(cleanTickers);
-      await sendJsonCompressed(req, res, { guidanceByTicker });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to load management guidance.';
-      res.status(500).json({ error: msg });
-    }
-  });
-
-  // On-demand cross-market guidance screener (zero AI/upstream calls; cached 60s & invalidated on writes)
-  app.get('/api/guidance/screener', async (req: Request, res: Response) => {
-    try {
-      if (
-        guidanceScreenerCache &&
-        Date.now() - guidanceScreenerCache.builtAt < BOOTSTRAP_CACHE_TTL_MS
-      ) {
-        await sendJsonCompressed(req, res, { rows: guidanceScreenerCache.rows });
-        return;
-      }
-
-      if (!guidanceScreenerInFlight) {
-        guidanceScreenerInFlight = (async () => {
-          const allGuidance = await repo.getAllGuidance();
-          const guidedTickers = Object.keys(allGuidance);
-          const peersByTicker =
-            guidedTickers.length > 0 ? await repo.getStocksByTickers(guidedTickers) : {};
-
-          const rows: GuidanceScreenerRow[] = [];
-          for (const ticker of guidedTickers) {
-            const peer = peersByTicker[ticker];
-            const guidance = allGuidance[ticker];
-            if (!peer || !guidance) continue;
-            const cred = computeGuidanceCredibility(peer, guidance);
-            rows.push({
-              ticker,
-              companyName: peer.companyName || ticker,
-              cmp: peer.latestPrice ?? peer.screener?.topRatios?.currentPrice ?? null,
-              marketCapCr: peer.screener?.topRatios?.marketCapCr ?? null,
-              evaluatedCount: cred.evaluatedCount,
-              beatCount: cred.beatCount,
-              inRangeCount: cred.inRangeCount,
-              missedCount: cred.missedCount,
-              hitRatePct: cred.hitRatePct,
-              managementStyle: cred.managementStyle,
-              netRevisionTrend: cred.netRevisionTrend,
-              latestSalesDirection: cred.latestSalesDirection,
-              latestSalesGrowthLow: cred.latestSalesGrowthRange?.low ?? null,
-              latestSalesGrowthHigh: cred.latestSalesGrowthRange?.high ?? null,
-              aiFetchedAt: guidance.aiFetchedAt ?? null,
-              entryCount: Array.isArray(guidance.entries) ? guidance.entries.length : 0,
-            });
-          }
-
-          const snapshot = { rows, builtAt: Date.now() };
-          guidanceScreenerCache = snapshot;
-          return snapshot;
-        })().finally(() => {
-          guidanceScreenerInFlight = null;
-        });
-      }
-
-      const snapshot = await guidanceScreenerInFlight;
-      await sendJsonCompressed(req, res, { rows: snapshot.rows });
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'Failed to build guidance screener.';
-      res.status(500).json({ error: msg });
-    }
-  });
+  // Management guidance, screener, and snapshot routes (registered below)
+  ({ invalidateGuidanceScreenerCache } = registerGuidanceRoutes(app, {
+    repo,
+    adminAuth,
+    stockService,
+    sendJsonCompressed,
+    invalidateBootstrapCache,
+    cacheTtlMs: BOOTSTRAP_CACHE_TTL_MS,
+  }));
 
   // On-demand full stock hydration from shared DB only (zero upstream scraping — safe for guests & mobile)
   app.post('/api/stocks/batch', async (req: Request, res: Response) => {
@@ -985,691 +871,20 @@ async function startServer(): Promise<void> {
     }
   });
 
-  // ---------------------------------------------------------------------------
-  // Management Guidance (DB-First + Safe AI Replacement + Snapshots)
-  // ---------------------------------------------------------------------------
-
-  app.post('/api/guidance', async (req: Request, res: Response) => {
-    try {
-      const body = req.body as {
-        ticker?: unknown;
-        companyName?: unknown;
-        ttmSalesCr?: unknown;
-        ttmOpmPct?: unknown;
-        ttmNetProfitCr?: unknown;
-        ttmEps?: unknown;
-        latestPrice?: unknown;
-        recentQuarters?: unknown;
-        latestFyLabel?: unknown;
-        refresh?: unknown;
-      };
-
-      if (typeof body?.ticker !== 'string') {
-        res.status(400).json({ error: 'Ticker is required.' });
-        return;
-      }
-
-      const ticker = sanitizeTicker(body.ticker);
-      if (!ticker) {
-        res.status(400).json({ error: 'Invalid ticker symbol.' });
-        return;
-      }
-
-      const bypassCache = body.refresh === true;
-      if (!bypassCache) {
-        const cached = await repo.getGuidance(ticker);
-        if (cached) {
-          res.json(cached);
-          return;
-        }
-      }
-
-      if (!(await adminAuth.isRequestAuthenticatedAsync(req))) {
-        res.status(401).json({
-          error: `Admin access is required to ${bypassCache ? 'refetch' : 'extract'} AI guidance for ${ticker}.`,
-          requiresAdmin: true,
-        });
-        return;
-      }
-
-      const outcome = await stockService.refetchGuidance({
-        ticker,
-        companyName: typeof body.companyName === 'string' ? body.companyName : ticker,
-        ttmSalesCr: typeof body.ttmSalesCr === 'number' ? body.ttmSalesCr : null,
-        ttmOpmPct: typeof body.ttmOpmPct === 'number' ? body.ttmOpmPct : null,
-        ttmNetProfitCr: typeof body.ttmNetProfitCr === 'number' ? body.ttmNetProfitCr : null,
-        ttmEps: typeof body.ttmEps === 'number' ? body.ttmEps : null,
-        latestPrice: typeof body.latestPrice === 'number' ? body.latestPrice : null,
-        recentQuarters: parseRecentQuarters(body.recentQuarters),
-        latestFyLabel:
-          typeof body.latestFyLabel === 'string' ? body.latestFyLabel.slice(0, 24) : null,
-      });
-
-      res.json(outcome.guidance);
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'Unable to extract management guidance right now.';
-      const status =
-        msg.includes('GEMINI_API_KEY') || msg.includes('PERMISSION_DENIED') ? 503 : 500;
-      res.status(status).json({ error: msg });
-    }
+  registerMarketAndListsRoutes(app, {
+    repo,
+    adminAuth,
+    stockService,
+    invalidateBootstrapCache,
+    isRateLimitedMessage,
   });
 
-  // Save manual/document guidance updates to DB
-  app.put('/api/stocks/:ticker/guidance/manual', async (req: Request, res: Response) => {
-    try {
-      const ticker = sanitizeTicker(req.params.ticker || '');
-      if (!ticker) {
-        res.status(400).json({ error: 'Invalid ticker symbol.' });
-        return;
-      }
-
-      const body = req.body as { guidance?: unknown };
-      if (!body?.guidance || typeof body.guidance !== 'object') {
-        res.status(400).json({ error: 'Provide a valid guidance object.' });
-        return;
-      }
-
-      const saved = await repo.saveGuidance({
-        ...(body.guidance as ManagementGuidance),
-        ticker,
-      });
-      invalidateBootstrapCache();
-      res.json({ guidance: saved });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to save guidance changes.';
-      res.status(500).json({ error: msg });
-    }
+  registerFeedbackRoutes(app, {
+    repo,
+    adminAuth,
+    stockService,
+    isRateLimitedMessage,
   });
-
-  app.get('/api/stocks/:ticker/guidance/snapshots', async (req: Request, res: Response) => {
-    try {
-      const ticker = sanitizeTicker(req.params.ticker || '');
-      if (!ticker) {
-        res.status(400).json({ error: 'Invalid ticker symbol.' });
-        return;
-      }
-      const snapshots = await repo.listGuidanceSnapshots(ticker);
-      res.json({ ticker, snapshots });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to load guidance snapshots.';
-      res.status(500).json({ error: msg });
-    }
-  });
-
-  app.post(
-    '/api/admin/stocks/:ticker/guidance/restore/:snapshotId',
-    adminAuth.requireAdminMiddleware,
-    async (req: Request, res: Response) => {
-      try {
-        const ticker = sanitizeTicker(req.params.ticker || '');
-        const snapshotId = String(req.params.snapshotId || '').trim();
-        if (!ticker || !snapshotId) {
-          res.status(400).json({ error: 'Valid ticker and snapshot ID are required.' });
-          return;
-        }
-        const restored = await repo.restoreGuidanceSnapshotById(ticker, snapshotId);
-        if (!restored) {
-          res.status(404).json({ error: 'Guidance snapshot not found.' });
-          return;
-        }
-        res.json({ ticker, guidance: restored });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Unable to restore guidance snapshot.';
-        res.status(500).json({ error: msg });
-      }
-    },
-  );
-
-  // ---------------------------------------------------------------------------
-  // Screener.in /market/ Explorer (DB-Backed Cache + Admin-Only Refresh)
-  // ---------------------------------------------------------------------------
-
-  app.get('/api/screener/market', async (req: Request, res: Response) => {
-    try {
-      const bypassCache = req.query.refresh === 'true';
-      if (!bypassCache) {
-        const cached = await repo.getMarketDirectory();
-        if (cached) {
-          res.json(cached);
-          return;
-        }
-      }
-      if (!(await adminAuth.isRequestAuthenticatedAsync(req))) {
-        res.status(401).json({
-          error: `Admin access is required to ${bypassCache ? 'refresh' : 'fetch'} the Screener.in industry directory.`,
-          requiresAdmin: true,
-        });
-        return;
-      }
-
-      const directory = await stockService.coalesce('market:directory', async () => {
-        await stockService.acquireUpstreamPacingSlot();
-        const fresh = await fetchScreenerMarketDirectory();
-        await repo.saveMarketDirectory(fresh);
-        return fresh;
-      });
-      res.json(directory);
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Unable to load Screener.in industry directory right now.';
-      const rateLimited = isRateLimitedMessage(msg);
-      res.status(rateLimited ? 429 : 502).json({ error: msg, rateLimited });
-    }
-  });
-
-  app.get('/api/screener/market/industry', async (req: Request, res: Response) => {
-    try {
-      const rawTarget =
-        typeof req.query.url === 'string' && req.query.url.trim()
-          ? req.query.url
-          : typeof req.query.path === 'string'
-            ? req.query.path
-            : '';
-
-      let validated;
-      try {
-        validated = validateScreenerMarketPath(rawTarget, req.query.page);
-      } catch (validationErr) {
-        res.status(400).json({
-          error:
-            validationErr instanceof Error
-              ? validationErr.message
-              : 'Invalid Screener.in market path.',
-        });
-        return;
-      }
-
-      if (validated.path === '/market/') {
-        res.status(400).json({
-          error: 'Select a specific Screener.in industry path under /market/.',
-        });
-        return;
-      }
-
-      const bypassCache = req.query.refresh === 'true';
-      const cacheKey = `${validated.path}:p${validated.page}`;
-      if (!bypassCache) {
-        const cached = await repo.getMarketIndustry(cacheKey);
-        if (cached) {
-          res.json(cached);
-          return;
-        }
-      }
-      if (!(await adminAuth.isRequestAuthenticatedAsync(req))) {
-        res.status(401).json({
-          error: `Admin access is required to ${bypassCache ? 'refresh' : 'fetch'} Screener.in industry pages.`,
-          requiresAdmin: true,
-        });
-        return;
-      }
-
-      const detail = await stockService.coalesce(`market:${cacheKey}`, async () => {
-        await stockService.acquireUpstreamPacingSlot();
-        const fresh = await fetchScreenerIndustryCompanies(validated.path, validated.page);
-        await repo.saveMarketIndustry(cacheKey, fresh);
-        return fresh;
-      });
-      res.json(detail);
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Unable to load companies for this Screener.in industry.';
-      const rateLimited = isRateLimitedMessage(msg);
-      res.status(rateLimited ? 429 : 502).json({ error: msg, rateLimited });
-    }
-  });
-
-  app.post('/api/screener/market/import-html', async (req: Request, res: Response) => {
-    try {
-      const body = req.body as { html?: unknown; fileName?: unknown };
-      if (typeof body?.html !== 'string' || body.html.trim().length < 200) {
-        res.status(400).json({
-          error: 'Upload a complete saved Screener.in /market/ or industry HTML page.',
-        });
-        return;
-      }
-
-      const rawLabel =
-        typeof body.fileName === 'string' && body.fileName.trim()
-          ? body.fileName
-              .replace(/\.html?$/i, '')
-              .replace(/[^A-Za-z0-9_-]+/g, '-')
-              .slice(0, 48)
-          : 'uploaded';
-
-      const parsed = parseUploadedScreenerMarketHtml(body.html, `/market/uploaded/${rawLabel}/`);
-      if (parsed.kind === 'directory') {
-        await repo.saveMarketDirectory(parsed.directory);
-      } else {
-        await repo.saveMarketIndustry(`${parsed.industry.industryPath}:p1`, parsed.industry);
-      }
-      res.json(parsed);
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Unable to parse the uploaded Screener.in market HTML page.';
-      res.status(400).json({ error: msg });
-    }
-  });
-
-  // ---------------------------------------------------------------------------
-  // Saved Peer Lists (Default visibility = 'public') & Chart Settings
-  // ---------------------------------------------------------------------------
-
-  app.get('/api/peer-lists', async (req: Request, res: Response) => {
-    try {
-      const [allLists, adminVerification] = await Promise.all([
-        repo.getAllPeerLists(),
-        adminAuth.verifyRequestAdmin(req),
-      ]);
-      const visibleLists = adminVerification.authenticated
-        ? allLists
-        : allLists.filter((list) => list.visibility !== 'private');
-      res.json({ savedPeerLists: visibleLists });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to load saved peer lists.';
-      res.status(500).json({ error: msg });
-    }
-  });
-
-  app.post(
-    '/api/peer-lists',
-    adminAuth.requireAdminMiddleware,
-    async (req: Request, res: Response) => {
-      try {
-        const body = req.body as Partial<SavedPeerList>;
-        const adminVerification = await adminAuth.verifyRequestAdmin(req);
-        const saved = await repo.upsertPeerList(body, {
-          ownerId: adminVerification.email || 'admin',
-          ownerLabel: 'Admin',
-        });
-        if (!saved) {
-          res.status(400).json({
-            error: 'Provide a valid list name and at least 1 valid Indian stock ticker.',
-          });
-          return;
-        }
-        invalidateBootstrapCache();
-        res.status(201).json({ peerList: saved });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Unable to save peer list.';
-        res.status(500).json({ error: msg });
-      }
-    },
-  );
-
-  app.delete(
-    '/api/peer-lists/:id',
-    adminAuth.requireAdminMiddleware,
-    async (req: Request, res: Response) => {
-    try {
-      const id = String(req.params.id || '').trim();
-      if (!id) {
-        res.status(400).json({ error: 'Peer list ID is required.' });
-        return;
-      }
-      const deleted = await repo.deletePeerList(id);
-      if (!deleted) {
-        res.status(404).json({ error: 'Peer list not found.' });
-        return;
-      }
-      invalidateBootstrapCache();
-      res.json({ ok: true, id });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to delete peer list.';
-      res.status(500).json({ error: msg });
-    }
-  });
-
-  app.get('/api/settings', async (_req: Request, res: Response) => {
-    try {
-      res.json({ chartSettings: await repo.getChartSettings('default') });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to load chart settings.';
-      res.status(500).json({ error: msg });
-    }
-  });
-
-  app.put('/api/settings', async (req: Request, res: Response) => {
-    try {
-      const body = req.body as { chartSettings?: unknown };
-      if (!body?.chartSettings || typeof body.chartSettings !== 'object') {
-        res.status(400).json({ error: 'Provide valid chart settings.' });
-        return;
-      }
-      const raw = body.chartSettings as Partial<UserChartSettings>;
-      if (!Array.isArray(raw.panes) || raw.panes.length < 1 || raw.panes.length > 48) {
-        res.status(400).json({ error: 'Chart settings must include between 1 and 48 panes.' });
-        return;
-      }
-      const timeframe =
-        raw.timeframe === '1y' || raw.timeframe === '3y' || raw.timeframe === '5y'
-          ? raw.timeframe
-          : '3y';
-      const sanitized: UserChartSettings = {
-        panes: raw.panes
-          .filter((p) => p && typeof p.metric === 'string' && p.metric.trim().length > 0)
-          .map((p, idx) => ({
-            id: typeof p?.id === 'string' && p.id.trim() ? p.id.slice(0, 48) : `pane-${idx}`,
-            metric: p.metric,
-          })),
-        timeframe,
-        fairComparison: Boolean(raw.fairComparison),
-        multiYAxis: Boolean(raw.multiYAxis),
-        reportingLagEnabled: raw.reportingLagEnabled !== false,
-        showGuidanceOverlay: raw.showGuidanceOverlay !== false,
-        ...(typeof raw.hasCustomizedPanes === 'boolean'
-          ? { hasCustomizedPanes: raw.hasCustomizedPanes }
-          : {}),
-      };
-      const saved = await repo.saveChartSettings(sanitized, 'default');
-      invalidateBootstrapCache();
-      res.json({ chartSettings: saved });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to save chart settings.';
-      res.status(500).json({ error: msg });
-    }
-  });
-
-  // ---------------------------------------------------------------------------
-  // Community Feedback, Public Feature Roadmap, Stock Queue & Admin Inbox
-  // ---------------------------------------------------------------------------
-
-  const resolveVoterKey = async (req: Request): Promise<string | null> => {
-    const authedUser = await adminAuth.verifyAuthenticatedUser(req);
-    if (authedUser?.uid) {
-      return normalizeVoterKey(`uid_${authedUser.uid}`);
-    }
-    const headerVoter = req.headers['x-voter-id'];
-    return normalizeVoterKey(typeof headerVoter === 'string' ? headerVoter : null);
-  };
-
-  app.get('/api/roadmap', async (req: Request, res: Response) => {
-    try {
-      const sortBy = req.query.sort === 'newest' ? 'newest' : 'top';
-      const voterKey = await resolveVoterKey(req);
-      const items = await repo.getPublicRoadmapItems(voterKey, sortBy);
-      res.json({ items });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to load feature roadmap.';
-      res.status(500).json({ error: msg });
-    }
-  });
-
-  app.post('/api/roadmap/:id/upvote', async (req: Request, res: Response) => {
-    try {
-      const authedUser = await adminAuth.verifyAuthenticatedUser(req);
-      if (!authedUser) {
-        res.status(401).json({
-          error: 'Please sign in with Google to upvote feature requests.',
-          requiresLogin: true,
-        });
-        return;
-      }
-
-      const id = String(req.params.id || '').trim();
-      if (!id || id.length > 64) {
-        res.status(400).json({ error: 'Valid feature request ID is required.' });
-        return;
-      }
-      const voterKey = normalizeVoterKey(`uid_${authedUser.uid}`);
-      if (!voterKey) {
-        res.status(400).json({ error: 'Missing valid voter identifier.' });
-        return;
-      }
-      const outcome = await repo.toggleFeatureUpvote(id, voterKey);
-      if (!outcome) {
-        res.status(404).json({ error: 'Feature request not found on public roadmap.' });
-        return;
-      }
-      res.json(outcome);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to toggle upvote.';
-      res.status(500).json({ error: msg });
-    }
-  });
-
-  app.get('/api/stock-requests', async (_req: Request, res: Response) => {
-    try {
-      const items = await repo.getPublicStockRequestQueue();
-      res.json({ items });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to load stock fetch queue.';
-      res.status(500).json({ error: msg });
-    }
-  });
-
-  app.post('/api/feedback', async (req: Request, res: Response) => {
-    try {
-      const authedUser = await adminAuth.verifyAuthenticatedUser(req);
-      if (!authedUser) {
-        res.status(401).json({
-          error: 'Please sign in with Google to request a new stock fetch or send a message to Admin.',
-          requiresLogin: true,
-        });
-        return;
-      }
-
-      const validated = validateFeedbackSubmission(req.body);
-      if (!validated.ok) {
-        res.status(400).json({ error: validated.error });
-        return;
-      }
-
-      const voterKey = normalizeVoterKey(`uid_${authedUser.uid}`);
-      const rawAuthorName =
-        authedUser.name?.trim() ||
-        authedUser.email?.split('@')[0] ||
-        null;
-
-      const { item, mergedExistingRequest } = await repo.createFeedbackItem(validated.value, {
-        authorName: rawAuthorName,
-        authorUid: authedUser.uid,
-        voterKey,
-      });
-
-      const cachedStock =
-        item.category === 'stock_request' && item.requestedTicker
-          ? await repo.getStock(item.requestedTicker)
-          : null;
-
-      res.status(201).json({
-        ok: true,
-        id: item.id,
-        mergedExistingRequest,
-        ...(item.category === 'feature_request'
-          ? { roadmapItem: stripFeedbackItemForPublicRoadmap(item, Boolean(voterKey)) }
-          : {}),
-        ...(item.category === 'stock_request'
-          ? {
-              stockRequestItem: stripFeedbackItemForStockQueue(
-                item,
-                cachedStock ? { companyName: cachedStock.companyName } : null,
-              ),
-            }
-          : {}),
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to submit feedback.';
-      res.status(500).json({ error: msg });
-    }
-  });
-
-  app.get(
-    '/api/admin/inbox',
-    adminAuth.requireAdminMiddleware,
-    async (req: Request, res: Response) => {
-      try {
-        const categoryFilter: FeedbackCategory | undefined = isValidFeedbackCategory(
-          req.query.category,
-        )
-          ? req.query.category
-          : undefined;
-        const statusFilter: FeedbackAdminStatus | undefined = isValidFeedbackAdminStatus(
-          req.query.status,
-        )
-          ? req.query.status
-          : undefined;
-
-        const [items, counts] = await Promise.all([
-          repo.getAdminInboxItems({ category: categoryFilter, adminStatus: statusFilter }),
-          repo.getAdminInboxCounts(),
-        ]);
-        res.json({ items, counts });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Unable to load admin inbox.';
-        res.status(500).json({ error: msg });
-      }
-    },
-  );
-
-  app.patch(
-    '/api/admin/inbox/:id',
-    adminAuth.requireAdminMiddleware,
-    async (req: Request, res: Response) => {
-      try {
-        const id = String(req.params.id || '').trim();
-        if (!id || id.length > 64) {
-          res.status(400).json({ error: 'Valid inbox item ID is required.' });
-          return;
-        }
-        const body = req.body as {
-          adminStatus?: unknown;
-          roadmapStatus?: unknown;
-          isPublicRoadmap?: unknown;
-          adminReplyNote?: unknown;
-        };
-
-        const patch: {
-          adminStatus?: FeedbackAdminStatus;
-          roadmapStatus?: RoadmapStatus;
-          isPublicRoadmap?: boolean;
-          adminReplyNote?: string | null;
-        } = {};
-
-        if (body.adminStatus !== undefined) {
-          if (!isValidFeedbackAdminStatus(body.adminStatus)) {
-            res.status(400).json({ error: 'Invalid admin status.' });
-            return;
-          }
-          patch.adminStatus = body.adminStatus;
-        }
-        if (body.roadmapStatus !== undefined) {
-          if (!isValidRoadmapStatus(body.roadmapStatus)) {
-            res.status(400).json({ error: 'Invalid roadmap status.' });
-            return;
-          }
-          patch.roadmapStatus = body.roadmapStatus;
-        }
-        if (body.isPublicRoadmap !== undefined) {
-          patch.isPublicRoadmap = Boolean(body.isPublicRoadmap);
-        }
-        if (body.adminReplyNote !== undefined) {
-          if (body.adminReplyNote !== null && typeof body.adminReplyNote !== 'string') {
-            res.status(400).json({ error: 'Admin note must be a text string or null.' });
-            return;
-          }
-          patch.adminReplyNote = body.adminReplyNote;
-        }
-
-        const updated = await repo.updateAdminInboxItem(id, patch);
-        if (!updated) {
-          res.status(404).json({ error: 'Inbox item not found.' });
-          return;
-        }
-        const counts = await repo.getAdminInboxCounts();
-        res.json({ item: updated, counts });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Unable to update inbox item.';
-        res.status(500).json({ error: msg });
-      }
-    },
-  );
-
-  app.post(
-    '/api/admin/inbox/:id/fetch-stock',
-    adminAuth.requireAdminMiddleware,
-    async (req: Request, res: Response) => {
-      try {
-        const id = String(req.params.id || '').trim();
-        if (!id || id.length > 64) {
-          res.status(400).json({ error: 'Valid inbox item ID is required.' });
-          return;
-        }
-        const inboxItem = await repo.getAdminInboxItemById(id);
-        if (!inboxItem) {
-          res.status(404).json({ error: 'Inbox item not found.' });
-          return;
-        }
-
-        const body = req.body as { ticker?: unknown };
-        const targetTicker =
-          normalizeFeedbackTicker(body?.ticker) ||
-          normalizeFeedbackTicker(inboxItem.requestedTicker);
-        if (!targetTicker) {
-          res.status(400).json({ error: 'No valid NSE/BSE ticker associated with this request.' });
-          return;
-        }
-
-        const outcome = await stockService.fetchAndStoreStockAll(targetTicker, '5y');
-        if (!outcome.peer) {
-          res.status(502).json({ error: `Unable to fetch data for ${targetTicker}.` });
-          return;
-        }
-
-        const note = outcome.warning
-          ? `Fetched ${targetTicker} into shared DB (${outcome.warning}).`
-          : `Fetched ${targetTicker} (${outcome.peer.companyName}) into shared DB.`;
-
-        await repo.resolveStockRequestsForTicker(targetTicker, note);
-        const [updatedItem, counts] = await Promise.all([
-          repo.getAdminInboxItemById(id),
-          repo.getAdminInboxCounts(),
-        ]);
-
-        res.json({
-          ok: true,
-          peer: outcome.peer,
-          item: updatedItem,
-          counts,
-          ...(outcome.warning ? { warning: outcome.warning } : {}),
-        });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Failed to fetch requested stock.';
-        const rateLimited = isRateLimitedMessage(msg);
-        res.status(rateLimited ? 429 : 502).json({ error: msg, rateLimited });
-      }
-    },
-  );
-
-  app.delete(
-    '/api/admin/inbox/:id',
-    adminAuth.requireAdminMiddleware,
-    async (req: Request, res: Response) => {
-      try {
-        const id = String(req.params.id || '').trim();
-        if (!id || id.length > 64) {
-          res.status(400).json({ error: 'Valid inbox item ID is required.' });
-          return;
-        }
-        const deleted = await repo.deleteAdminInboxItem(id);
-        if (!deleted) {
-          res.status(404).json({ error: 'Inbox item not found.' });
-          return;
-        }
-        const counts = await repo.getAdminInboxCounts();
-        res.json({ ok: true, id, counts });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Unable to delete inbox item.';
-        res.status(500).json({ error: msg });
-      }
-    },
-  );
 
   // ---------------------------------------------------------------------------
   // Model Context Protocol (MCP) — Stateless Streamable HTTP Endpoint (/mcp)

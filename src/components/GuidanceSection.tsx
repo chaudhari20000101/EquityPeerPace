@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -24,16 +24,12 @@ import type {
   GuidanceFrequency,
   GuidanceMetric,
   GuidancePeriodEntry,
-  GuidanceRevisionDirection,
   GuidanceSourceType,
   GuidanceValueType,
-  GuidanceVerdict,
   ManagementGuidance,
 } from '../types/financial.ts';
 import {
-  ALL_GUIDANCE_METRICS,
   GUIDANCE_METRIC_META,
-  GUIDANCE_SOURCE_LABELS,
   computeGuidanceDriftSeries,
   computeGuidanceReliabilityHeatmap,
   evaluateEntryPromiseVsDelivery,
@@ -41,20 +37,9 @@ import {
   getGuidanceMetricLabel,
   getGuidanceMetricShortLabel,
   getGuidanceSourceLabel,
-  isLowerBetterMetric,
-  normalizeGuidanceRange,
-  normalizeHalfYearPeriodLabel,
-  parseQualitativeGuidancePhrase,
   recomputeRevisionDirections,
-  resolveGuidancePeriodDate,
 } from '../utils/guidance.ts';
-import {
-  formatCrores,
-  formatCurrencyInr,
-  formatIndianNumber,
-  formatPercent,
-  getPeerColor,
-} from '../utils/formatters.ts';
+import { formatPercent, getPeerColor } from '../utils/formatters.ts';
 import { parsePeriodEndMs } from '../utils/valuation.ts';
 import {
   GuidanceReliabilityHeatmap,
@@ -63,6 +48,20 @@ import {
 import { GuidanceScorecardMatrix } from './GuidanceScorecardMatrix.tsx';
 import { GuidanceDriftChart } from './GuidanceDriftChart.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
+import {
+  SECTOR_LABELS,
+  directionDisplay,
+  formatActualVal,
+  formatRangeVal,
+  verdictDisplay,
+} from './guidance/guidanceDisplay.ts';
+import { GuidanceSnapshotsPanel } from './guidance/GuidanceSnapshotsPanel.tsx';
+import {
+  GuidanceEntryForm,
+  type GuidanceEntryPrefill,
+} from './guidance/GuidanceEntryForm.tsx';
+import { GuidanceDriverForm } from './guidance/GuidanceDriverForm.tsx';
+import { GuidanceRevisionMatrixTab } from './guidance/GuidanceRevisionMatrixTab.tsx';
 
 export interface NewGuidanceEntryInput {
   metric: GuidanceMetric;
@@ -136,169 +135,6 @@ type WorkbenchTab = 'ranges' | 'drivers' | 'revisions';
 type GuidanceOverviewMode = 'cards' | 'scorecard';
 type BasisFilter = 'all' | 'direct' | 'estimated';
 
-const SECTOR_LABELS: Record<GuidanceDriverSector, string> = {
-  retail: 'Retail',
-  manufacturing: 'Mfg / Chem / EMS',
-  it_banks: 'IT / Banks',
-  general: 'General',
-};
-
-const VALUE_TYPE_LABELS: Record<GuidanceValueType, string> = {
-  growth_pct: 'YoY Growth (%)',
-  margin_pct: 'Rate / Margin (%)',
-  absolute_cr: 'Absolute (₹ Cr)',
-  eps_inr: 'EPS (₹)',
-  days: 'Days',
-};
-
-const SOURCE_TYPE_OPTIONS: GuidanceSourceType[] = [
-  'concall',
-  'ppt',
-  'business_update',
-  'quarterly_report',
-  'annual_report',
-  'filing',
-  'analyst',
-];
-
-const SECTOR_DRIVER_TEMPLATES: Record<
-  GuidanceDriverSector,
-  { name: string; placeholder: string; metrics: GuidanceMetric[]; note: string }[]
-> = {
-  retail: [
-    {
-      name: 'Store Additions',
-      placeholder: 'e.g. 200-240 net new stores in FY27',
-      metrics: ['sales'],
-      note: 'Store footprint expansion drives incremental revenue runway.',
-    },
-    {
-      name: 'SSSG % (Like-for-Like)',
-      placeholder: 'e.g. high single-digit / 8-10% LFL',
-      metrics: ['sales', 'opm'],
-      note: 'Same-store sales growth lifts top-line and operating leverage.',
-    },
-    {
-      name: 'Revenue per Sq.Ft',
-      placeholder: 'e.g. ₹14,500–₹15,200 / sq.ft',
-      metrics: ['sales'],
-      note: 'Store throughput productivity multiplied by total retail area.',
-    },
-  ],
-  manufacturing: [
-    {
-      name: 'Capex & Asset Turn',
-      placeholder: 'e.g. ₹1,200 Cr capex at 2.0–2.2x asset turn',
-      metrics: ['sales', 'opm'],
-      note: 'New gross block capitalization translates into incremental revenue over 12–18 months.',
-    },
-    {
-      name: 'Capacity Ramp-up',
-      placeholder: 'e.g. 75–85% utilization by Q4 FY27',
-      metrics: ['sales', 'opm'],
-      note: 'Higher plant utilization improves fixed-cost absorption and EBITDA margin.',
-    },
-    {
-      name: 'Order Book Visibility',
-      placeholder: 'e.g. ₹8,500 Cr executable over 18 months',
-      metrics: ['sales', 'net_profit'],
-      note: 'Executable backlog anchors forward revenue growth floor.',
-    },
-  ],
-  it_banks: [
-    {
-      name: 'Deal TCV / Bookings',
-      placeholder: 'e.g. $2.2B–$2.5B quarterly TCV',
-      metrics: ['sales'],
-      note: 'Large deal ramp-ups flow directly into forward constant-currency revenue.',
-    },
-    {
-      name: 'Credit Growth & NIM %',
-      placeholder: 'e.g. 15–17% loan growth, 3.8–4.0% NIM',
-      metrics: ['sales', 'opm'],
-      note: 'Loan book expansion and net interest margin govern NII and core profitability.',
-    },
-    {
-      name: 'Credit Cost (bps)',
-      placeholder: 'e.g. 45–55 bps benign credit cost',
-      metrics: ['net_profit', 'eps'],
-      note: 'Stable provisioning directly protects PAT and ROE trajectory.',
-    },
-  ],
-  general: [
-    {
-      name: 'Volume / Pricing Mix',
-      placeholder: 'e.g. 12–15% volume growth, flat realizations',
-      metrics: ['sales', 'opm'],
-      note: 'Volume expansion with stable realizations drives revenue and margin stability.',
-    },
-  ],
-};
-
-function formatRangeVal(val: number, valueType: GuidanceValueType): string {
-  if (valueType === 'growth_pct') return formatPercent(val, 1, true);
-  if (valueType === 'margin_pct') return formatPercent(val, 1);
-  if (valueType === 'eps_inr') return formatCurrencyInr(val, 1);
-  if (valueType === 'days') return `${formatIndianNumber(val, 0)} d`;
-  return formatCrores(val, 0);
-}
-
-function formatActualVal(val: number, metric: GuidanceMetric): string {
-  if (metric === 'opm' || metric === 'gross_npa' || metric === 'net_npa') {
-    return formatPercent(val, 1);
-  }
-  if (metric === 'eps') return formatCurrencyInr(val, 1);
-  if (metric === 'inventory_days') return `${formatIndianNumber(val, 0)} days`;
-  return formatCrores(val, 0);
-}
-
-function directionDisplay(
-  dir: GuidanceRevisionDirection,
-  metric: GuidanceMetric = 'sales',
-): {
-  text: string;
-  className: string;
-} {
-  const lowerBetter = isLowerBetterMetric(metric);
-  switch (dir) {
-    case 'raised':
-      return {
-        text: '↑ Raised',
-        className: lowerBetter
-          ? 'text-red-700 dark:text-red-400'
-          : 'text-emerald-700 dark:text-emerald-400',
-      };
-    case 'lowered':
-      return {
-        text: '↓ Lowered',
-        className: lowerBetter
-          ? 'text-emerald-700 dark:text-emerald-400'
-          : 'text-red-700 dark:text-red-400',
-      };
-    case 'narrowed':
-      return { text: '↔ Narrowed', className: 'text-blue-700 dark:text-blue-400' };
-    case 'widened':
-      return { text: '↔ Widened', className: 'text-amber-700 dark:text-amber-400' };
-    case 'reiterated':
-      return { text: '→ Reiterated', className: 'text-slate-600 dark:text-slate-400' };
-    default:
-      return { text: '• Initial', className: 'text-slate-500 dark:text-slate-400' };
-  }
-}
-
-function verdictDisplay(verdict: GuidanceVerdict): { text: string; className: string } {
-  switch (verdict) {
-    case 'beat':
-      return { text: 'Beat', className: 'text-emerald-700 dark:text-emerald-400' };
-    case 'in_range':
-      return { text: 'In-Range', className: 'text-blue-700 dark:text-blue-400' };
-    case 'missed':
-      return { text: 'Missed', className: 'text-red-700 dark:text-red-400' };
-    default:
-      return { text: 'Forward', className: 'text-slate-600 dark:text-slate-400' };
-  }
-}
-
 export function GuidanceSection({
   peers,
   guidanceByTicker,
@@ -343,44 +179,7 @@ export function GuidanceSection({
   } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  // Add Guidance Range form state
-  const [metric, setMetric] = useState<GuidanceMetric>('sales');
-  const [frequency, setFrequency] = useState<GuidanceFrequency>('yearly');
-  const [periodLabel, setPeriodLabel] = useState('FY27E');
-  const [valueType, setValueType] = useState<GuidanceValueType>('growth_pct');
-  const [guidanceBasis, setGuidanceBasis] = useState<GuidanceBasis>('direct');
-  const [derivationBasis, setDerivationBasis] = useState('');
-  const [rawPhrase, setRawPhrase] = useState('');
-  const [lowStr, setLowStr] = useState('');
-  const [midStr, setMidStr] = useState('');
-  const [highStr, setHighStr] = useState('');
-  const [asOfQuarter, setAsOfQuarter] = useState('Q1 FY27');
-  const [reportedDate, setReportedDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [speakerName, setSpeakerName] = useState('');
-  const [speakerDesignation, setSpeakerDesignation] = useState('');
-  const [sourceType, setSourceType] = useState<GuidanceSourceType>('concall');
-  const [sourceTitle, setSourceTitle] = useState('');
-  const [sourceUrl, setSourceUrl] = useState('');
-  const [quote, setQuote] = useState('');
-  const [selectedDriverIds, setSelectedDriverIds] = useState<string[]>([]);
-  const [rangeFormError, setRangeFormError] = useState<string | null>(null);
-
-  // Add Unit Driver form state
-  const [driverSector, setDriverSector] = useState<GuidanceDriverSector>('retail');
-  const [driverName, setDriverName] = useState('');
-  const [driverRangeText, setDriverRangeText] = useState('');
-  const [driverMetrics, setDriverMetrics] = useState<GuidanceMetric[]>(['sales']);
-  const [driverNote, setDriverNote] = useState('');
-  const [driverSpeakerName, setDriverSpeakerName] = useState('');
-  const [driverSpeakerDesignation, setDriverSpeakerDesignation] = useState('');
-  const [driverSourceType, setDriverSourceType] = useState<GuidanceSourceType>('concall');
-  const [driverSourceDate, setDriverSourceDate] = useState(() =>
-    new Date().toISOString().slice(0, 10),
-  );
-  const [driverSourceTitle, setDriverSourceTitle] = useState('');
-  const [driverSourceUrl, setDriverSourceUrl] = useState('');
-  const [driverFormError, setDriverFormError] = useState<string | null>(null);
+  const [rangePrefill, setRangePrefill] = useState<GuidanceEntryPrefill | null>(null);
 
   // Build helpful quick-period suggestions (last 4 reported quarters + next 3 FYs)
   const periodSuggestions = useMemo(() => {
@@ -457,179 +256,27 @@ export function GuidanceSection({
 
   if (!activePeer) return null;
 
-  const handleMetricChange = (nextMetric: GuidanceMetric) => {
-    setMetric(nextMetric);
-    const meta = GUIDANCE_METRIC_META[nextMetric];
-    setValueType(meta.defaultValueType);
-    if (meta.defaultFrequency !== frequency) {
-      setFrequency(meta.defaultFrequency);
-      if (meta.defaultFrequency === 'quarterly' && periodSuggestions.quarters.length > 0) {
-        setPeriodLabel(periodSuggestions.quarters[periodSuggestions.quarters.length - 1]);
-      } else if (meta.defaultFrequency === 'yearly' && periodSuggestions.years.length > 0) {
-        setPeriodLabel(periodSuggestions.years[0]);
-      }
-    }
-  };
-
-  const handleFrequencyChange = (nextFreq: GuidanceFrequency) => {
-    setFrequency(nextFreq);
-    if (nextFreq === 'quarterly' && periodSuggestions.quarters.length > 0) {
-      setPeriodLabel(periodSuggestions.quarters[periodSuggestions.quarters.length - 1]);
-    } else if (nextFreq === 'yearly' && periodSuggestions.years.length > 0) {
-      setPeriodLabel(periodSuggestions.years[0]);
-    }
-  };
-
   const handleLogQuarterCell = (targetMetric: GuidanceMetric, targetQuarterLabel: string) => {
-    setMetric(targetMetric);
-    setFrequency('quarterly');
-    setPeriodLabel(targetQuarterLabel);
-    setValueType(GUIDANCE_METRIC_META[targetMetric].defaultValueType);
+    setRangePrefill({
+      metric: targetMetric,
+      frequency: 'quarterly',
+      periodLabel: targetQuarterLabel,
+      valueType: GUIDANCE_METRIC_META[targetMetric].defaultValueType,
+      nonce: Date.now(),
+    });
     setShowAddDriverForm(false);
     setShowAddRangeForm(true);
-    setRangeFormError(null);
   };
 
-  const handlePhraseInputChange = (val: string) => {
-    setRawPhrase(val);
-    const parsed = parseQualitativeGuidancePhrase(val);
-    if (parsed) {
-      setLowStr(String(parsed.low));
-      setMidStr(String(parsed.mid));
-      setHighStr(String(parsed.high));
-    }
-  };
-
-  const handleRangeSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    const lowNum = Number.parseFloat(lowStr);
-    const highNum = Number.parseFloat(highStr);
-    const midNum = midStr.trim() ? Number.parseFloat(midStr) : null;
-
-    if (!periodLabel.trim()) {
-      setRangeFormError('Enter a target period (e.g., Sep 2025, FY27E, FY28E).');
-      return;
-    }
-    if (!Number.isFinite(lowNum) || !Number.isFinite(highNum)) {
-      setRangeFormError('Enter numeric Low and High bounds (or type a phrase like "low double-digit").');
-      return;
-    }
-
-    const halfYear = normalizeHalfYearPeriodLabel(periodLabel.trim());
-    const effectivePeriodLabel = halfYear ? halfYear.normalizedLabel : periodLabel.trim();
-    const effectiveFrequency: GuidanceFrequency = halfYear ? 'quarterly' : frequency;
-    const effectiveBasis: GuidanceBasis = halfYear ? 'estimated' : guidanceBasis;
-    const effectiveDerivation =
-      derivationBasis.trim() ||
-      (halfYear
-        ? `Estimated for ending quarter (${halfYear.normalizedLabel}) from ${halfYear.halfLabel} guidance.`
-        : undefined);
-
-    if (effectiveBasis === 'estimated' && !effectiveDerivation) {
-      setRangeFormError(
-        'For Estimated / Derived guidance, briefly note how the range was derived in Derivation Basis.',
-      );
-      return;
-    }
-
-    const norm = normalizeGuidanceRange(lowNum, highNum, midNum, rawPhrase.trim() || undefined);
-    const cleanUrl = sourceUrl.trim();
-    const safeUrl = cleanUrl && /^https?:\/\//i.test(cleanUrl) ? cleanUrl : undefined;
-    const formattedSpeaker = formatSpeakerAttribution(
-      undefined,
-      speakerName,
-      speakerDesignation,
-    );
-
-    onAddGuidanceEntry(activePeer, {
-      metric,
-      frequency: effectiveFrequency,
-      periodLabel: effectivePeriodLabel,
-      valueType,
-      guidanceBasis: effectiveBasis,
-      ...(effectiveDerivation ? { derivationBasis: effectiveDerivation } : {}),
-      low: norm.low,
-      mid: norm.mid,
-      high: norm.high,
-      ...(norm.rawPhrase ? { rawPhrase: norm.rawPhrase } : {}),
-      asOfQuarter: asOfQuarter.trim() || 'Q1',
-      reportedDate: reportedDate || new Date().toISOString().slice(0, 10),
-      speaker: formattedSpeaker,
-      ...(speakerName.trim() ? { speakerName: speakerName.trim() } : {}),
-      ...(speakerDesignation.trim()
-        ? { speakerDesignation: speakerDesignation.trim() }
-        : {}),
-      sourceType,
-      sourceTitle:
-        sourceTitle.trim() ||
-        `${asOfQuarter.trim() || 'Call'} ${GUIDANCE_SOURCE_LABELS[sourceType]}`,
-      ...(safeUrl ? { sourceUrl: safeUrl } : {}),
-      quote:
-        quote.trim() ||
-        norm.rawPhrase ||
-        `${effectivePeriodLabel} guided ${norm.low}–${norm.high}`,
-      derivedFromDriverIds: selectedDriverIds,
-    });
-
-    setRangeFormError(null);
-    setRawPhrase('');
-    setDerivationBasis('');
-    setGuidanceBasis('direct');
-    setLowStr('');
-    setMidStr('');
-    setHighStr('');
-    setSpeakerName('');
-    setSpeakerDesignation('');
-    setSourceTitle('');
-    setSourceUrl('');
-    setQuote('');
-    setSelectedDriverIds([]);
+  const handleRangeSubmit = (peer: CompanyPeerData, input: NewGuidanceEntryInput) => {
+    onAddGuidanceEntry(peer, input);
+    setRangePrefill(null);
     setShowAddRangeForm(false);
     setActiveTab('ranges');
   };
 
-  const handleDriverSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!driverName.trim() || !driverRangeText.trim()) {
-      setDriverFormError('Enter both a driver name and guided range/value.');
-      return;
-    }
-
-    const cleanUrl = driverSourceUrl.trim();
-    const safeUrl = cleanUrl && /^https?:\/\//i.test(cleanUrl) ? cleanUrl : undefined;
-    const formattedDriverSpeaker = formatSpeakerAttribution(
-      undefined,
-      driverSpeakerName,
-      driverSpeakerDesignation,
-    );
-
-    onAddGuidanceDriver(activePeer, {
-      sectorType: driverSector,
-      driverName: driverName.trim(),
-      guidedRangeText: driverRangeText.trim(),
-      targetMetrics: driverMetrics.length > 0 ? driverMetrics : ['sales'],
-      derivationNote:
-        driverNote.trim() ||
-        'Operational unit driver directly feeding top-line or margin guidance.',
-      speaker: formattedDriverSpeaker,
-      ...(driverSpeakerName.trim() ? { speakerName: driverSpeakerName.trim() } : {}),
-      ...(driverSpeakerDesignation.trim()
-        ? { speakerDesignation: driverSpeakerDesignation.trim() }
-        : {}),
-      sourceType: driverSourceType,
-      sourceDate: driverSourceDate || new Date().toISOString().slice(0, 10),
-      sourceTitle: driverSourceTitle.trim() || `${GUIDANCE_SOURCE_LABELS[driverSourceType]}`,
-      ...(safeUrl ? { sourceUrl: safeUrl } : {}),
-    });
-
-    setDriverFormError(null);
-    setDriverName('');
-    setDriverRangeText('');
-    setDriverNote('');
-    setDriverSpeakerName('');
-    setDriverSpeakerDesignation('');
-    setDriverSourceTitle('');
-    setDriverSourceUrl('');
+  const handleDriverSubmit = (peer: CompanyPeerData, input: NewGuidanceDriverInput) => {
+    onAddGuidanceDriver(peer, input);
     setShowAddDriverForm(false);
     setActiveTab('drivers');
   };
@@ -1012,65 +659,12 @@ export function GuidanceSection({
 
         {/* Collapsible Archived AI Guidance Snapshots Drawer */}
         {showSnapshotsPanel && (
-          <div
-            data-testid="guidance-snapshots-panel"
-            className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-800/60 space-y-2.5"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                Archived AI Guidance Snapshots ({activePeer.ticker})
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                Saved automatically before each AI refetch · Restore replaces AI entries only &amp; keeps manual/document entries
-              </span>
-            </div>
-            {archivedSnapshots.length === 0 ? (
-              <p className="text-xs text-slate-500 dark:text-slate-400 py-1">
-                No archived AI snapshots yet for {activePeer.ticker}. Whenever an Admin refetches AI guidance, the prior AI snapshot is automatically archived here (up to 5 retained).
-              </p>
-            ) : (
-              <div className="space-y-1.5">
-                {archivedSnapshots.map((snap) => (
-                  <div
-                    key={snap.id}
-                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs"
-                  >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-2 font-mono text-[11px] text-slate-800 dark:text-slate-200">
-                        <span className="font-semibold">
-                          Archived {new Date(snap.archivedAt).toLocaleString('en-IN', {
-                            day: '2-digit',
-                            month: 'short',
-                            year: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                        <span className="text-slate-400">·</span>
-                        <span>{snap.entryCount} AI {snap.entryCount === 1 ? 'entry' : 'entries'}</span>
-                      </div>
-                      {snap.sourceSummary && (
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-2xl">
-                          {snap.sourceSummary}
-                        </div>
-                      )}
-                    </div>
-                    {onRestoreSnapshot && (
-                      <button
-                        type="button"
-                        onClick={() => onRestoreSnapshot(activePeer.ticker, snap.id)}
-                        data-testid={`restore-snapshot-${snap.id}`}
-                        className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 rounded cursor-pointer whitespace-nowrap"
-                      >
-                        <History className="w-3 h-3" aria-hidden="true" />
-                        <span>{isAdmin ? 'Restore AI Snapshot' : 'Admin Restore'}</span>
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <GuidanceSnapshotsPanel
+            ticker={activePeer.ticker}
+            archivedSnapshots={archivedSnapshots}
+            isAdmin={isAdmin}
+            onRestoreSnapshot={onRestoreSnapshot}
+          />
         )}
 
         {/* 4-Quarter Guidance Reliability Heatmap */}
@@ -1138,672 +732,26 @@ export function GuidanceSection({
 
         {/* Inline Add Guidance Range Form */}
         {showAddRangeForm && (
-          <form
+          <GuidanceEntryForm
+            activePeer={activePeer}
+            drivers={drivers}
+            periodSuggestions={periodSuggestions}
+            prefill={rangePrefill}
             onSubmit={handleRangeSubmit}
-            data-testid="add-guidance-range-form"
-            className="mx-5 mt-4 p-4 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-md space-y-3.5"
-          >
-            <div className="flex items-center justify-between">
-              <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                Record Guidance Range ({activePeer.ticker}) — Past 4Q or Forward up to 3Y
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAddRangeForm(false)}
-                aria-label="Close Add Range form"
-                className="text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {rangeFormError && (
-              <div role="alert" className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/80 rounded px-3 py-2">
-                {rangeFormError}
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <div>
-                <label htmlFor="guid-metric" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Parameter
-                </label>
-                <select
-                  id="guid-metric"
-                  data-testid="guid-metric-select"
-                  value={metric}
-                  onChange={(e) => handleMetricChange(e.target.value as GuidanceMetric)}
-                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                >
-                  <optgroup label="Core P&L">
-                    <option value="sales">Sales / Revenue</option>
-                    <option value="opm">OPM / NIM (%)</option>
-                    <option value="ebitda">EBITDA / Operating Profit</option>
-                    <option value="net_profit">Net Profit (PAT)</option>
-                    <option value="eps">EPS (₹)</option>
-                  </optgroup>
-                  <optgroup label="Capital & Balance Sheet">
-                    <option value="capex">Capex / CWIP (₹ Cr)</option>
-                    <option value="borrowings">Borrowings / Debt (₹ Cr · Lower is better)</option>
-                  </optgroup>
-                  <optgroup label="Asset Quality & Efficiency">
-                    <option value="gross_npa">Gross NPA (% · Lower is better)</option>
-                    <option value="net_npa">Net NPA (% · Lower is better)</option>
-                    <option value="inventory_days">Inventory Days (Lower is better)</option>
-                  </optgroup>
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="guid-freq" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Cadence
-                </label>
-                <select
-                  id="guid-freq"
-                  value={frequency}
-                  onChange={(e) => handleFrequencyChange(e.target.value as GuidanceFrequency)}
-                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                >
-                  <option value="yearly">Yearly (FY26E–FY28E)</option>
-                  <option value="quarterly">Quarterly (Past 4Q / Next Q)</option>
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="guid-period" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Target Period *
-                </label>
-                <input
-                  id="guid-period"
-                  type="text"
-                  value={periodLabel}
-                  onChange={(e) => setPeriodLabel(e.target.value)}
-                  placeholder={frequency === 'quarterly' ? 'e.g. Sep 2025, Q2 FY26, or H1 FY26' : 'e.g. FY27E'}
-                  className="w-full h-8 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-                <div className="flex flex-wrap gap-1.5 mt-1">
-                  {(frequency === 'quarterly'
-                    ? periodSuggestions.quarters
-                    : periodSuggestions.years
-                  ).map((suggestion) => (
-                    <button
-                      key={suggestion}
-                      type="button"
-                      onClick={() => setPeriodLabel(suggestion)}
-                      className="text-[10px] font-mono text-blue-700 dark:text-blue-400 hover:underline cursor-pointer"
-                    >
-                      {suggestion}
-                    </button>
-                  ))}
-                </div>
-                {normalizeHalfYearPeriodLabel(periodLabel) && (
-                  <div className="text-[10px] text-amber-800 dark:text-amber-300 mt-0.5">
-                    Maps to ending quarter{' '}
-                    <strong className="font-mono">
-                      {normalizeHalfYearPeriodLabel(periodLabel)!.normalizedLabel}
-                    </strong>{' '}
-                    as Estimated
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <label htmlFor="guid-valtype" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Unit / Scale
-                </label>
-                <select
-                  id="guid-valtype"
-                  value={valueType}
-                  onChange={(e) => setValueType(e.target.value as GuidanceValueType)}
-                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                >
-                  {GUIDANCE_METRIC_META[metric].allowedValueTypes.map((vt) => (
-                    <option key={vt} value={vt}>
-                      {VALUE_TYPE_LABELS[vt]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Guidance Basis (Direct vs. Estimated / Derived) + Derivation Basis */}
-            <div className="grid grid-cols-1 lg:grid-cols-6 gap-3 items-start">
-              <div className="lg:col-span-2">
-                <div className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Guidance Basis
-                </div>
-                <div
-                  className="inline-flex w-full p-0.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
-                  role="group"
-                  aria-label="Guidance basis"
-                >
-                  <button
-                    type="button"
-                    data-testid="guid-basis-direct-btn"
-                    aria-pressed={guidanceBasis === 'direct'}
-                    onClick={() => setGuidanceBasis('direct')}
-                    className={`flex-1 h-7 text-xs font-semibold rounded transition-colors cursor-pointer ${
-                      guidanceBasis === 'direct'
-                        ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                    }`}
-                  >
-                    Direct
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="guid-basis-estimated-btn"
-                    aria-pressed={guidanceBasis === 'estimated'}
-                    onClick={() => setGuidanceBasis('estimated')}
-                    className={`flex-1 h-7 text-xs font-semibold rounded transition-colors cursor-pointer ${
-                      guidanceBasis === 'estimated'
-                        ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                    }`}
-                  >
-                    Estimated / Derived
-                  </button>
-                </div>
-              </div>
-
-              <div className="lg:col-span-4">
-                <label
-                  htmlFor="guid-derivation"
-                  className={`block text-[11px] font-medium mb-1 ${
-                    guidanceBasis === 'estimated'
-                      ? 'text-amber-800 dark:text-amber-300 font-semibold'
-                      : 'text-slate-600 dark:text-slate-400'
-                  }`}
-                >
-                  Derivation Basis {guidanceBasis === 'estimated' ? '*' : '(Optional)'}
-                </label>
-                <input
-                  id="guid-derivation"
-                  data-testid="guid-derivation-input"
-                  type="text"
-                  value={derivationBasis}
-                  onChange={(e) => setDerivationBasis(e.target.value)}
-                  placeholder="How this range was derived (e.g. 220 stores × ₹14k/sqft + 15.5% OPM -> implied PAT/EBITDA)"
-                  className={`w-full h-8 px-2.5 text-xs bg-white dark:bg-slate-800 border text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600 ${
-                    guidanceBasis === 'estimated'
-                      ? 'border-amber-400 dark:border-amber-600'
-                      : 'border-slate-300 dark:border-slate-700'
-                  }`}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-6 gap-3">
-              <div className="lg:col-span-3">
-                <label htmlFor="guid-phrase" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Verbatim Phrase (auto-parses “low double-digit”, “high single-digit”, “20-25%”)
-                </label>
-                <input
-                  id="guid-phrase"
-                  type="text"
-                  value={rawPhrase}
-                  onChange={(e) => handlePhraseInputChange(e.target.value)}
-                  placeholder='e.g. "low double-digit" or "20-25%" or "mid-teens"'
-                  className="w-full h-8 px-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="guid-low" className="block text-[11px] font-medium text-amber-800 dark:text-amber-400 mb-1">
-                  Low *
-                </label>
-                <input
-                  id="guid-low"
-                  type="number"
-                  step="0.1"
-                  value={lowStr}
-                  onChange={(e) => setLowStr(e.target.value)}
-                  placeholder="Low"
-                  className="w-full h-8 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="guid-mid" className="block text-[11px] font-medium text-blue-800 dark:text-blue-400 mb-1">
-                  Mid
-                </label>
-                <input
-                  id="guid-mid"
-                  type="number"
-                  step="0.1"
-                  value={midStr}
-                  onChange={(e) => setMidStr(e.target.value)}
-                  placeholder="Auto"
-                  className="w-full h-8 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="guid-high" className="block text-[11px] font-medium text-emerald-800 dark:text-emerald-400 mb-1">
-                  High *
-                </label>
-                <input
-                  id="guid-high"
-                  type="number"
-                  step="0.1"
-                  value={highStr}
-                  onChange={(e) => setHighStr(e.target.value)}
-                  placeholder="High"
-                  className="w-full h-8 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
-              <div>
-                <label htmlFor="guid-asof" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  As-Of Quarter
-                </label>
-                <input
-                  id="guid-asof"
-                  type="text"
-                  value={asOfQuarter}
-                  onChange={(e) => setAsOfQuarter(e.target.value)}
-                  placeholder="e.g. Q1 FY26"
-                  className="w-full h-8 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="guid-date" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Source Date
-                </label>
-                <input
-                  id="guid-date"
-                  type="date"
-                  value={reportedDate}
-                  onChange={(e) => setReportedDate(e.target.value)}
-                  className="w-full h-8 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="guid-speaker-name" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Speaker Name
-                </label>
-                <input
-                  id="guid-speaker-name"
-                  type="text"
-                  value={speakerName}
-                  onChange={(e) => setSpeakerName(e.target.value)}
-                  placeholder="e.g. P. Venkatesalu"
-                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="guid-speaker-designation" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Designation
-                </label>
-                <input
-                  id="guid-speaker-designation"
-                  type="text"
-                  value={speakerDesignation}
-                  onChange={(e) => setSpeakerDesignation(e.target.value)}
-                  placeholder="e.g. MD & CEO / CFO"
-                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="guid-src-type" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Source Type
-                </label>
-                <select
-                  id="guid-src-type"
-                  value={sourceType}
-                  onChange={(e) => setSourceType(e.target.value as GuidanceSourceType)}
-                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                >
-                  {SOURCE_TYPE_OPTIONS.map((st) => (
-                    <option key={st} value={st}>
-                      {GUIDANCE_SOURCE_LABELS[st]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="guid-url" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Source URL (Optional)
-                </label>
-                <input
-                  id="guid-url"
-                  type="url"
-                  value={sourceUrl}
-                  onChange={(e) => setSourceUrl(e.target.value)}
-                  placeholder="https://..."
-                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="guid-src-title" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Source Title
-                </label>
-                <input
-                  id="guid-src-title"
-                  type="text"
-                  value={sourceTitle}
-                  onChange={(e) => setSourceTitle(e.target.value)}
-                  placeholder="e.g. Q1 FY26 Earnings Call Transcript / Annual Report"
-                  className="w-full h-8 px-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-              <div>
-                <label htmlFor="guid-quote" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Verbatim Management Statement
-                </label>
-                <input
-                  id="guid-quote"
-                  type="text"
-                  value={quote}
-                  onChange={(e) => setQuote(e.target.value)}
-                  placeholder="Exact statement from concall, presentation, report, or exchange filing..."
-                  className="w-full h-8 px-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-            </div>
-
-            {drivers.length > 0 && (
-              <div>
-                <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-                  Link Unit Drivers Feeding This Target:
-                </div>
-                <div className="flex flex-wrap gap-3">
-                  {drivers.map((drv) => {
-                    const checked = selectedDriverIds.includes(drv.id);
-                    return (
-                      <label
-                        key={drv.id}
-                        className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() =>
-                            setSelectedDriverIds((prev) =>
-                              checked ? prev.filter((id) => id !== drv.id) : [...prev, drv.id],
-                            )
-                          }
-                          className="rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
-                        />
-                        <span>
-                          {drv.driverName} ({drv.guidedRangeText})
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            <div className="flex items-center justify-between pt-1">
-              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                Resolves to period end: {resolveGuidancePeriodDate(periodLabel || 'FY27E', frequency)}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAddRangeForm(false)}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  data-testid="submit-guidance-range-btn"
-                  className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 dark:bg-blue-600 hover:bg-blue-800 dark:hover:bg-blue-500 rounded transition-colors cursor-pointer"
-                >
-                  Save Guidance Range
-                </button>
-              </div>
-            </div>
-          </form>
+            onClose={() => {
+              setShowAddRangeForm(false);
+              setRangePrefill(null);
+            }}
+          />
         )}
 
         {/* Inline Add Unit Driver Form */}
         {showAddDriverForm && (
-          <form
+          <GuidanceDriverForm
+            activePeer={activePeer}
             onSubmit={handleDriverSubmit}
-            data-testid="add-guidance-driver-form"
-            className="mx-5 mt-4 p-4 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-md space-y-3.5"
-          >
-            <div className="flex items-center justify-between">
-              <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                Add Unit Driver &amp; Source Attribution ({activePeer.ticker})
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAddDriverForm(false)}
-                aria-label="Close Add Driver form"
-                className="text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {driverFormError && (
-              <div role="alert" className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/80 rounded px-3 py-2">
-                {driverFormError}
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">Sector Templates:</span>
-              {(['retail', 'manufacturing', 'it_banks', 'general'] as GuidanceDriverSector[]).map(
-                (sec) => (
-                  <button
-                    key={sec}
-                    type="button"
-                    onClick={() => setDriverSector(sec)}
-                    className={`px-2.5 py-1 rounded text-xs font-medium border transition-colors cursor-pointer ${
-                      driverSector === sec
-                        ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-600 dark:border-blue-500 text-blue-900 dark:text-blue-200'
-                        : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
-                    }`}
-                  >
-                    {SECTOR_LABELS[sec]}
-                  </button>
-                ),
-              )}
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              {SECTOR_DRIVER_TEMPLATES[driverSector].map((tpl) => (
-                <button
-                  key={tpl.name}
-                  type="button"
-                  onClick={() => {
-                    setDriverName(tpl.name);
-                    setDriverMetrics(tpl.metrics);
-                    if (!driverNote) setDriverNote(tpl.note);
-                  }}
-                  className="text-[11px] text-blue-700 dark:text-blue-400 hover:underline cursor-pointer"
-                >
-                  + {tpl.name}
-                </button>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              <div>
-                <label htmlFor="drv-name" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Unit Driver Name *
-                </label>
-                <input
-                  id="drv-name"
-                  type="text"
-                  value={driverName}
-                  onChange={(e) => setDriverName(e.target.value)}
-                  placeholder="e.g. Store Additions / Capex / Deal TCV"
-                  className="w-full h-8 px-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="drv-range" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Guided Value / Range *
-                </label>
-                <input
-                  id="drv-range"
-                  type="text"
-                  value={driverRangeText}
-                  onChange={(e) => setDriverRangeText(e.target.value)}
-                  placeholder={SECTOR_DRIVER_TEMPLATES[driverSector][0]?.placeholder}
-                  className="w-full h-8 px-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-
-              <div>
-                <div className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-                  Directly Feeds Parameters
-                </div>
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-0.5">
-                  {ALL_GUIDANCE_METRICS.map((m) => {
-                    const checked = driverMetrics.includes(m);
-                    return (
-                      <label key={m} className="inline-flex items-center gap-1 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() =>
-                            setDriverMetrics((prev) =>
-                              checked ? prev.filter((x) => x !== m) : [...prev, m],
-                            )
-                          }
-                          className="rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
-                        />
-                        <span>{getGuidanceMetricShortLabel(m)}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="drv-note" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Derivation Logic (how this unit driver maps to Revenue / EBITDA / PAT / Balance Sheet)
-              </label>
-              <input
-                id="drv-note"
-                type="text"
-                value={driverNote}
-                onChange={(e) => setDriverNote(e.target.value)}
-                placeholder="e.g. 220 net new Zudio stores + high single-digit LFL implies 22-26% revenue growth"
-                className="w-full h-8 px-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
-              <div>
-                <label htmlFor="drv-speaker-name" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Speaker Name
-                </label>
-                <input
-                  id="drv-speaker-name"
-                  type="text"
-                  value={driverSpeakerName}
-                  onChange={(e) => setDriverSpeakerName(e.target.value)}
-                  placeholder="e.g. P. Venkatesalu"
-                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-              <div>
-                <label htmlFor="drv-speaker-designation" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Designation
-                </label>
-                <input
-                  id="drv-speaker-designation"
-                  type="text"
-                  value={driverSpeakerDesignation}
-                  onChange={(e) => setDriverSpeakerDesignation(e.target.value)}
-                  placeholder="e.g. MD & CEO"
-                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-              <div>
-                <label htmlFor="drv-src-type" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Source Type
-                </label>
-                <select
-                  id="drv-src-type"
-                  value={driverSourceType}
-                  onChange={(e) => setDriverSourceType(e.target.value as GuidanceSourceType)}
-                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                >
-                  {SOURCE_TYPE_OPTIONS.map((st) => (
-                    <option key={st} value={st}>
-                      {GUIDANCE_SOURCE_LABELS[st]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="drv-date" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Date
-                </label>
-                <input
-                  id="drv-date"
-                  type="date"
-                  value={driverSourceDate}
-                  onChange={(e) => setDriverSourceDate(e.target.value)}
-                  className="w-full h-8 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-              <div>
-                <label htmlFor="drv-title" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Source Title
-                </label>
-                <input
-                  id="drv-title"
-                  type="text"
-                  value={driverSourceTitle}
-                  onChange={(e) => setDriverSourceTitle(e.target.value)}
-                  placeholder="e.g. Q2 Business Update"
-                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-              <div>
-                <label htmlFor="drv-url" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Source URL (Optional)
-                </label>
-                <input
-                  id="drv-url"
-                  type="url"
-                  value={driverSourceUrl}
-                  onChange={(e) => setDriverSourceUrl(e.target.value)}
-                  placeholder="https://..."
-                  className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowAddDriverForm(false)}
-                className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                data-testid="submit-guidance-driver-btn"
-                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 dark:bg-blue-600 hover:bg-blue-800 dark:hover:bg-blue-500 rounded transition-colors cursor-pointer"
-              >
-                Save Unit Driver
-              </button>
-            </div>
-          </form>
+            onClose={() => setShowAddDriverForm(false)}
+          />
         )}
 
         {/* Workbench Tabs */}
@@ -2187,112 +1135,12 @@ export function GuidanceSection({
 
         {/* TAB 3: Q1 -> Q4 Revision Trail Matrix */}
         {activeTab === 'revisions' && (
-          <div className="overflow-x-auto screener-scroll">
-            {entries.length === 0 || revisionMatrixColumns.length === 0 ? (
-              <div className="px-5 py-8 text-center">
-                <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xl mx-auto leading-relaxed">
-                  Add a target period and append quarterly revisions via the <strong className="text-slate-900 dark:text-slate-100">Trail</strong>{' '}
-                  button to compare how management raised, reiterated, or cut the same future target
-                  across Q1 → Q2 → Q3 → Q4.
-                </p>
-              </div>
-            ) : (
-              <table className="w-full text-xs border-collapse" data-testid="guidance-revisions-matrix">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
-                    <th scope="col" className="py-2.5 pl-5 pr-3 text-left font-semibold whitespace-nowrap">
-                      Target Period &amp; Metric
-                    </th>
-                    {revisionMatrixColumns.map((qCol) => (
-                      <th
-                        key={qCol}
-                        scope="col"
-                        className="py-2.5 px-3 text-right font-mono font-semibold whitespace-nowrap"
-                      >
-                        {qCol}
-                      </th>
-                    ))}
-                    <th scope="col" className="py-2.5 pl-3 pr-5 text-right font-semibold whitespace-nowrap">
-                      Net Trail
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {entries.map((entry) => {
-                    const orderedRevs = recomputeRevisionDirections(entry.revisions);
-                    const byQuarter = new Map(orderedRevs.map((r) => [r.asOfQuarter, r]));
-                    const latestRev = orderedRevs[orderedRevs.length - 1] ?? null;
-                    const latestDir = directionDisplay(
-                      latestRev?.direction ?? 'initial',
-                      entry.metric,
-                    );
-
-                    return (
-                      <tr key={entry.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
-                        <td className="py-2.5 pl-5 pr-3 whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => onOpenGuidanceTrail(activePeer.ticker, entry.id)}
-                            className="text-left hover:text-blue-700 dark:hover:text-blue-400 cursor-pointer"
-                          >
-                            <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                              {entry.periodLabel}
-                            </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                              {getGuidanceMetricLabel(entry.metric)}
-                              {entry.guidanceBasis === 'estimated' && (
-                                <span className="text-amber-700 dark:text-amber-400 font-medium">
-                                  {' '}
-                                  · Estimated
-                                </span>
-                              )}
-                            </div>
-                          </button>
-                        </td>
-                        {revisionMatrixColumns.map((qCol) => {
-                          const snap = byQuarter.get(qCol);
-                          if (!snap) {
-                            return (
-                              <td
-                                key={qCol}
-                                className="py-2.5 px-3 text-right font-mono text-slate-300 dark:text-slate-700 whitespace-nowrap"
-                              >
-                                —
-                              </td>
-                            );
-                          }
-                          const dInfo = directionDisplay(snap.direction, entry.metric);
-                          return (
-                            <td
-                              key={qCol}
-                              className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap"
-                            >
-                              <div className="text-slate-900 dark:text-slate-100 font-medium">
-                                {formatRangeVal(snap.low, entry.valueType)}–
-                                {formatRangeVal(snap.high, entry.valueType)}
-                              </div>
-                              <div className={`text-[10px] font-sans font-semibold ${dInfo.className}`}>
-                                {dInfo.text}
-                              </div>
-                            </td>
-                          );
-                        })}
-                        <td className="py-2.5 pl-3 pr-5 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => onOpenGuidanceTrail(activePeer.ticker, entry.id)}
-                            className={`text-xs font-semibold hover:underline cursor-pointer ${latestDir.className}`}
-                          >
-                            {latestDir.text}
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
-          </div>
+          <GuidanceRevisionMatrixTab
+            ticker={activePeer.ticker}
+            entries={entries}
+            revisionMatrixColumns={revisionMatrixColumns}
+            onOpenGuidanceTrail={onOpenGuidanceTrail}
+          />
         )}
 
         {/* Grounded Commentary & Source Citations Footer */}

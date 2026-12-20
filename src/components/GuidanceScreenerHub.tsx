@@ -25,12 +25,25 @@ import {
   type GuidanceScreenerSort,
 } from '../utils/guidanceScreener.ts';
 
+import type { CompanyPeerData, ManagementGuidance, SavedPeerList } from '../types/financial.ts';
+import { FundamentalScreenerView } from './FundamentalScreenerView.tsx';
+
+type ScreenerMode = 'guidance' | 'fundamentals';
+
 interface GuidanceScreenerHubProps {
   notes: ThesisNotesMap;
+  cachedPeersByTicker: Record<string, CompanyPeerData>;
+  guidanceByTicker: Record<string, ManagementGuidance>;
   activePeerCount: number;
   onBackHome: () => void;
   onBackToStudy: () => void;
   onOpenTickerInStudy: (ticker: string) => void;
+  onOpenTickersInStudy?: (tickers: string[]) => void;
+  onSavePeerList?: (payload: {
+    name: string;
+    tickers: string[];
+    sectorTag?: string;
+  }) => SavedPeerList | null | void;
   onAddTickerToNotes: (ticker: string) => void;
 }
 
@@ -90,12 +103,17 @@ function formatSalesGuide(row: GuidanceScreenerRow): string {
 
 export function GuidanceScreenerHub({
   notes,
+  cachedPeersByTicker,
+  guidanceByTicker,
   activePeerCount,
   onBackHome,
   onBackToStudy,
   onOpenTickerInStudy,
+  onOpenTickersInStudy,
+  onSavePeerList,
   onAddTickerToNotes,
 }: GuidanceScreenerHubProps) {
+  const [mode, setMode] = useState<ScreenerMode>('guidance');
   const [rows, setRows] = useState<GuidanceScreenerRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -136,6 +154,14 @@ export function GuidanceScreenerHub({
     () => filterAndSortGuidanceScreenerRows(rows, { filter, sort, search }),
     [rows, filter, sort, search],
   );
+  const guidedTickers = useMemo(() => {
+    const set = new Set<string>();
+    for (const row of rows) set.add(row.ticker);
+    for (const [ticker, guidance] of Object.entries(guidanceByTicker)) {
+      if ((guidance?.entries?.length ?? 0) > 0) set.add(ticker);
+    }
+    return set;
+  }, [rows, guidanceByTicker]);
 
   return (
     <section
@@ -170,15 +196,66 @@ export function GuidanceScreenerHub({
           </div>
           <div className="flex items-center gap-2">
             <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-              Guidance Screener
+              {mode === 'guidance' ? 'Guidance Screener' : 'Fundamental Screener'}
             </h1>
             <TrendingUp className="w-5 h-5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Find cached companies with raised management guidance and high historical hit rates (≥{HIGH_HIT_RATE_THRESHOLD}% across {HIGH_HIT_MIN_EVALUATED}+ evaluated periods).
+            {mode === 'guidance'
+              ? `Find cached companies with raised management guidance and high historical hit rates (≥${HIGH_HIT_RATE_THRESHOLD}% across ${HIGH_HIT_MIN_EVALUATED}+ evaluated periods).`
+              : 'Screen all cached NSE/BSE stocks instantaneously by Market Cap, P/E, RoCE, ROE, daily move, and guidance coverage.'}
           </p>
         </div>
+
+        {/* Mode Toggle */}
+        <div
+          className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md self-start sm:self-end shrink-0"
+          role="tablist"
+          aria-label="Screener mode"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'guidance'}
+            data-testid="screener-mode-guidance"
+            onClick={() => setMode('guidance')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap cursor-pointer ${
+              mode === 'guidance'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+            }`}
+          >
+            Guidance
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'fundamentals'}
+            data-testid="screener-mode-fundamentals"
+            onClick={() => setMode('fundamentals')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap cursor-pointer ${
+              mode === 'fundamentals'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+            }`}
+          >
+            Fundamentals
+          </button>
+        </div>
       </div>
+
+      {mode === 'fundamentals' ? (
+        <FundamentalScreenerView
+          cachedPeersByTicker={cachedPeersByTicker}
+          guidedTickers={guidedTickers}
+          notes={notes}
+          onOpenTickerInStudy={onOpenTickerInStudy}
+          onOpenTickersInStudy={onOpenTickersInStudy}
+          onSavePeerList={onSavePeerList}
+          onAddTickerToNotes={onAddTickerToNotes}
+        />
+      ) : (
+        <>
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -506,6 +583,8 @@ export function GuidanceScreenerHub({
           </>
         )}
       </div>
+        </>
+      )}
     </section>
   );
 }

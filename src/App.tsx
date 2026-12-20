@@ -7,10 +7,7 @@ import type {
   FeedbackCategory,
   GuidanceArchiveSnapshot,
   GuidanceCredibilitySummary,
-  GuidanceDriverReference,
   GuidanceMetric,
-  GuidancePeriodEntry,
-  GuidanceRevisionSnapshot,
   ImportPriceCsvResponse,
   LocalCacheStatusSummary,
   ManagementGuidance,
@@ -48,23 +45,14 @@ import {
 import {
   computeGuidanceCredibility,
   computeProjectedColumnsFromGuidance,
-  createGuidanceExportJson,
   loadStoredGuidanceMap,
   mergeManagementGuidance,
-  normalizeGuidanceRange,
   normalizeManagementGuidance,
-  recomputeRevisionDirections,
-  resolveGuidancePeriodDate,
   saveStoredGuidanceMap,
   syncGuidanceSummaryFromEntries,
 } from './utils/guidance.ts';
 import {
-  parseExternalLlmGuidanceText,
-  type ParsedExternalGuidanceResult,
-} from './utils/guidancePrompt.ts';
-import {
   createWorkspaceExportJson,
-  deletePeerListFromLocalDb,
   loadLocalWorkspaceFromDb,
   parseWorkspaceImportJson,
   saveActiveTickersToLocalDb,
@@ -78,7 +66,6 @@ import {
   getSnapshotExportFilename,
 } from './utils/htmlSnapshotExport.ts';
 import {
-  canModifyPeerList,
   isAdminManagedPeerList,
   mergeEffectivePeerLists,
 } from './utils/peerListPermissions.ts';
@@ -90,15 +77,10 @@ import {
 import { TopBar } from './components/TopBar.tsx';
 import { PeerBasketBar } from './components/PeerBasketBar.tsx';
 import { PeerStudyLauncher } from './components/PeerStudyLauncher.tsx';
-import type { SaveMarketPeerListPayload } from './components/ScreenerMarketExplorerModal.tsx';
 import { FetchProgressBanner } from './components/FetchProgressBanner.tsx';
 import { MultiPaneCharts } from './components/MultiPaneCharts.tsx';
 import { SectionJumpBar } from './components/SectionJumpBar.tsx';
-import {
-  GuidanceSection,
-  type NewGuidanceDriverInput,
-  type NewGuidanceEntryInput,
-} from './components/GuidanceSection.tsx';
+import { GuidanceSection } from './components/GuidanceSection.tsx';
 import { ScreenerTables } from './components/ScreenerTables.tsx';
 import {
   PeerComparisonMatrix,
@@ -108,57 +90,18 @@ import { MobileBottomBar } from './components/MobileBottomBar.tsx';
 import { useThesisNotesSync } from './hooks/useThesisNotesSync.ts';
 import {
   abortablePacingDelay,
-  EXTRA_PANE_DEFAULTS,
   extractRecentQuartersForApi,
   getLatestFyLabel,
   IDLE_PROGRESS_STATE,
   INTER_STOCK_PACING_MS,
-  isHistoricalPeriodForPeer,
   orderPeersByTickers,
   parseRawTickerInput,
 } from './utils/appWorkspaceHelpers.ts';
+import { useChartPaneActions } from './hooks/useChartPaneActions.ts';
+import { useGuidanceCrudHandlers } from './hooks/useGuidanceCrudHandlers.ts';
+import { usePeerListHandlers } from './hooks/usePeerListHandlers.ts';
+import { AppModals } from './components/AppModals.tsx';
 import type { FeedbackModalTab } from './components/CommunityFeedbackModal.tsx';
-
-const ScreenerMarketExplorerModal = lazy(() =>
-  import('./components/ScreenerMarketExplorerModal.tsx').then((m) => ({
-    default: m.ScreenerMarketExplorerModal,
-  })),
-);
-const ImportScreenerHtmlModal = lazy(() =>
-  import('./components/ImportScreenerHtmlModal.tsx').then((m) => ({
-    default: m.ImportScreenerHtmlModal,
-  })),
-);
-const ImportPriceCsvModal = lazy(() =>
-  import('./components/ImportPriceCsvModal.tsx').then((m) => ({
-    default: m.ImportPriceCsvModal,
-  })),
-);
-const GuidanceTrailDrawer = lazy(() =>
-  import('./components/GuidanceTrailDrawer.tsx').then((m) => ({
-    default: m.GuidanceTrailDrawer,
-  })),
-);
-const ExternalLlmPromptModal = lazy(() =>
-  import('./components/ExternalLlmPromptModal.tsx').then((m) => ({
-    default: m.ExternalLlmPromptModal,
-  })),
-);
-const DocumentationModal = lazy(() =>
-  import('./components/DocumentationModal.tsx').then((m) => ({
-    default: m.DocumentationModal,
-  })),
-);
-const AdminAccessModal = lazy(() =>
-  import('./components/AdminAccessModal.tsx').then((m) => ({
-    default: m.AdminAccessModal,
-  })),
-);
-const CommunityFeedbackModal = lazy(() =>
-  import('./components/CommunityFeedbackModal.tsx').then((m) => ({
-    default: m.CommunityFeedbackModal,
-  })),
-);
 const GlobalNotesHub = lazy(() =>
   import('./components/GlobalNotesHub.tsx').then((m) => ({
     default: m.GlobalNotesHub,
@@ -2080,324 +2023,40 @@ export default function App() {
     return normalized;
   };
 
-  const handleCreatePeerList = (input: {
-    name: string;
-    tickers: string[];
-    sectorTag?: string;
-    notes?: string;
-    sourceIndustryPath?: string;
-    sourceIndustryName?: string;
-    visibility?: PeerListVisibility;
-  }): SavedPeerList | null => {
-    const cleanTickers = Array.from(new Set(input.tickers));
-    const cleanName = input.name.trim().slice(0, 140);
-    if (!cleanName || cleanTickers.length === 0) return null;
-
-    const now = new Date().toISOString();
-    const visibility: PeerListVisibility = input.visibility === 'private' ? 'private' : 'public';
-    const listId = `list-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const newList: SavedPeerList = {
-      id: listId,
-      name: cleanName,
-      tickers: cleanTickers,
-      ...(input.sectorTag?.trim() ? { sectorTag: input.sectorTag.trim().slice(0, 100) } : {}),
-      ...(input.notes?.trim() ? { notes: input.notes.trim().slice(0, 400) } : {}),
-      ...(input.sourceIndustryPath
-        ? { sourceIndustryPath: input.sourceIndustryPath.slice(0, 160) }
-        : {}),
-      ...(input.sourceIndustryName
-        ? { sourceIndustryName: input.sourceIndustryName.slice(0, 100) }
-        : {}),
-      visibility,
-      pinned: false,
-      cloneCount: 0,
-      ...(adminStatus.authenticated
-        ? {
-            ownerId: user?.uid ?? 'admin',
-            ownerLabel: 'Admin',
-            source: 'admin' as const,
-          }
-        : user
-          ? {
-              ownerId: user.uid,
-              ownerName: user.displayName || user.email?.split('@')[0] || 'Investor',
-              source: 'firestore' as const,
-            }
-          : { source: 'local' as const }),
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    if (adminStatus.authenticated) {
-      return upsertAdminPeerList(
-        newList,
-        `Saved ${visibility} Admin peer list "${newList.name}" (${newList.tickers.length} ${
-          newList.tickers.length === 1 ? 'stock' : 'stocks'
-        }).`,
-      );
-    }
-
-    if (user) {
-      void createPeerListInCloud({
-        id: listId,
-        name: newList.name,
-        tickers: newList.tickers,
-        sectorTag: newList.sectorTag,
-        notes: newList.notes,
-        sourceIndustryPath: newList.sourceIndustryPath,
-        sourceIndustryName: newList.sourceIndustryName,
-        visibility,
-        pinned: false,
-      })
-        .then(() => {
-          setPeerImportNotice({
-            kind: 'success',
-            message: `Saved custom ${visibility} peer list "${newList.name}" (${newList.tickers.length} ${
-              newList.tickers.length === 1 ? 'stock' : 'stocks'
-            }) to your Google account.`,
-          });
-        })
-        .catch(() => {
-          setValidationError(
-            `Unable to save "${newList.name}" to cloud right now. Please try again.`,
-          );
-        });
-      return newList;
-    }
-
-    return upsertLocalOnlyPeerList(
-      newList,
-      `Saved custom peer list "${newList.name}" (${newList.tickers.length} ${
-        newList.tickers.length === 1 ? 'stock' : 'stocks'
-      }) locally in this browser.`,
-    );
-  };
-
-  const handleSaveFromMarketExplorer = (
-    payload: SaveMarketPeerListPayload,
-  ): SavedPeerList | null => {
-    const saved = handleCreatePeerList({
-      name: payload.name,
-      tickers: payload.tickers,
-      sectorTag: payload.sectorTag,
-      notes: payload.notes,
-      sourceIndustryPath: payload.sourceIndustryPath,
-      sourceIndustryName: payload.sourceIndustryName,
-      visibility: 'public',
-    });
-    if (!saved) return null;
-
-    if (payload.openStudyAfterSave) {
-      const cachedCount = saved.tickers.filter((t) =>
-        Boolean(localCacheByTickerRef.current[t]),
-      ).length;
-      handleOpenStudyList({
-        tickers: saved.tickers,
-        listId: saved.id,
-        mode: cachedCount === saved.tickers.length ? 'cached-only' : 'fetch-missing',
-      });
-    }
-    return saved;
-  };
-
-  const handleSaveCurrentBasketAsList = (
-    name: string,
-    sectorTag?: string,
-    visibility?: PeerListVisibility,
-  ): SavedPeerList | null => {
-    if (tickers.length === 0) return null;
-    const saved = handleCreatePeerList({
-      name,
-      tickers,
-      sectorTag,
-      visibility: visibility ?? 'public',
-    });
-    if (saved) {
-      setActiveListId(saved.id);
-    }
-    return saved;
-  };
-
-  const handleUpdatePeerList = (updated: SavedPeerList) => {
-    const allowed = canModifyPeerList(updated, {
-      isAdminAuthenticated: adminStatus.authenticated,
-      currentUserId: user?.uid ?? null,
-    });
-    if (!allowed) {
-      setValidationError(
-        `Peer list "${updated.name}" is managed by Admin and cannot be modified. Use "Copy & Edit" to save your own custom peer list.`,
-      );
-      return;
-    }
-
-    if (isAdminManagedPeerList(updated)) {
-      upsertAdminPeerList(updated, `Updated Admin peer list "${updated.name}".`);
-      return;
-    }
-
-    if (user && updated.source === 'firestore') {
-      void updatePeerListInCloud(updated)
-        .then(() => {
-          setPeerImportNotice({
-            kind: 'success',
-            message: `Updated cloud peer list "${updated.name}" (${updated.visibility === 'private' ? 'Private' : 'Public'}).`,
-          });
-        })
-        .catch(() => {
-          setValidationError(`Unable to update "${updated.name}" in cloud.`);
-        });
-      return;
-    }
-    upsertLocalOnlyPeerList(updated, `Updated custom peer list "${updated.name}".`);
-  };
-
-  const handleDeletePeerList = (id: string) => {
-    const target = effectivePeerLists.find((l) => l.id === id);
-    if (!target) return;
-
-    const allowed = canModifyPeerList(target, {
-      isAdminAuthenticated: adminStatus.authenticated,
-      currentUserId: user?.uid ?? null,
-    });
-    if (!allowed) {
-      setValidationError(
-        `Peer list "${target.name}" is managed by Admin and cannot be deleted.`,
-      );
-      return;
-    }
-
-    if (activeListId === id) {
-      setActiveListId(null);
-    }
-
-    if (user && target.source === 'firestore') {
-      void deletePeerListInCloud(id)
-        .then(() => {
-          setPeerImportNotice({
-            kind: 'success',
-            message: `Deleted cloud peer list "${target.name}".`,
-          });
-        })
-        .catch(() => {
-          setValidationError(`Unable to delete "${target.name}" from cloud.`);
-        });
-      return;
-    }
-
-    if (isAdminManagedPeerList(target)) {
-      setSavedPeerLists((prev) => {
-        const next = prev.filter((item) => item.id !== id);
-        setLocalCacheStatus((status) => ({
-          ...status,
-          savedListCount: next.length,
-        }));
-        return next;
-      });
-      void resolveActiveAdminToken().then(async (token) => {
-        if (!token) {
-          setValidationError('Admin sign-in is required to delete Admin peer lists.');
-          return;
-        }
-        try {
-          const res = await fetch(`/api/peer-lists/${encodeURIComponent(id)}`, {
-            method: 'DELETE',
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          if (!res.ok) {
-            const data = (await res.json().catch(() => ({}))) as { error?: string };
-            setValidationError(data.error || 'Unable to delete Admin peer list.');
-            return;
-          }
-          await refreshAdminStatusFromServer(token);
-        } catch {
-          setValidationError('Unable to reach server to delete Admin peer list.');
-        }
-      });
-      setPeerImportNotice({ kind: 'success', message: `Deleted Admin list "${target.name}".` });
-      return;
-    }
-
-    setSavedPeerLists((prev) => {
-      const next = prev.filter((item) => item.id !== id);
-      setLocalCacheStatus((status) => ({
-        ...status,
-        savedListCount: next.length,
-      }));
-      return next;
-    });
-    void deletePeerListFromLocalDb(id);
-    setPeerImportNotice({ kind: 'success', message: `Deleted custom list "${target.name}".` });
-  };
-
-  const handleDuplicatePeerList = (id: string) => {
-    const original = effectivePeerLists.find((l) => l.id === id);
-    if (!original) return;
-    handleCreatePeerList({
-      name: `${original.name} (Copy)`,
-      tickers: original.tickers,
-      sectorTag: original.sectorTag,
-      notes: original.notes,
-      sourceIndustryPath: original.sourceIndustryPath,
-      sourceIndustryName: original.sourceIndustryName,
-      visibility: adminStatus.authenticated ? (original.visibility ?? 'public') : 'private',
-    });
-  };
-
-  const handleTogglePinPeerList = (id: string) => {
-    const target = effectivePeerLists.find((l) => l.id === id);
-    if (!target) return;
-    handleUpdatePeerList({
-      ...target,
-      pinned: !target.pinned,
-      updatedAt: new Date().toISOString(),
-    });
-  };
-
-  const handleClonePublicPeerList = async (sourceList: SavedPeerList): Promise<void> => {
-    if (!user) {
-      const signedIn = await signInWithGoogle();
-      if (!signedIn) return;
-    }
-    try {
-      const cloned = await clonePublicPeerList(sourceList);
-      setPeerImportNotice({
-        kind: 'success',
-        message: `Cloned "${sourceList.name}" into My Peer Lists as "${cloned.name}".`,
-      });
-    } catch (err) {
-      setValidationError(
-        err instanceof Error ? err.message : 'Unable to clone public peer list right now.',
-      );
-    }
-  };
-
-  const handleSyncLocalListsToCloud = async (): Promise<void> => {
-    if (!user || localOnlyLists.length === 0) return;
-    let syncedCount = 0;
-    for (const list of localOnlyLists) {
-      try {
-        await createPeerListInCloud({
-          name: list.name,
-          tickers: list.tickers,
-          sectorTag: list.sectorTag,
-          notes: list.notes,
-          sourceIndustryPath: list.sourceIndustryPath,
-          sourceIndustryName: list.sourceIndustryName,
-          visibility: list.visibility ?? 'public',
-          pinned: Boolean(list.pinned),
-        });
-        syncedCount++;
-      } catch {
-        // Continue syncing remaining lists
-      }
-    }
-    if (syncedCount > 0) {
-      setPeerImportNotice({
-        kind: 'success',
-        message: `Synced ${syncedCount} local peer ${syncedCount === 1 ? 'list' : 'lists'} to your Google cloud account.`,
-      });
-    }
-  };
+  const {
+    handleCreatePeerList,
+    handleSaveFromMarketExplorer,
+    handleSaveCurrentBasketAsList,
+    handleUpdatePeerList,
+    handleDeletePeerList,
+    handleDuplicatePeerList,
+    handleTogglePinPeerList,
+    handleClonePublicPeerList,
+    handleSyncLocalListsToCloud,
+  } = usePeerListHandlers({
+    user,
+    adminStatus,
+    tickers,
+    activeListId,
+    effectivePeerLists,
+    localOnlyLists,
+    localCacheByTickerRef,
+    setSavedPeerLists,
+    setActiveListId,
+    setLocalCacheStatus,
+    setPeerImportNotice,
+    setValidationError,
+    upsertAdminPeerList,
+    upsertLocalOnlyPeerList,
+    resolveActiveAdminToken,
+    refreshAdminStatusFromServer,
+    signInWithGoogle,
+    createPeerListInCloud,
+    updatePeerListInCloud,
+    deletePeerListInCloud,
+    clonePublicPeerList,
+    handleOpenStudyList,
+  });
 
   const handleLoadGuidanceSnapshots = useCallback(
     async (ticker: string): Promise<GuidanceArchiveSnapshot[] | null> => {
@@ -2879,227 +2538,49 @@ export default function App() {
     }
   };
 
-  const handleFocusPeer = (ticker: string) => {
-    setFocalTicker(ticker);
-    if (soloTicker !== null && peers.length > 1) {
-      setSoloTicker(ticker);
-    }
-  };
-
-  const handleSelectSolo = (ticker: string | null) => {
-    if (!ticker || peers.length <= 1) {
-      setSoloTicker(null);
-      return;
-    }
-    setSoloTicker(ticker);
-    setFocalTicker(ticker);
-  };
-
-  const handleToggleFairComparison = () => {
-    setFairComparison((prev) => {
-      const next = !prev;
-      if (next) setMultiYAxis(false);
-      return next;
-    });
-  };
-
-  const handleToggleMultiYAxis = () => {
-    setMultiYAxis((prev) => {
-      const next = !prev;
-      if (next) setFairComparison(false);
-      return next;
-    });
-  };
-
-  const handleTogglePeerVisibility = (ticker: string) => {
-    if (soloTicker !== null) {
-      // In Solo mode, clicking another peer switches Solo directly to that stock
-      if (soloTicker !== ticker) {
-        setSoloTicker(ticker);
-        setFocalTicker(ticker);
-      }
-      return;
-    }
-    setHiddenTickers((prev) => {
-      const copy = new Set(prev);
-      if (copy.has(ticker)) {
-        copy.delete(ticker);
-      } else if (copy.size < peers.length - 1) {
-        copy.add(ticker);
-      }
-      return copy;
-    });
-  };
-
-  const handlePaneMetricChange = (paneId: string, metric: MetricKey) => {
-    setHasCustomizedPanes(true);
-    setPanes((prev) => prev.map((p) => (p.id === paneId ? { ...p, metric } : p)));
-  };
-
-  const handleAddPane = () => {
-    setHasCustomizedPanes(true);
-    setPanes((prev) => {
-      const validKeys = new Set(availableMetrics.map((m) => m.key));
-      const used = new Set(prev.map((p) => p.metric));
-      const candidates = EXTRA_PANE_DEFAULTS.filter((m) => validKeys.size === 0 || validKeys.has(m));
-      const pool = candidates.length > 0 ? candidates : availableMetrics.map((m) => m.key);
-      const nextMetric =
-        pool.find((m) => !used.has(m)) ??
-        availableMetrics.find((m) => !used.has(m.key))?.key ??
-        pool[prev.length % Math.max(1, pool.length)] ??
-        'q_sales';
-      return [...prev, { id: `pane-${Date.now()}-${prev.length}`, metric: nextMetric }];
-    });
-  };
-
-  const handleRemovePane = (paneId: string) => {
-    setHasCustomizedPanes(true);
-    setPanes((prev) => (prev.length <= 2 ? prev : prev.filter((p) => p.id !== paneId)));
-  };
-
-  const handleMovePane = (paneId: string, direction: 'up' | 'down') => {
-    setHasCustomizedPanes(true);
-    setPanes((prev) => {
-      const idx = prev.findIndex((p) => p.id === paneId);
-      if (idx < 0) return prev;
-      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
-      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
-      const next = [...prev];
-      const [moved] = next.splice(idx, 1);
-      next.splice(targetIdx, 0, moved);
-      return next;
-    });
-  };
-
-  const handleReorderPanes = (fromIdx: number, toIdx: number) => {
-    setHasCustomizedPanes(true);
-    setPanes((prev) => {
-      if (
-        fromIdx === toIdx ||
-        fromIdx < 0 ||
-        toIdx < 0 ||
-        fromIdx >= prev.length ||
-        toIdx >= prev.length
-      ) {
-        return prev;
-      }
-      const next = [...prev];
-      const [moved] = next.splice(fromIdx, 1);
-      next.splice(toIdx, 0, moved);
-      return next;
-    });
-  };
-
-  const handleResetDefaultPanes = () => {
-    setHasCustomizedPanes(false);
-    setPanes(defaultPanesForBasket.map((p) => ({ ...p })));
-  };
-
-  const handleSaveCustomMetric = (metric: CustomFormulaMetric) => {
-    setCustomMetrics((prev) => {
-      const next = [...prev.filter((m) => m.key !== metric.key), metric];
-      saveCustomMetricsToStorage(next);
-      return next;
-    });
-  };
-
-  const handleDeleteCustomMetric = (key: CustomFormulaMetric['key']) => {
-    setCustomMetrics((prev) => {
-      const next = prev.filter((m) => m.key !== key);
-      saveCustomMetricsToStorage(next);
-      return next;
-    });
-    setPanes((prev) =>
-      prev.map((p, idx) =>
-        p.metric === key ? { ...p, metric: idx === 0 ? 'stock_price' : 'q_sales' } : p,
-      ),
-    );
-  };
-
-  const handleAddPaneWithMetric = (metric: MetricKey) => {
-    setHasCustomizedPanes(true);
-    setPanes((prev) => [...prev, { id: `pane-${Date.now()}-${prev.length}`, metric }]);
-  };
-
-  const handleSaveLayout = (name: string) => {
-    const cleanName = name.trim().slice(0, 80);
-    if (!cleanName || panes.length === 0) return;
-    const layout: SavedChartLayout = {
-      id: `layout-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name: cleanName,
-      metrics: panes.map((p) => p.metric),
-      timeframe,
-      fairComparison,
-      multiYAxis,
-      updatedAt: new Date().toISOString(),
-    };
-    setSavedLayouts((prev) => {
-      const next = [layout, ...prev.filter((l) => l.name.toLowerCase() !== cleanName.toLowerCase())];
-      saveChartLayoutsToStorage(next);
-      return next;
-    });
-  };
-
-  const handleApplyLayout = (layout: SavedChartLayout) => {
-    const validKeys = new Set(availableMetrics.map((m) => m.key));
-    const filteredMetrics =
-      validKeys.size > 0
-        ? layout.metrics.filter((m) => validKeys.has(m))
-        : [...layout.metrics];
-    const targetMetrics: MetricKey[] =
-      filteredMetrics.length >= 2 ? filteredMetrics : ['stock_price', 'val_q_pe', 'q_sales'];
-
-    setHasCustomizedPanes(true);
-    setPanes(
-      targetMetrics.map((metric, idx) => ({
-        id: `pane-layout-${Date.now()}-${idx}`,
-        metric,
-      })),
-    );
-    if (layout.timeframe) setTimeframe(layout.timeframe);
-    if (typeof layout.fairComparison === 'boolean') setFairComparison(layout.fairComparison);
-    if (typeof layout.multiYAxis === 'boolean') setMultiYAxis(layout.multiYAxis);
-  };
-
-  const handleDeleteLayout = (id: string) => {
-    setSavedLayouts((prev) => {
-      const next = prev.filter((l) => l.id !== id);
-      saveChartLayoutsToStorage(next);
-      return next;
-    });
-  };
-
-  const handleToggleSectionCollapse = (sectionId: StudySectionId) => {
-    setCollapsedSections((prev) => {
-      const next = { ...prev, [sectionId]: !prev[sectionId] };
-      saveCollapsedSectionsToStorage(next);
-      return next;
-    });
-  };
-
-  const handleExpandAllSections = () => {
-    const next: Partial<Record<StudySectionId, boolean>> = {};
-    setCollapsedSections(next);
-    saveCollapsedSectionsToStorage(next);
-  };
-
-  const handleCollapseAllSections = () => {
-    const next: Partial<Record<StudySectionId, boolean>> = {
-      charts: true,
-      comparison: true,
-      guidance: true,
-      financials: true,
-    };
-    setCollapsedSections(next);
-    saveCollapsedSectionsToStorage(next);
-  };
-
-  const isDefaultPanes = useMemo(
-    () =>
-      panes.length === defaultPanesForBasket.length &&
-      panes.every((p, idx) => p.metric === defaultPanesForBasket[idx]?.metric),
-    [panes, defaultPanesForBasket],
-  );
+  const {
+    handleFocusPeer,
+    handleSelectSolo,
+    handleToggleFairComparison,
+    handleToggleMultiYAxis,
+    handleTogglePeerVisibility,
+    handlePaneMetricChange,
+    handleAddPane,
+    handleRemovePane,
+    handleMovePane,
+    handleReorderPanes,
+    handleResetDefaultPanes,
+    handleSaveCustomMetric,
+    handleDeleteCustomMetric,
+    handleAddPaneWithMetric,
+    handleSaveLayout,
+    handleApplyLayout,
+    handleDeleteLayout,
+    handleToggleSectionCollapse,
+    handleExpandAllSections,
+    handleCollapseAllSections,
+    isDefaultPanes,
+  } = useChartPaneActions({
+    peers,
+    panes,
+    defaultPanesForBasket,
+    availableMetrics,
+    timeframe,
+    fairComparison,
+    multiYAxis,
+    soloTicker,
+    setFocalTicker,
+    setSoloTicker,
+    setFairComparison,
+    setMultiYAxis,
+    setHiddenTickers,
+    setPanes,
+    setHasCustomizedPanes,
+    setCustomMetrics,
+    setSavedLayouts,
+    setTimeframe,
+    setCollapsedSections,
+  });
 
   const handleOpenExternalPrompt = useCallback(
     (ticker?: string, reason?: string, scope: 'single' | 'batch' = 'single') => {
@@ -3291,240 +2772,27 @@ export default function App() {
     }
   };
 
-  const handleAddGuidanceEntry = (
-    peer: CompanyPeerData,
-    input: NewGuidanceEntryInput,
-  ) => {
-    const periodEndDate = resolveGuidancePeriodDate(input.periodLabel, input.frequency);
-    const isHistorical = isHistoricalPeriodForPeer(
-      peer,
-      input.metric,
-      periodEndDate,
-      input.frequency,
-    );
-    const range = normalizeGuidanceRange(input.low, input.high, input.mid, input.rawPhrase);
-
-    const initialSnapshot: GuidanceRevisionSnapshot = {
-      id: `rev-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      asOfQuarter: input.asOfQuarter,
-      reportedDate: input.reportedDate,
-      low: range.low,
-      mid: range.mid,
-      high: range.high,
-      ...(range.rawPhrase ? { rawPhrase: range.rawPhrase } : {}),
-      direction: 'initial',
-      guidanceBasis: input.guidanceBasis,
-      ...(input.derivationBasis ? { derivationBasis: input.derivationBasis } : {}),
-      speaker: input.speaker,
-      ...(input.speakerName ? { speakerName: input.speakerName } : {}),
-      ...(input.speakerDesignation ? { speakerDesignation: input.speakerDesignation } : {}),
-      sourceType: input.sourceType,
-      sourceTitle: input.sourceTitle,
-      ...(input.sourceUrl ? { sourceUrl: input.sourceUrl } : {}),
-      quote: input.quote,
-    };
-
-    const newEntry: GuidancePeriodEntry = {
-      id: `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      metric: input.metric,
-      frequency: input.frequency,
-      periodLabel: input.periodLabel,
-      periodEndDate,
-      valueType: input.valueType,
-      currentRange: range,
-      isHistorical,
-      guidanceBasis: input.guidanceBasis,
-      ...(input.derivationBasis ? { derivationBasis: input.derivationBasis } : {}),
-      derivedFromDriverIds: input.derivedFromDriverIds,
-      revisions: [initialSnapshot],
-      origin: 'manual',
-    };
-
-    setGuidanceByTicker((prev) => {
-      const existing = prev[peer.ticker];
-      const base: ManagementGuidance = existing
-        ? {
-            ...existing,
-            entries: [...existing.entries, newEntry],
-            extractedAt: new Date().toISOString(),
-            isUserCustomized: true,
-          }
-        : {
-            ticker: peer.ticker,
-            companyName: peer.companyName,
-            horizonLabel: input.periodLabel,
-            targets: {
-              salesGrowthPct: null,
-              opmPct: null,
-              netProfitGrowthPct: null,
-              epsTarget: null,
-            },
-            entries: [newEntry],
-            drivers: [],
-            statements: [],
-            sources: [],
-            sourceSummary: `${input.asOfQuarter} · ${input.sourceTitle}`,
-            extractedAt: new Date().toISOString(),
-            isUserCustomized: true,
-          };
-
-      const synced = syncGuidanceSummaryFromEntries(base);
-      persistGuidanceToServer(peer.ticker, synced);
-      return {
-        ...prev,
-        [peer.ticker]: synced,
-      };
-    });
-  };
-
-  const handleAppendRevision = (
-    ticker: string,
-    entryId: string,
-    snapshotInput: Omit<GuidanceRevisionSnapshot, 'id' | 'direction'>,
-  ) => {
-    setGuidanceByTicker((prev) => {
-      const existing = prev[ticker];
-      if (!existing) return prev;
-
-      const updatedEntries = existing.entries.map((entry) => {
-        if (entry.id !== entryId) return entry;
-        const newSnap: GuidanceRevisionSnapshot = {
-          ...snapshotInput,
-          id: `rev-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          direction: 'initial',
-        };
-        const ordered = recomputeRevisionDirections([...entry.revisions, newSnap]);
-        const latest = ordered[ordered.length - 1];
-        const nextBasis = latest.guidanceBasis ?? entry.guidanceBasis ?? 'direct';
-        const nextDerivation = latest.derivationBasis || entry.derivationBasis;
-        return {
-          ...entry,
-          guidanceBasis: nextBasis,
-          ...(nextDerivation ? { derivationBasis: nextDerivation } : {}),
-          currentRange: normalizeGuidanceRange(
-            latest.low,
-            latest.high,
-            latest.mid,
-            latest.rawPhrase ?? entry.currentRange.rawPhrase,
-          ),
-          revisions: ordered,
-          origin: entry.origin === 'document' ? ('document' as const) : ('manual' as const),
-        };
-      });
-
-      const synced = syncGuidanceSummaryFromEntries({
-        ...existing,
-        entries: updatedEntries,
-        extractedAt: new Date().toISOString(),
-        isUserCustomized: true,
-      });
-      persistGuidanceToServer(ticker, synced);
-      return {
-        ...prev,
-        [ticker]: synced,
-      };
-    });
-  };
-
-  const handleDeleteGuidanceEntry = (ticker: string, entryId: string) => {
-    if (activeTrailSelection?.ticker === ticker && activeTrailSelection?.entryId === entryId) {
-      setActiveTrailSelection(null);
-    }
-    setGuidanceByTicker((prev) => {
-      const existing = prev[ticker];
-      if (!existing) return prev;
-
-      const remaining = existing.entries.filter((e) => e.id !== entryId);
-      const nextGuidance = syncGuidanceSummaryFromEntries({
-        ...existing,
-        entries: remaining,
-        ...(remaining.length === 0
-          ? {
-              targets: {
-                salesGrowthPct: null,
-                opmPct: null,
-                netProfitGrowthPct: null,
-                epsTarget: null,
-              },
-            }
-          : {}),
-      });
-
-      persistGuidanceToServer(ticker, nextGuidance);
-      return { ...prev, [ticker]: nextGuidance };
-    });
-  };
-
-  const handleAddGuidanceDriver = (
-    peer: CompanyPeerData,
-    input: NewGuidanceDriverInput,
-  ) => {
-    const newDriver: GuidanceDriverReference = {
-      id: `drv-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      ...input,
-      origin: 'manual',
-    };
-
-    setGuidanceByTicker((prev) => {
-      const existing = prev[peer.ticker];
-      const base: ManagementGuidance = existing
-        ? {
-            ...existing,
-            drivers: [...existing.drivers, newDriver],
-            extractedAt: new Date().toISOString(),
-            isUserCustomized: true,
-          }
-        : {
-            ticker: peer.ticker,
-            companyName: peer.companyName,
-            horizonLabel: 'FY27E',
-            targets: {
-              salesGrowthPct: null,
-              opmPct: null,
-              netProfitGrowthPct: null,
-              epsTarget: null,
-            },
-            entries: [],
-            drivers: [newDriver],
-            statements: [],
-            sources: [],
-            sourceSummary: `${input.sourceTitle} (${input.sourceDate})`,
-            extractedAt: new Date().toISOString(),
-            isUserCustomized: true,
-          };
-
-      const synced = syncGuidanceSummaryFromEntries(base);
-      persistGuidanceToServer(peer.ticker, synced);
-      return {
-        ...prev,
-        [peer.ticker]: synced,
-      };
-    });
-  };
-
-  const handleDeleteGuidanceDriver = (ticker: string, driverId: string) => {
-    setGuidanceByTicker((prev) => {
-      const existing = prev[ticker];
-      if (!existing) return prev;
-
-      const nextDrivers = existing.drivers.filter((d) => d.id !== driverId);
-      const nextEntries = existing.entries.map((entry) => ({
-        ...entry,
-        derivedFromDriverIds: entry.derivedFromDriverIds.filter((id) => id !== driverId),
-      }));
-
-      const synced = syncGuidanceSummaryFromEntries({
-        ...existing,
-        drivers: nextDrivers,
-        entries: nextEntries,
-      });
-      persistGuidanceToServer(ticker, synced);
-      return {
-        ...prev,
-        [ticker]: synced,
-      };
-    });
-  };
+  const {
+    handleAddGuidanceEntry,
+    handleAppendRevision,
+    handleDeleteGuidanceEntry,
+    handleAddGuidanceDriver,
+    handleDeleteGuidanceDriver,
+    handleExportGuidanceJson,
+    handleImportGuidanceJson,
+    handleConfirmExternalLlmImport,
+  } = useGuidanceCrudHandlers({
+    peers,
+    focalTicker,
+    guidanceByTicker,
+    activeTrailSelection,
+    setActiveTrailSelection,
+    setGuidanceByTicker,
+    setGuidanceErrors,
+    setExternalImportNotice,
+    persistGuidanceToServer,
+    handleFocusPeer,
+  });
 
   const handleSaveWorkspaceJson = () => {
     const mergedPeersByTicker: Record<string, CompanyPeerData> = {};
@@ -3707,19 +2975,6 @@ export default function App() {
     }
   };
 
-  const handleExportGuidanceJson = () => {
-    const jsonText = createGuidanceExportJson(guidanceByTicker);
-    const blob = new Blob([jsonText], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `equitypeerpace-guidance-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  };
-
   const handleExportGuidancePdf = async (
     peer: CompanyPeerData,
   ): Promise<{ filename: string; snapshotCount: number }> => {
@@ -3733,55 +2988,6 @@ export default function App() {
       archivedSnapshots,
     });
     return { filename, snapshotCount: archivedSnapshots.length };
-  };
-
-  const applyParsedGuidanceImport = (result: ParsedExternalGuidanceResult) => {
-    setGuidanceByTicker((prev) => {
-      const next = { ...prev };
-      for (const [ticker, incoming] of Object.entries(result.guidanceByTicker)) {
-        const taggedIncoming: ManagementGuidance = {
-          ...incoming,
-          entries: incoming.entries.map((e) => ({ ...e, origin: e.origin ?? 'document' })),
-          drivers: incoming.drivers.map((d) => ({ ...d, origin: d.origin ?? 'document' })),
-        };
-        const merged = mergeManagementGuidance(prev[ticker], taggedIncoming);
-        next[ticker] = merged;
-        persistGuidanceToServer(ticker, merged);
-      }
-      return next;
-    });
-    setGuidanceErrors((prev) => {
-      const next = { ...prev };
-      for (const ticker of Object.keys(result.guidanceByTicker)) {
-        delete next[ticker];
-      }
-      return next;
-    });
-    const tickersImported = Object.keys(result.guidanceByTicker);
-    const firstMatched = tickersImported.find((t) => peers.some((p) => p.ticker === t));
-    if (firstMatched) {
-      handleFocusPeer(firstMatched);
-    }
-  };
-
-  const handleImportGuidanceJson = (rawJsonText: string): { importedCount: number } => {
-    const result = parseExternalLlmGuidanceText(rawJsonText, {
-      fallbackTicker: focalTicker ?? peers[0]?.ticker,
-      peers,
-    });
-    applyParsedGuidanceImport(result);
-    return { importedCount: result.importedCount };
-  };
-
-  const handleConfirmExternalLlmImport = (result: ParsedExternalGuidanceResult) => {
-    applyParsedGuidanceImport(result);
-    const tickerList = result.summaries.map((s) => s.ticker).join(', ');
-    setExternalImportNotice({
-      kind: 'success',
-      message: `Imported guidance for ${result.importedCount} ${
-        result.importedCount === 1 ? 'stock' : 'stocks'
-      } (${tickerList}) into shared database (protected as document entries on AI refetch).`,
-    });
   };
 
   const isExtractingAny = Object.values(guidanceLoading).some(Boolean);
@@ -3964,6 +3170,8 @@ export default function App() {
             >
               <GuidanceScreenerHub
                 notes={thesisNotes}
+                cachedPeersByTicker={cachedPeersByTicker}
+                guidanceByTicker={guidanceByTicker}
                 activePeerCount={peers.length}
                 onBackHome={handleGoHome}
                 onBackToStudy={() => {
@@ -3971,6 +3179,23 @@ export default function App() {
                   setIsLauncherOpen(false);
                 }}
                 onOpenTickerInStudy={handleOpenTickerFromNotesHub}
+                onOpenTickersInStudy={(selectedTickers) => {
+                  setIsScreenerOpen(false);
+                  setIsLauncherOpen(false);
+                  handleOpenStudyList({
+                    tickers: selectedTickers,
+                    listId: null,
+                    mode: 'cached-only',
+                  });
+                }}
+                onSavePeerList={(payload) =>
+                  handleCreatePeerList({
+                    name: payload.name,
+                    tickers: payload.tickers,
+                    sectorTag: payload.sectorTag,
+                    visibility: adminStatus.authenticated ? 'public' : 'private',
+                  })
+                }
                 onAddTickerToNotes={(ticker) => handleOpenNotesHub(ticker)}
               />
             </Suspense>
@@ -4170,179 +3395,46 @@ export default function App() {
         )}
       </main>
 
-      <Suspense fallback={null}>
-        {drawerContext && (
-          <GuidanceTrailDrawer
-            peer={drawerContext.peer}
-            entry={drawerContext.entry}
-            allEntries={drawerContext.guidance.entries}
-            linkedDrivers={drawerContext.linkedDrivers}
-            onClose={() => setActiveTrailSelection(null)}
-            onAppendRevision={handleAppendRevision}
-          />
-        )}
-
-        {externalPromptModal.open && (
-          <ExternalLlmPromptModal
-            isOpen={externalPromptModal.open}
-            peers={peers}
-            initialTicker={externalPromptModal.ticker}
-            initialScope={externalPromptModal.scope}
-            apiErrorReason={externalPromptModal.apiErrorReason}
-            existingGuidanceByTicker={guidanceByTicker}
-            onClose={() =>
-              setExternalPromptModal((prev) => ({
-                ...prev,
-                open: false,
-                apiErrorReason: null,
-              }))
-            }
-            onConfirmImport={handleConfirmExternalLlmImport}
-          />
-        )}
-
-        {htmlImportModal.open && (
-          <ImportScreenerHtmlModal
-            isOpen={htmlImportModal.open}
-            targetTicker={htmlImportModal.targetTicker}
-            onClose={() => setHtmlImportModal({ open: false, targetTicker: null })}
-            onImportSuccess={handleHtmlImportSuccess}
-          />
-        )}
-
-        {priceCsvModal.open && (
-          <ImportPriceCsvModal
-            isOpen={priceCsvModal.open}
-            peers={peers}
-            targetTicker={priceCsvModal.targetTicker}
-            onClose={() => setPriceCsvModal({ open: false, targetTicker: null })}
-            onImportSuccess={handlePriceCsvImportSuccess}
-          />
-        )}
-
-        {marketExplorerModal.open && (
-          <ScreenerMarketExplorerModal
-            isOpen={marketExplorerModal.open}
-            cachedPeersByTicker={cachedPeersByTicker}
-            initialTickers={marketExplorerModal.initialTickers}
-            adminToken={adminToken}
-            onRequireAdmin={(reason) =>
-              setAdminModal({ open: true, reason, pendingAction: null })
-            }
-            onGoHome={handleGoHome}
-            onClose={() => setMarketExplorerModal({ open: false })}
-            onSavePeerList={handleSaveFromMarketExplorer}
-          />
-        )}
-
-        {adminModal.open && (
-          <AdminAccessModal
-            open={adminModal.open}
-            adminStatus={adminStatus}
-            adminToken={adminToken}
-            reason={adminModal.reason}
-            onClose={() => setAdminModal({ open: false, reason: null, pendingAction: null })}
-            onAuthenticated={(token, nextStatus) => {
-              setAdminTokenState(token);
-              setAdminStatus(nextStatus);
-              const pending = adminModal.pendingAction;
-              setAdminModal({ open: false, reason: null, pendingAction: null });
-              if (pending) {
-                pending(token);
-              }
-            }}
-            onLogout={() => {
-              setAdminTokenState(null);
-              setAdminStatus((prev) => ({
-                ...prev,
-                authenticated: false,
-                unreadInboxCount: undefined,
-                pendingStockRequestCount: undefined,
-              }));
-              void refreshAdminStatusFromServer(null);
-              handleGoHome();
-            }}
-            onInboxCountsChange={(counts) => {
-              setAdminStatus((prev) => ({
-                ...prev,
-                unreadInboxCount: counts.unreadInboxCount,
-                pendingStockRequestCount: counts.pendingStockRequestCount,
-              }));
-            }}
-            onStockFetchedFromInbox={(fetchedPeer) => {
-              const nextCache = {
-                ...localCacheByTickerRef.current,
-                [fetchedPeer.ticker]: fetchedPeer,
-              };
-              localCacheByTickerRef.current = nextCache;
-              setCachedPeersByTicker(nextCache);
-              void savePeersToLocalDb([fetchedPeer]);
-              setLocalCacheStatus((prev) => ({
-                ...prev,
-                cachedPeerCount: Object.keys(nextCache).length,
-                lastSavedAt: fetchedPeer.fetchedAt,
-              }));
-              if (tickers.includes(fetchedPeer.ticker)) {
-                const nextList = orderPeersByTickers(
-                  [...peersRef.current.filter((p) => p.ticker !== fetchedPeer.ticker), fetchedPeer],
-                  tickers,
-                );
-                peersRef.current = nextList;
-                setPeers(nextList);
-              }
-            }}
-          />
-        )}
-
-        {feedbackModal.open && (
-          <CommunityFeedbackModal
-            isOpen={feedbackModal.open}
-            initialTab={feedbackModal.tab}
-            initialCategory={feedbackModal.category}
-            initialTicker={feedbackModal.ticker}
-            activeTickers={tickers}
-            focalTicker={focalTicker}
-            peerCount={peers.length}
-            cachedPeersByTicker={cachedPeersByTicker}
-            isAdminAuthenticated={adminStatus.authenticated}
-            adminToken={adminToken}
-            onOpenAdminLogin={() => {
-              setFeedbackModal((prev) => ({ ...prev, open: false }));
-              setAdminModal({
-                open: true,
-                reason: 'Sign in with Google or unlock Admin to submit requests or fetch missing stocks.',
-                pendingAction: null,
-              });
-            }}
-            onGoHome={handleGoHome}
-            onClose={() => setFeedbackModal((prev) => ({ ...prev, open: false }))}
-            onOpenTickerInStudy={(selectedTicker) => {
-              const nextTickers = [
-                selectedTicker,
-                ...tickers.filter((t) => t !== selectedTicker),
-              ];
-              handleOpenStudyList({
-                tickers: nextTickers,
-                listId: null,
-                mode: 'cached-only',
-              });
-            }}
-            onFeedbackSubmitted={() => {
-              if (adminStatus.authenticated) {
-                void refreshAdminStatusFromServer();
-              }
-            }}
-          />
-        )}
-
-        {isDocsOpen && (
-          <DocumentationModal
-            isOpen={isDocsOpen}
-            onGoHome={handleGoHome}
-            onClose={() => setIsDocsOpen(false)}
-          />
-        )}
-      </Suspense>
+      <AppModals
+        drawerContext={drawerContext}
+        onCloseTrailDrawer={() => setActiveTrailSelection(null)}
+        onAppendRevision={handleAppendRevision}
+        externalPromptModal={externalPromptModal}
+        setExternalPromptModal={setExternalPromptModal}
+        peers={peers}
+        tickers={tickers}
+        focalTicker={focalTicker}
+        guidanceByTicker={guidanceByTicker}
+        onConfirmExternalLlmImport={handleConfirmExternalLlmImport}
+        htmlImportModal={htmlImportModal}
+        setHtmlImportModal={setHtmlImportModal}
+        onHtmlImportSuccess={handleHtmlImportSuccess}
+        priceCsvModal={priceCsvModal}
+        setPriceCsvModal={setPriceCsvModal}
+        onPriceCsvImportSuccess={handlePriceCsvImportSuccess}
+        marketExplorerModal={marketExplorerModal}
+        setMarketExplorerModal={setMarketExplorerModal}
+        cachedPeersByTicker={cachedPeersByTicker}
+        adminToken={adminToken}
+        adminStatus={adminStatus}
+        setAdminStatus={setAdminStatus}
+        setAdminTokenState={setAdminTokenState}
+        adminModal={adminModal}
+        setAdminModal={setAdminModal}
+        refreshAdminStatusFromServer={refreshAdminStatusFromServer}
+        localCacheByTickerRef={localCacheByTickerRef}
+        peersRef={peersRef}
+        setCachedPeersByTicker={setCachedPeersByTicker}
+        setLocalCacheStatus={setLocalCacheStatus}
+        setPeers={setPeers}
+        onGoHome={handleGoHome}
+        onSaveFromMarketExplorer={handleSaveFromMarketExplorer}
+        feedbackModal={feedbackModal}
+        setFeedbackModal={setFeedbackModal}
+        onOpenStudyList={handleOpenStudyList}
+        isDocsOpen={isDocsOpen}
+        setIsDocsOpen={setIsDocsOpen}
+      />
 
       <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 mt-12 transition-colors">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">

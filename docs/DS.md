@@ -1,7 +1,7 @@
 # EquityPeerPace — Design Specification (DS)
 
 **Document ID:** EPP-DS-001  
-**Version:** 2.7  
+**Version:** 3.1  
 **Product:** EquityPeerPace  
 **Stack:** React 19, TypeScript, Vite, Tailwind CSS v4, Recharts 3, D3.js 7, jsPDF, Express.js, Model Context Protocol (`@modelcontextprotocol/sdk`), Drizzle ORM + libSQL (SQLite / Turso), Firebase Auth & Firestore, Cheerio
 
@@ -40,7 +40,16 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 │                         └── Vector PDF Reports (Charts/Guidance/Scenarios/Memo)
 │                                                                            │
 │  Analytical Views (Pure Derived Logic in src/utils/*.ts)                   │
+│   ├── utils/valuation.ts (45) → valuation/ (metricSpecs 994 ·              │
+│   │   tableHelpers 404 · timelineAndZoom 304 · valuationSeries 1,086)      │
+│   ├── utils/guidance.ts (64) → guidance/ (guidanceMeta 426 ·               │
+│   │   guidanceScoring 927 · guidanceProjection 560 ·                       │
+│   │   guidanceChartOverlays 723 · guidanceStorage 516)                     │
 │   ├── MultiPaneCharts (Bands · Custom Formulas · Layouts · Events · PDF)   │
+│   │   └── charts/ (PaneVerticalScrollbar · ChartTooltipContent ·           │
+│   │       ChartLayoutsPopover · ChartLegendToolbar · ChartPaneCard)        │
+│   ├── hooks/ (useChartPaneActions · useGuidanceCrudHandlers · useThesisNotesSync) │
+│   ├── AppModals (8 lazy modals) · FundamentalScreenerView                  │
 │   ├── PeerComparisonMatrix (7 Tabs: Metrics|Scatter|Scenarios|Rel|Cash|Memo|r)
 │   │    ├── Metrics Table + Heatmap + Conviction Badges + 28-Col CSV Export │
 │   │    ├── PeerRadarChart (5-Axis Recharts: Focal vs. Peer Avg / All Peers)│
@@ -116,6 +125,7 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
   - `equitypeerpace.scenarios.v1` — Bull / Base / Bear growth % and exit multiple overrides (`valuationScenarios.ts`).
   - `equitypeerpace.thesis.v1` — Per-stock conviction, stance, price targets, and thesis/catalyst/risk notes (`researchThesis.ts`).
   - `equitypeerpace.promptPrefs.v1` — External LLM sector template archetype, horizon, derivation, and custom focus preferences (`ExternalLlmPromptModal.tsx`).
+  - `equitypeerpace.llmAutoAdvance.v1` — Toggle preference (default `1` / ON) controlling auto-advance to the next unguided peer after single-stock JSON import (`ExternalLlmPromptModal.tsx`).
 - **Portable Workspace Snapshot (`schemaVersion: 2`):** `{ app: "EquityPeerPace", schemaVersion: 2, exportedAt, activeTickers, peers, guidanceByTicker, savedPeerLists }`, maintaining full backward compatibility with v1 and legacy `PeerPace` exports.
 
 ---
@@ -211,7 +221,11 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 - **Scatter Quadrant (`ValuationGrowthScatter.tsx`):** Computes 15 X/Y metrics across peers, basket medians for crosshair axes, quadrant assignments, `sqrt(Market Cap)` bubble radii, and omitted-ticker reasons.
 - **Bull / Base / Bear Forward Valuation (`ScenarioValuationTable.tsx`):** Bridges guided growth (or 3Y CAGR fallback) and exit multiples into implied forward prices under **Forward P/E** (`projectedEpsMid` basis) and **Forward EV/EBITDA** (`projectedEbitdaMid` basis, excluding banks/NBFCs), computing CMP-vs-range positioning, Risk/Reward ratio, CSV export, and landscape `jsPDF` export.
 - **Inline Chart Event Markers:** Aligns earnings releases and `GuidanceRevisionSnapshot` pins (`reportedDate`, `low`, `mid`, `high`, `sourceTitle`, `quote`) onto the nearest visible weekly chart slot with directional badges (`↑`, `↓`, `↔`, `→`).
-- **Sector-Specific LLM Prompt Engine (`guidancePrompt.ts`, `ExternalLlmPromptModal.tsx`):** Defines `SECTOR_TEMPLATE_OPTIONS` (`auto` + 10 Indian equity archetypes including `pharma_healthcare`, `fmcg_staples`, `auto_mobility`, `infra_energy`), `getSectorProfileByArchetype`, and `PromptTemplateOptions` (`horizon`, simple-math toggle, 4Q promise-vs-delivery toggle, custom focus).
+- **Sector-Specific LLM Prompt Engine & Auto-Advance Queue (`guidancePrompt.ts`, `ExternalLlmPromptModal.tsx`):** Defines `SECTOR_TEMPLATE_OPTIONS` (`auto` + 10 Indian equity archetypes including `pharma_healthcare`, `fmcg_staples`, `auto_mobility`, `infra_energy`), `getSectorProfileByArchetype`, and `PromptTemplateOptions` (`horizon`, simple-math toggle, 4Q promise-vs-delivery toggle, custom focus). Single-stock imports keep the modal open, track session-imported tickers alongside DB-guided peers, and auto-advance to the next unguided peer when enabled.
+- **Fundamental Screener (`src/utils/fundamentalScreener.ts`, `src/components/FundamentalScreenerView.tsx`):** Pure client-side screening pipeline over `cachedPeersByTicker` using only populated summary fields (`marketCapCr`, `latestPrice`/`currentPrice`, `dayChangePct`, `stockPE`, `rocePct`, `roePct`, `basicIndustry`), null-last numeric sorting, filter chips (`all`, `has_guidance`, `high_roce`, `low_pe`, `large_cap`, `in_notes`), **sector/industry dropdown** (`buildFundamentalIndustryOptions`), collapsible **custom numeric range filters** (`FundamentalCustomFilters`, `parseOptionalFilterNumber`, `countActiveCustomFilters`), 50-row pagination, and multi-select custom basket helpers (`toggleSelectedTicker`, `togglePageSelection`, `areAllPageRowsSelected`, `buildDefaultBasketName`) powering the **Open Study (`N`)** / **Save as Peer List** action bar on desktop and mobile.
+- **v2.8 Modular Extraction:** Reduced `src/App.tsx` (`4,406` → `3,766` lines) via `useChartPaneActions.ts` (306 lines), `useGuidanceCrudHandlers.ts` (361 lines), and `AppModals.tsx` (371 lines); reduced `src/components/MultiPaneCharts.tsx` (`2,387` → `1,897` lines) via `charts/PaneVerticalScrollbar.tsx` (143 lines) and `charts/ChartTooltipContent.tsx` (372 lines).
+- **v2.9 Modular Extraction:** Reduced `src/components/GuidanceSection.tsx` (`2,336` → `1,184` lines) via `src/components/guidance/` (`guidanceDisplay.ts` 178 lines, `GuidanceSnapshotsPanel.tsx` 83 lines, `GuidanceEntryForm.tsx` 616 lines, `GuidanceDriverForm.tsx` 322 lines, `GuidanceRevisionMatrixTab.tsx` 127 lines); reduced `server.ts` (`1,798` → `1,013` lines) via `server/routes/` (`guidanceRoutes.ts` 273 lines, `marketAndListsRoutes.ts` 279 lines, `feedbackRoutes.ts` 323 lines); reduced `src/App.tsx` (`3,766` → `3,497` lines) via `src/hooks/usePeerListHandlers.ts` (416 lines).
+- **v3.0 Modular Extraction:** Reduced `src/components/PeerGroupDirectory.tsx` (`2,035` → `756` lines) via `src/components/peerDirectory/` (`peerDirectoryHelpers.ts` 90 lines, `PeerDirectoryEmptyStates.tsx` 92 lines, `PeerDirectoryPagination.tsx` 131 lines, `PeerDirectoryCardsView.tsx` 520 lines, `PeerDirectoryTableView.tsx` 693 lines); reduced `src/components/MultiPaneCharts.tsx` (`1,897` → `723` lines) via `src/components/charts/` (`ChartLayoutsPopover.tsx` 162 lines, `ChartLegendToolbar.tsx` 184 lines, `ChartPaneCard.tsx` 1,045 lines).
 
 ### 4.9 Research Thesis Memo & Screener Growth Engine (`src/utils/researchThesis.ts`)
 - **Thesis & Conviction Tracker (`ThesisMemoPanel.tsx`):** Manages `conviction`, `stance`, Buy Zone / Exit Target `%` distances to CMP, structured notes (`Core Thesis`, `Key Catalysts`, `Key Risks`), basket CSV export, one-page A4 `jsPDF` Research Memo export (`equitypeerpace-memo-<ticker>.pdf`), and per-ticker Firestore sync (`/userResearch/{uid}/theses/{tickerId}` via `sanitizeTickerDocId`).
