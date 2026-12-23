@@ -1,7 +1,7 @@
 # EquityPeerPace — User Manual (UM)
 
 **Document ID:** EPP-UM-001  
-**Version:** 3.1  
+**Version:** 4.5  
 **Product:** EquityPeerPace — Indian Equity Peer Comparison Workbench
 
 ---
@@ -9,10 +9,10 @@
 ## 1. Quick Start & Guest vs. Signed-In Access
 
 1. Open **EquityPeerPace** in your browser. Nothing is scraped automatically on load—instead, the **Peer Study Launcher** opens immediately as **Guest Mode (`Guest · Sign In`)** using already-fetched stocks from your shared **SQLite / Turso DB** and local **IndexedDB**.
-2. Choose any saved list under **My Peer Lists**, browse shared baskets in **Public Community Gallery**, pick combinations directly from the **Shared Cached Stocks** table (**Open Instant**), launch a cached **Starter Sector Template**, or click **Screener Market** to build a basket from ~188 Screener.in industries.
+2. Choose any saved list under **My Peer Lists**, reopen a recent session from the **Recent Studies** strip (remembers up to 8 studies locally with 1-click reopen, remove, or **Clear**), browse shared baskets in **Public Community Gallery**, pick combinations directly from the **Shared Cached Stocks** table (**Open Instant**), launch a cached **Starter Sector Template**, or click **Screener Market** to build a basket from ~188 Screener.in industries.
 3. Click **Home** in the Top Bar (or click the **EquityPeerPace** brand logo, or **Home** inside any modal header) at any time to close open modals and return directly to the Landing Page. Click **Notes** to open the cross-basket **Notes & Buy-Zone Hub** (with a live emerald Buy-Zone or blue note count badge), or click **Screener** to find cached companies with **Guidance raised** and **High hit rate (≥75%)** and jump straight into **Open Study** or **Add to Notes**. On mobile phones, use the sticky bottom bar to switch between **Home**, **Screener**, and **Notes** (or **Home**, **Charts**, **Matrix**, and **Notes** inside an active study).
 4. Click **Guest · Sign In** (or **Sign in with Google**) whenever you want to request new uncached stock fetches, send bug reports/feature requests/messages to Admin, upvote roadmap items, sync personal peer lists across devices, or clone community lists. Clicking **Sign Out** (or **Lock Admin Session**) automatically signs you out and returns you to the Landing Page.
-5. Use the **Light / Dark** toggle anytime and click **Docs** in the Top Bar to reopen this manual or read the technical specifications.
+5. Use the **Light / Dark** toggle anytime, press **`?`** (or click the **Keyboard** icon / **`Shortcuts (?)`** footer link) to open the **Keyboard Shortcuts** reference modal, and click **Docs** in the Top Bar to reopen this manual or read the technical specifications. Inside an active study, press **`1`–`4`** to jump between **Charts**, **Peer Matrix**, **Guidance**, and **Financials**, use **`←` / `→` / `Home` / `End`** across **Chart timeframe** (`1Y`/`3Y`/`5Y`), timeline zoom sliders, Peer Matrix, Guidance, Financial Statements, Feedback, Docs, and Gallery tabs, and press **`Enter` / `Space`** on table rows to focus or select a stock.
 
 ---
 
@@ -71,12 +71,16 @@
 - **Inline Events (`Events: On/Off`):** Toggle **`Events`** to show dashed vertical markers for earnings releases and guidance revisions (`↑`, `↓`, `↔`, `→`) and inspect full details inside chart tooltips.
 - **Searchable Metric Selector & Hover Guides:** Open any pane's metric dropdown to search metrics, navigate with keyboard arrows (`↑`/`↓`/`PageUp`/`PageDown`/`Home`/`End`/`Enter`), and inspect the **What / Peer check / Direction** popup or **`(i)`** button. Derived TTM and Valuation panes display inline **"How it's derived"** banners.
 - **Default Zoom (Last 13Q → Next 4Q) & Analytical Toggles:** Drag zoom handles or switch `1Y`/`3Y`/`5Y`, **Fair Comparison (0% Indexed)**, **Multi Y-Axis (Fit Peers)**, and **Reporting Lag (+45d)**. Signed-in users sync pane layouts and toggles automatically across devices.
+- **EPS CAGR Comparison (3Y vs. 5Y) Pane:** Click **`EPS CAGR (3Y/5Y)`** in the pane jump strip to compare 3-year and 5-year EPS CAGR side-by-side with basket median lines/badges. Sort by **Basket**, **3Y CAGR ↓**, **5Y CAGR ↓**, or **Acceleration ↓**, click any bar or summary table row to focus that peer across the workspace, minimize when not needed, or click **CSV** to download the table.
+- **Revenue & PAT CAGR Comparison (3Y vs. 5Y) Pane:** Click **`Rev / PAT (3Y/5Y)`** in the pane jump strip to compare 3-year and 5-year **Revenue** or **PAT** CAGR side-by-side with basket median lines/badges (automatically handling bank `Interest Earned` rows). Switch between **Revenue** and **PAT**, sort by **Basket**, **3Y CAGR ↓**, **5Y CAGR ↓**, or **Acceleration ↓**, click any bar or summary table row to focus that peer, minimize when not needed, or click **CSV** to download the table.
+
+- **Shareholding Pattern (Promoters & FII/DII) Trend Pane:** Click **`Shareholding`** in the pane jump strip to track quarterly ownership shifts across your peer basket. Switch between **Peer Trend** (comparing **Promoters %**, **FIIs %**, **DIIs %**, or combined **FII + DII %**) and **Composition** (full ownership breakdown for the focused stock), review 1-quarter and 1-year percentage-point (`pp`) deltas in the summary table, minimize when not needed, or click **CSV** to export.
 
 ---
 
 ## 5. Side-by-Side Peer Matrix, Relative Valuation, Cash & WC, Scenarios, Thesis Memo & D3 Correlation
 
-The **Side-by-Side Peer Matrix** section (`#comparison`) provides **seven synchronized tabs** plus global toolbar tools:
+The **Side-by-Side Peer Matrix** section (`#comparison`) opens with a compact **Valuation Percentile Strip** (when 2+ peers are loaded) directly above **seven synchronized tabs** plus global toolbar tools. The strip highlights your focused stock's percentile standing across **P/E**, **EV/EBITDA**, **Fwd P/E**, **Fwd EV/EB**, **OPM**, and **ROCE** (`Cheap`, `Rich`, `Strong`, `Lagging`, or `Mid`)—click any chip to jump straight to the matching analysis tab.
 
 ### Tab 1: `Metrics & Radar`
 - **Left Panel (Metrics Table) + `Heatmap` Toggle:** Compares Market Cap, CMP, P/E, TTM Sales, TTM OPM, TTM PAT, ROCE/ROE, Guided Sales %, and Management Credibility—displaying inline conviction badges (`H`/`M`/`L`/`W`) beside tickers when set in **Thesis & Memo**. Click **`Heatmap`** (with 2+ peers) to shade cells across 5 basket-relative quintile tiers (`Bottom 0–19th` crimson → `Mid 40–59th` amber → `Top 80–100th` emerald). **P/E** is automatically inverted (`lower = greener`), and hovering any shaded cell reveals its exact percentile rank.
@@ -124,7 +128,7 @@ The **Side-by-Side Peer Matrix** section (`#comparison`) provides **seven synchr
 - **Sector-Specific External LLM Prompt Templates (`LLM Prompt`):** Choose **Auto-Detect** or any of **10 Indian equity sector archetypes** (including Pharma/Healthcare, FMCG/Staples, Auto/Mobility, and Infra/Energy/Capital Goods), toggle `2Y`/`3Y` horizon, simple-math derivation, and 4Q promise-vs-delivery context, or add optional custom focus notes (preferences save locally).
 - **Dynamic Reliability Heatmap, Drift & Snapshot History:** Heatmap & Drift dynamically expand when expanded metrics are logged. If an Admin re-scans AI guidance (`Extract Guidance` / `Refetch Guidance`), open **Snapshot History** anytime to inspect or restore earlier AI versions while keeping manual entries untouched.
 - **Exporting a Guidance & Revision History PDF (`PDF`):** Click **`PDF`** beside `JSON` and `Import` in the Guidance toolbar to download `EquityPeerPace_Guidance_<TICKER>_<YYYY-MM-DD>.pdf`. The report automatically fetches the latest archived AI snapshots and organizes credibility KPIs, current targets vs. actuals, complete Q1→Q4 revision trails, operational drivers, archived snapshots, commentary, and sources for the focused stock.
-- **Screener Statements (`Abs` | `YoY %` | `QoQ %` + CSV):** On the **Financials** section, switch any of the 6 statement tabs between absolute values, **YoY %**, and **QoQ %** growth (percentage rows show `pp` basis-point changes and zero bases display `NM`), then click **CSV** to download the exact visible table.
+- **Screener Statements (`Abs` | `YoY %` | `QoQ %`, `Std` | `Compact` + CSV):** On the **Financials** section, switch any of the 6 statement tabs between absolute values, **YoY %**, and **QoQ %** growth (percentage rows show `pp` basis-point changes and zero bases display `NM`), toggle **Std | Compact** density for tighter multi-period scanning (saved locally), and click **CSV** to download the exact visible table.
 
 ---
 

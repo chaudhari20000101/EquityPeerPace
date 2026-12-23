@@ -1,23 +1,5 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import {
-  ArrowLeft,
-  Cloud,
-  CloudUpload,
-  Compass,
-  Database,
-  DownloadCloud,
-  EyeOff,
-  FolderOpen,
-  Globe,
-  Loader2,
-  LogIn,
-  MessageSquarePlus,
-  Play,
-  Plus,
-  Upload,
-  Users,
-  X,
-} from 'lucide-react';
+import { useRef, useState, type ChangeEvent } from 'react';
+import { ArrowLeft, Compass, FolderOpen, Plus, Upload } from 'lucide-react';
 import type {
   CompanyPeerData,
   ManagementGuidance,
@@ -25,13 +7,14 @@ import type {
   PeerListVisibility,
   SavedPeerList,
 } from '../types/financial.ts';
-import { PEER_PRESETS } from './PeerBasketBar.tsx';
+import type { RecentStudyRecord } from '../utils/recentStudies.ts';
 import { PeerGroupDirectory } from './PeerGroupDirectory.tsx';
 import { SharedCachedStocksTable } from './SharedCachedStocksTable.tsx';
-import {
-  buildCopyCustomListDraft,
-  canModifyPeerList,
-} from '../utils/peerListPermissions.ts';
+import { PeerListEditorForm } from './launcher/PeerListEditorForm.tsx';
+import { RecentStudiesStrip } from './launcher/RecentStudiesStrip.tsx';
+import { StarterTemplatesSection } from './launcher/StarterTemplatesSection.tsx';
+import { LauncherGalleryBanners } from './launcher/LauncherGalleryBanners.tsx';
+import { usePeerListEditor } from '../hooks/usePeerListEditor.ts';
 
 interface PeerStudyLauncherProps {
   savedPeerLists: SavedPeerList[];
@@ -47,12 +30,16 @@ interface PeerStudyLauncherProps {
   guidanceByTicker: Record<string, ManagementGuidance>;
   activeStudyPeerCount: number;
   fetchProgress?: PeerFetchProgressState;
+  recentStudies: RecentStudyRecord[];
+  onRemoveRecentStudy: (id: string) => void;
+  onClearRecentStudies: () => void;
   onReturnToActiveStudy?: () => void;
   onOpenScreenerMarket: (initialTickers?: string[]) => void;
   onRequestStockFetch?: (ticker?: string) => void;
   onOpenStudyList: (params: {
     tickers: string[];
     listId?: string | null;
+    label?: string | null;
     mode: 'cached-only' | 'fetch-missing';
   }) => void;
   onFetchPeerList?: (params: {
@@ -84,17 +71,6 @@ interface PeerStudyLauncherProps {
   onOpenImportHtml: () => void;
 }
 
-function parseTickersField(raw: string): string[] {
-  return Array.from(
-    new Set(
-      raw
-        .split(/[\s,;]+/)
-        .map((t) => t.trim().toUpperCase().replace(/\.(NS|BO)$/i, ''))
-        .filter((t) => /^[A-Z0-9&._-]{1,20}$/.test(t)),
-    ),
-  );
-}
-
 export function PeerStudyLauncher({
   savedPeerLists,
   publicPeerLists,
@@ -109,6 +85,9 @@ export function PeerStudyLauncher({
   guidanceByTicker,
   activeStudyPeerCount,
   fetchProgress,
+  recentStudies,
+  onRemoveRecentStudy,
+  onClearRecentStudies,
   onReturnToActiveStudy,
   onOpenScreenerMarket,
   onRequestStockFetch,
@@ -130,117 +109,15 @@ export function PeerStudyLauncher({
   const [activeGalleryTab, setActiveGalleryTab] = useState<'my' | 'public'>('my');
   const [cloningListId, setCloningListId] = useState<string | null>(null);
   const [syncingLocalLists, setSyncingLocalLists] = useState<boolean>(false);
-
-  const [editorMode, setEditorMode] = useState<'closed' | 'create' | 'edit' | 'copy'>('closed');
-  const [editingList, setEditingList] = useState<SavedPeerList | null>(null);
-  const [copySourceName, setCopySourceName] = useState<string | null>(null);
-  const [formName, setFormName] = useState('');
-  const [formSector, setFormSector] = useState('');
-  const [formTickers, setFormTickers] = useState('');
-  const [formNotes, setFormNotes] = useState('');
-  const [formVisibility, setFormVisibility] = useState<PeerListVisibility>('public');
-  const [formError, setFormError] = useState<string | null>(null);
-
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
-  const editorFormRef = useRef<HTMLFormElement | null>(null);
 
-  const scrollEditorIntoView = () => {
-    window.requestAnimationFrame(() => {
-      editorFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    });
-  };
-
-  const openCreateForm = (
-    prefillTickers?: string[],
-    prefillName?: string,
-    prefillSector?: string,
-  ) => {
-    setEditorMode('create');
-    setEditingList(null);
-    setCopySourceName(null);
-    setFormName(prefillName || '');
-    setFormSector(prefillSector || '');
-    setFormTickers(prefillTickers ? prefillTickers.join(', ') : '');
-    setFormNotes('');
-    setFormVisibility(isAdminAuthenticated ? 'public' : 'private');
-    setFormError(null);
-    scrollEditorIntoView();
-  };
-
-  const openCopyForm = (list: SavedPeerList) => {
-    const draft = buildCopyCustomListDraft(list);
-    setEditorMode('copy');
-    setEditingList(null);
-    setCopySourceName(draft.sourceListName);
-    setFormName(draft.name);
-    setFormSector(draft.sectorTag);
-    setFormTickers(draft.tickers.join(', '));
-    setFormNotes(draft.notes);
-    setFormVisibility(draft.visibility);
-    setFormError(null);
-    scrollEditorIntoView();
-  };
-
-  const openEditForm = (list: SavedPeerList) => {
-    if (!canModifyPeerList(list, { isAdminAuthenticated, currentUserId })) {
-      openCopyForm(list);
-      return;
-    }
-    setEditorMode('edit');
-    setEditingList(list);
-    setCopySourceName(null);
-    setFormName(list.name);
-    setFormSector(list.sectorTag || '');
-    setFormTickers(list.tickers.join(', '));
-    setFormNotes(list.notes || '');
-    setFormVisibility(list.visibility === 'private' ? 'private' : 'public');
-    setFormError(null);
-    scrollEditorIntoView();
-  };
-
-  const closeForm = () => {
-    setEditorMode('closed');
-    setEditingList(null);
-    setCopySourceName(null);
-    setFormError(null);
-  };
-
-  const handleFormSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    setFormError(null);
-    const trimmedName = formName.trim();
-    if (!trimmedName) {
-      setFormError('Enter a name for this peer list.');
-      return;
-    }
-    const parsedTickers = parseTickersField(formTickers);
-    if (parsedTickers.length === 0) {
-      setFormError('Enter at least 1 valid NSE/BSE ticker symbol separated by commas or spaces.');
-      return;
-    }
-
-    if (editorMode === 'edit' && editingList) {
-      onUpdatePeerList({
-        ...editingList,
-        name: trimmedName,
-        tickers: parsedTickers,
-        sectorTag: formSector.trim() || undefined,
-        notes: formNotes.trim() || undefined,
-        visibility: formVisibility,
-        updatedAt: new Date().toISOString(),
-      });
-    } else {
-      onCreatePeerList({
-        name: trimmedName,
-        tickers: parsedTickers,
-        sectorTag: formSector.trim() || undefined,
-        notes: formNotes.trim() || undefined,
-        visibility: formVisibility,
-      });
-      setActiveGalleryTab('my');
-    }
-    closeForm();
-  };
+  const editor = usePeerListEditor({
+    isAdminAuthenticated,
+    currentUserId,
+    onCreatePeerList,
+    onUpdatePeerList,
+    onAfterCreate: () => setActiveGalleryTab('my'),
+  });
 
   const handleWorkspaceFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -278,7 +155,6 @@ export function PeerStudyLauncher({
 
   return (
     <div className="space-y-8" data-testid="peer-study-launcher">
-      {/* Header + Primary Action Bar */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-5 sm:p-6 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
@@ -286,7 +162,7 @@ export function PeerStudyLauncher({
               <button
                 type="button"
                 onClick={onReturnToActiveStudy}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 dark:text-blue-400 hover:underline mb-1 cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 dark:text-blue-400 hover:underline mb-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
               >
                 <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Return to Active Study ({activeStudyPeerCount} stocks loaded)</span>
@@ -307,16 +183,16 @@ export function PeerStudyLauncher({
               type="button"
               onClick={() => onOpenScreenerMarket()}
               data-testid="launcher-explore-market-btn"
-              className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               <Compass className="w-4 h-4" aria-hidden="true" />
               <span>Explore Screener Market</span>
             </button>
             <button
               type="button"
-              onClick={() => openCreateForm()}
+              onClick={() => editor.openCreateForm()}
               data-testid="launcher-new-list-btn"
-              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>New Custom List</span>
@@ -324,7 +200,7 @@ export function PeerStudyLauncher({
             <button
               type="button"
               onClick={() => jsonInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Load JSON</span>
@@ -340,7 +216,7 @@ export function PeerStudyLauncher({
             <button
               type="button"
               onClick={onOpenImportHtml}
-              className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               <Upload className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Import HTML</span>
@@ -348,271 +224,61 @@ export function PeerStudyLauncher({
           </div>
         </div>
 
-        {/* Inline Create / Copy / Edit Saved Peer List Form */}
-        {editorMode !== 'closed' && (
-          <form
-            ref={editorFormRef}
-            onSubmit={handleFormSubmit}
-            data-testid="peer-list-editor-form"
-            className="mt-4 p-4 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-md space-y-3"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-                  {editorMode === 'edit'
-                    ? `Edit Peer List — ${editingList?.name}`
-                    : editorMode === 'copy'
-                      ? `Copy & Customize Peer List — ${copySourceName}`
-                      : 'Create Custom Peer List'}
-                </h2>
-                {editorMode === 'copy' && (
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    Original Admin peer list stays unchanged. Customize tickers, name, or notes
-                    below and save as your own{' '}
-                    {isSignedIn ? 'Google cloud' : 'browser-local'} custom list.
-                  </p>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={closeForm}
-                className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 cursor-pointer"
-                aria-label="Close list editor"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div className="space-y-1">
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                  List Name *
-                </label>
-                <input
-                  type="text"
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  maxLength={140}
-                  placeholder="e.g. Value Retail Core"
-                  data-testid="list-editor-name"
-                  className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                  Sector / Industry Tag
-                </label>
-                <input
-                  type="text"
-                  value={formSector}
-                  onChange={(e) => setFormSector(e.target.value)}
-                  maxLength={100}
-                  placeholder="e.g. Diversified Retail"
-                  data-testid="list-editor-sector"
-                  className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                  Tickers (comma or space separated) *
-                </label>
-                <input
-                  type="text"
-                  value={formTickers}
-                  onChange={(e) => setFormTickers(e.target.value)}
-                  placeholder="TRENT, V2RETAIL, VMART, STYLEBAAZA"
-                  data-testid="list-editor-tickers"
-                  className="w-full h-9 px-3 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div className="md:col-span-2 space-y-1">
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                  Research Notes (optional)
-                </label>
-                <input
-                  type="text"
-                  value={formNotes}
-                  onChange={(e) => setFormNotes(e.target.value)}
-                  maxLength={400}
-                  placeholder="Key thesis, store expansion watch, or margin comparison notes"
-                  data-testid="list-editor-notes"
-                  className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                  Gallery Visibility
-                </label>
-                <div className="grid grid-cols-2 gap-1.5 h-9">
-                  <button
-                    type="button"
-                    onClick={() => setFormVisibility('public')}
-                    data-testid="list-editor-vis-public"
-                    className={`inline-flex items-center justify-center gap-1.5 text-xs font-semibold rounded-md border cursor-pointer transition-colors ${
-                      formVisibility === 'public'
-                        ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-600 dark:border-blue-500 text-blue-800 dark:text-blue-200'
-                        : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Public</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFormVisibility('private')}
-                    data-testid="list-editor-vis-private"
-                    className={`inline-flex items-center justify-center gap-1.5 text-xs font-semibold rounded-md border cursor-pointer transition-colors ${
-                      formVisibility === 'private'
-                        ? 'bg-slate-200 dark:bg-slate-800 border-slate-700 dark:border-slate-400 text-slate-900 dark:text-slate-100'
-                        : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Private</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {formError && (
-              <p className="text-xs text-red-700 dark:text-red-300 font-medium">{formError}</p>
-            )}
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={closeForm}
-                className="h-8 px-3 text-xs font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                data-testid="list-editor-save-btn"
-                className="h-8 px-4 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md cursor-pointer"
-              >
-                {editorMode === 'edit'
-                  ? 'Update Peer List'
-                  : editorMode === 'copy'
-                    ? 'Save Custom Peer List'
-                    : 'Save Peer List'}
-              </button>
-            </div>
-          </form>
+        {editor.editorMode !== 'closed' && (
+          <PeerListEditorForm
+            editorFormRef={editor.editorFormRef}
+            editorMode={editor.editorMode}
+            editingList={editor.editingList}
+            copySourceName={editor.copySourceName}
+            isSignedIn={isSignedIn}
+            formName={editor.formName}
+            formSector={editor.formSector}
+            formTickers={editor.formTickers}
+            formNotes={editor.formNotes}
+            formVisibility={editor.formVisibility}
+            formError={editor.formError}
+            onNameChange={editor.setFormName}
+            onSectorChange={editor.setFormSector}
+            onTickersChange={editor.setFormTickers}
+            onNotesChange={editor.setFormNotes}
+            onVisibilityChange={editor.setFormVisibility}
+            onSubmit={editor.handleFormSubmit}
+            onClose={editor.closeForm}
+          />
         )}
       </section>
 
-      {/* Section 1: Scalable Peer Group Directory (My Peer Lists & Public Community Gallery) */}
+      <RecentStudiesStrip
+        studies={recentStudies}
+        cachedPeersByTicker={cachedPeersByTicker}
+        onOpenStudy={(study) =>
+          onOpenStudyList({
+            tickers: study.tickers,
+            listId: study.listId ?? null,
+            label: study.label ?? null,
+            mode: 'cached-only',
+          })
+        }
+        onRemoveStudy={onRemoveRecentStudy}
+        onClearAll={onClearRecentStudies}
+      />
+
       <section className="space-y-3" aria-labelledby="saved-lists-heading">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div
-            role="tablist"
-            aria-label="Peer list galleries"
-            className="inline-flex max-w-full overflow-x-auto items-center p-1 bg-slate-200/70 dark:bg-slate-800 rounded-md border border-slate-200 dark:border-slate-700"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeGalleryTab === 'my'}
-              onClick={() => setActiveGalleryTab('my')}
-              data-testid="tab-my-peer-lists"
-              className={`inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 text-xs font-semibold rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                activeGalleryTab === 'my'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-              }`}
-            >
-              {isSignedIn ? (
-                <Cloud className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
-              ) : (
-                <Database className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-              )}
-              <span id="saved-lists-heading">My Peer Lists</span>
-              <span className="font-mono tabular-nums text-[11px] opacity-75">
-                ({savedPeerLists.length})
-              </span>
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeGalleryTab === 'public'}
-              onClick={() => setActiveGalleryTab('public')}
-              data-testid="tab-public-gallery"
-              className={`inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 text-xs font-semibold rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                activeGalleryTab === 'public'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
-              <span>
-                Public <span className="hidden sm:inline">Community </span>Gallery
-              </span>
-              <span className="font-mono tabular-nums text-[11px] opacity-75">
-                ({publicPeerLists.length})
-              </span>
-            </button>
-          </div>
-        </div>
-
-        {/* Account Sync Callout Bar */}
-        {activeGalleryTab === 'my' && !isSignedIn && (
-          <div
-            data-testid="guest-sync-banner"
-            className="bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/70 rounded-md px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
-          >
-            <div className="text-slate-700 dark:text-slate-300">
-              <span className="font-semibold text-slate-900 dark:text-slate-100">
-                Guest Mode:
-              </span>{' '}
-              Browse all already-fetched stocks, charts, peer matrices, and guidance reports right
-              away. Sign in with Google to request new stock fetches, message Admin, or sync
-              personal peer lists.
-            </div>
-            <button
-              type="button"
-              onClick={onSignInWithGoogle}
-              disabled={isSigningIn}
-              data-testid="launcher-google-signin-btn"
-              className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md shrink-0 cursor-pointer disabled:opacity-60 whitespace-nowrap"
-            >
-              {isSigningIn ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
-              )}
-              <span>Sign in with Google</span>
-            </button>
-          </div>
-        )}
-
-        {activeGalleryTab === 'my' && isSignedIn && localOnlyListCount > 0 && onSyncLocalListsToCloud && (
-          <div className="bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/70 rounded-md px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
-            <div className="text-emerald-900 dark:text-emerald-200">
-              Signed in as <span className="font-semibold">{currentUserName || 'Google user'}</span>.{' '}
-              Found <span className="font-mono font-semibold">{localOnlyListCount}</span> local peer{' '}
-              {localOnlyListCount === 1 ? 'list' : 'lists'} from before sign-in.
-            </div>
-            <button
-              type="button"
-              onClick={() => void handleSyncLocalListsClick()}
-              disabled={syncingLocalLists}
-              data-testid="sync-local-lists-cloud-btn"
-              className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md shrink-0 cursor-pointer disabled:opacity-60 whitespace-nowrap"
-            >
-              {syncingLocalLists ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <CloudUpload className="w-3.5 h-3.5" aria-hidden="true" />
-              )}
-              <span>Sync {localOnlyListCount} to Cloud</span>
-            </button>
-          </div>
-        )}
+        <LauncherGalleryBanners
+          activeGalleryTab={activeGalleryTab}
+          savedCount={savedPeerLists.length}
+          publicCount={publicPeerLists.length}
+          isSignedIn={isSignedIn}
+          isSigningIn={isSigningIn}
+          currentUserName={currentUserName}
+          localOnlyListCount={localOnlyListCount}
+          syncingLocalLists={syncingLocalLists}
+          onTabChange={setActiveGalleryTab}
+          onSignInWithGoogle={onSignInWithGoogle}
+          onSyncLocalListsClick={
+            onSyncLocalListsToCloud ? () => void handleSyncLocalListsClick() : undefined
+          }
+        />
 
         <PeerGroupDirectory
           mode={activeGalleryTab}
@@ -629,189 +295,37 @@ export function PeerStudyLauncher({
           onRefetchPeerList={onRefetchPeerList}
           onStopFetching={onStopFetching}
           onUpdatePeerList={onUpdatePeerList}
-          onEditPeerList={openEditForm}
-          onCopyAndCustomizeList={openCopyForm}
+          onEditPeerList={editor.openEditForm}
+          onCopyAndCustomizeList={editor.openCopyForm}
           onDeletePeerList={onDeletePeerList}
           onDuplicatePeerList={onDuplicatePeerList}
           onTogglePinPeerList={onTogglePinPeerList}
           onClonePublicPeerList={handleCloneClick}
           onOpenScreenerMarket={() => onOpenScreenerMarket()}
-          onCreatePeerListClick={() => openCreateForm()}
+          onCreatePeerListClick={() => editor.openCreateForm()}
           onSignInWithGoogle={onSignInWithGoogle}
         />
       </section>
 
-      {/* Section 2: Shared Cached Stock Library (Sortable, Filterable, Paginated for 1,000+ stocks) */}
       <SharedCachedStocksTable
         cachedPeersByTicker={cachedPeersByTicker}
         guidanceByTicker={guidanceByTicker}
         savedPeerLists={savedPeerLists}
         publicPeerLists={publicPeerLists}
         onOpenStudyList={onOpenStudyList}
-        onSaveAsList={(tickers, suggestedName) => openCreateForm(tickers, suggestedName)}
+        onSaveAsList={(tickers, suggestedName) => editor.openCreateForm(tickers, suggestedName)}
       />
 
-      {/* Section 3: Optional Starter Templates (Never Auto-Fetched) */}
-      <section className="space-y-3" aria-labelledby="starter-templates-heading">
-        <div>
-          <h2
-            id="starter-templates-heading"
-            className="font-display text-sm font-bold text-slate-800 dark:text-slate-200"
-          >
-            Starter Sector Templates
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Optional curated peer groups — never fetched until you click Load or Save to your
-            lists.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {PEER_PRESETS.map((preset) => {
-            const cachedCount = preset.tickers.filter((t) => Boolean(cachedPeersByTicker[t])).length;
-            const missingCount = preset.tickers.length - cachedCount;
-            const alreadySaved = savedPeerLists.some(
-              (l) => l.name.toLowerCase() === preset.label.toLowerCase(),
-            );
-
-            return (
-              <div
-                key={preset.id}
-                data-testid={`starter-template-${preset.id}`}
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-3.5 flex flex-col justify-between gap-3"
-              >
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                      {preset.label}
-                    </h3>
-                    <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                      {cachedCount}/{preset.tickers.length} cached
-                    </span>
-                  </div>
-                  <p className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
-                    {preset.tickers.join(' · ')}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  {missingCount === 0 ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onOpenStudyList({
-                          tickers: preset.tickers,
-                          listId: null,
-                          mode: 'cached-only',
-                        })
-                      }
-                      className="flex-1 inline-flex items-center justify-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 rounded cursor-pointer"
-                    >
-                      <Play className="w-3 h-3" />
-                      <span>Open</span>
-                    </button>
-                  ) : isAdminAuthenticated ? (
-                    <button
-                      type="button"
-                      disabled={Boolean(fetchProgress?.active)}
-                      onClick={() => {
-                        if (onFetchPeerList) {
-                          onFetchPeerList({
-                            tickers: preset.tickers,
-                            listId: `preset-${preset.id}`,
-                            listName: preset.label,
-                          });
-                        } else {
-                          onOpenStudyList({
-                            tickers: preset.tickers,
-                            listId: null,
-                            mode: 'fetch-missing',
-                          });
-                        }
-                      }}
-                      className="flex-1 inline-flex items-center justify-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 rounded cursor-pointer disabled:cursor-not-allowed"
-                    >
-                      <DownloadCloud className="w-3 h-3" />
-                      <span>Fetch</span>
-                    </button>
-                  ) : cachedCount > 0 ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onOpenStudyList({
-                            tickers: preset.tickers,
-                            listId: null,
-                            mode: 'cached-only',
-                          })
-                        }
-                        className="flex-1 inline-flex items-center justify-center gap-1 h-7 px-2 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded cursor-pointer"
-                      >
-                        <Play className="w-3 h-3" />
-                        <span>Open ({cachedCount})</span>
-                      </button>
-                      {onRequestStockFetch && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const firstMissing = preset.tickers.find((t) => !cachedPeersByTicker[t]);
-                            onRequestStockFetch(firstMissing);
-                          }}
-                          title="Sign in to request Admin fetch for missing stocks in this template"
-                          className="inline-flex items-center justify-center gap-1 h-7 px-2 text-[11px] font-medium text-blue-800 dark:text-blue-200 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-950 rounded cursor-pointer"
-                        >
-                          <MessageSquarePlus className="w-3 h-3" />
-                          <span>Request</span>
-                        </button>
-                      )}
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (onRequestStockFetch) {
-                          onRequestStockFetch(preset.tickers[0]);
-                        } else {
-                          onOpenStudyList({
-                            tickers: preset.tickers,
-                            listId: null,
-                            mode: 'fetch-missing',
-                          });
-                        }
-                      }}
-                      title="Request Admin to fetch these stocks (sign-in required)"
-                      className="flex-1 inline-flex items-center justify-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded cursor-pointer"
-                    >
-                      <MessageSquarePlus className="w-3 h-3" />
-                      <span>Request Fetch</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={alreadySaved}
-                    onClick={() =>
-                      onCreatePeerList({
-                        name: preset.label,
-                        tickers: preset.tickers,
-                        sectorTag: preset.label,
-                        visibility: 'public',
-                      })
-                    }
-                    title={
-                      alreadySaved
-                        ? 'Already in your Saved Peer Lists'
-                        : 'Save to your Peer Lists without fetching'
-                    }
-                    className="h-7 px-2.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 rounded cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    {alreadySaved ? 'Saved' : 'Save List'}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
+      <StarterTemplatesSection
+        savedPeerLists={savedPeerLists}
+        cachedPeersByTicker={cachedPeersByTicker}
+        isAdminAuthenticated={isAdminAuthenticated}
+        fetchProgress={fetchProgress}
+        onOpenStudyList={onOpenStudyList}
+        onFetchPeerList={onFetchPeerList}
+        onRequestStockFetch={onRequestStockFetch}
+        onCreatePeerList={onCreatePeerList}
+      />
     </div>
   );
 }

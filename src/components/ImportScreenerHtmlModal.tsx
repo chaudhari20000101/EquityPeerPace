@@ -1,11 +1,4 @@
 import {
-  useEffect,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type DragEvent,
-} from 'react';
-import {
   AlertCircle,
   ExternalLink,
   FileCode2,
@@ -14,19 +7,11 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import type {
-  CompanyPeerData,
-  ImportScreenerHtmlResponse,
-  PeerFetchError,
-} from '../types/financial.ts';
-
-interface StagedHtmlFile {
-  id: string;
-  fileName: string;
-  sizeBytes: number;
-  ticker: string;
-  html: string;
-}
+import type { CompanyPeerData, PeerFetchError } from '../types/financial.ts';
+import {
+  formatHtmlFileSize,
+  useScreenerHtmlImport,
+} from '../hooks/useScreenerHtmlImport.ts';
 
 interface ImportScreenerHtmlModalProps {
   isOpen: boolean;
@@ -39,249 +24,32 @@ interface ImportScreenerHtmlModalProps {
   }) => void;
 }
 
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
-const VALID_TICKER_RE = /^[A-Z0-9&-]{1,20}$/;
-
-function sanitizeClientTicker(raw: string): string {
-  return raw
-    .trim()
-    .toUpperCase()
-    .replace(/\.(NS|BO)$/i, '')
-    .replace(/[^A-Z0-9&-]/g, '')
-    .slice(0, 20);
-}
-
-/**
- * Lightweight client-side heuristic solely to pre-fill the editable Ticker input
- * before server-side Cheerio validation. Never executes or injects HTML into the DOM.
- */
-function guessTickerFromScreenerHtml(html: string, fileName: string, fallbackTicker?: string | null): string {
-  if (fallbackTicker) {
-    const clean = sanitizeClientTicker(fallbackTicker);
-    if (clean) return clean;
-  }
-
-  // 1. Canonical or og:url /company/<SYMBOL>/
-  const canonicalMatch = html.match(/screener\.in\/company\/([A-Za-z0-9&-]{1,20})\//i);
-  if (canonicalMatch && !/^\d+$/.test(canonicalMatch[1])) {
-    const clean = sanitizeClientTicker(canonicalMatch[1]);
-    if (clean) return clean;
-  }
-
-  // 2. NSE: SYMBOL text
-  const nseMatch = html.match(/\bNSE:\s*([A-Za-z0-9&-]{1,20})\b/i);
-  if (nseMatch) {
-    const clean = sanitizeClientTicker(nseMatch[1]);
-    if (clean) return clean;
-  }
-
-  // 3. Filename stem (e.g. TRENT.html or V2RETAIL_consolidated.html)
-  const stem = fileName.replace(/\.(html?|xhtml)$/i, '').trim();
-  const firstToken = stem.split(/[\s_().]+/)[0] || '';
-  const cleanStem = sanitizeClientTicker(firstToken);
-  if (
-    cleanStem.length >= 2 &&
-    !/^(SCREENER|COMPANY|INDEX|PAGE|WWW|HTTPS?)$/i.test(cleanStem)
-  ) {
-    return cleanStem;
-  }
-
-  return '';
-}
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
 export function ImportScreenerHtmlModal({
   isOpen,
   targetTicker,
   onClose,
   onImportSuccess,
 }: ImportScreenerHtmlModalProps) {
-  const [stagedFiles, setStagedFiles] = useState<StagedHtmlFile[]>([]);
-  const [fetchYahooPrices, setFetchYahooPrices] = useState<boolean>(true);
-  const [isDragging, setIsDragging] = useState<boolean>(false);
-  const [isImporting, setIsImporting] = useState<boolean>(false);
-  const [localError, setLocalError] = useState<string | null>(null);
-  const [serverErrors, setServerErrors] = useState<PeerFetchError[]>([]);
-
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    setStagedFiles([]);
-    setFetchYahooPrices(true);
-    setIsDragging(false);
-    setIsImporting(false);
-    setLocalError(null);
-    setServerErrors([]);
-  }, [isOpen, targetTicker]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isImporting) onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, isImporting, onClose]);
+  const {
+    stagedFiles,
+    fetchYahooPrices,
+    setFetchYahooPrices,
+    isDragging,
+    setIsDragging,
+    isImporting,
+    localError,
+    serverErrors,
+    fileInputRef,
+    safeTargetTicker,
+    screenerTargetUrl,
+    handleFileChange,
+    handleDrop,
+    handleTickerEdit,
+    handleRemoveStaged,
+    handleSubmitImport,
+  } = useScreenerHtmlImport({ isOpen, targetTicker, onClose, onImportSuccess });
 
   if (!isOpen) return null;
-
-  const safeTargetTicker = targetTicker ? sanitizeClientTicker(targetTicker) : '';
-  const screenerTargetUrl = safeTargetTicker
-    ? `https://www.screener.in/company/${encodeURIComponent(safeTargetTicker)}/consolidated/`
-    : 'https://www.screener.in/';
-
-  const ingestFileList = async (files: FileList | File[]) => {
-    setLocalError(null);
-    setServerErrors([]);
-
-    const incoming = Array.from(files);
-    if (incoming.length === 0) return;
-
-    const nextStaged: StagedHtmlFile[] = [];
-    const rejectedMessages: string[] = [];
-
-    for (let i = 0; i < incoming.length; i++) {
-      const file = incoming[i];
-      if (!/\.(html?|xhtml)$/i.test(file.name) && file.type !== 'text/html') {
-        rejectedMessages.push(`"${file.name}" is not an .html or .htm file.`);
-        continue;
-      }
-      if (file.size > MAX_FILE_BYTES) {
-        rejectedMessages.push(
-          `"${file.name}" (${formatFileSize(file.size)}) exceeds the 5 MB cap. Save as "Webpage, HTML Only".`,
-        );
-        continue;
-      }
-      if (file.size === 0) {
-        rejectedMessages.push(`"${file.name}" is empty.`);
-        continue;
-      }
-
-      try {
-        const htmlText = await file.text();
-        // If modal was opened for a specific failed stock and this is the first file, default to that ticker
-        const fallback =
-          safeTargetTicker && stagedFiles.length === 0 && nextStaged.length === 0
-            ? safeTargetTicker
-            : null;
-        const guessed = guessTickerFromScreenerHtml(htmlText, file.name, fallback);
-        nextStaged.push({
-          id: `${Date.now()}-${i}-${Math.random().toString(36).slice(2, 7)}`,
-          fileName: file.name,
-          sizeBytes: file.size,
-          ticker: guessed,
-          html: htmlText,
-        });
-      } catch {
-        rejectedMessages.push(`Could not read "${file.name}".`);
-      }
-    }
-
-    if (rejectedMessages.length > 0) {
-      setLocalError(rejectedMessages.join(' '));
-    }
-
-    if (nextStaged.length > 0) {
-      setStagedFiles((prev) => [...prev, ...nextStaged]);
-    }
-  };
-
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) {
-      void ingestFileList(e.target.files);
-      e.target.value = '';
-    }
-  };
-
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setIsDragging(false);
-    if (e.dataTransfer.files) {
-      void ingestFileList(e.dataTransfer.files);
-    }
-  };
-
-  const handleTickerEdit = (id: string, value: string) => {
-    setStagedFiles((prev) =>
-      prev.map((item) =>
-        item.id === id ? { ...item, ticker: value.toUpperCase().replace(/[^A-Z0-9&-]/g, '').slice(0, 20) } : item,
-      ),
-    );
-  };
-
-  const handleRemoveStaged = (id: string) => {
-    setStagedFiles((prev) => prev.filter((item) => item.id !== id));
-    setLocalError(null);
-  };
-
-  const handleSubmitImport = async () => {
-    if (stagedFiles.length === 0 || isImporting) return;
-
-    // Validate all staged tickers before sending
-    const invalidFile = stagedFiles.find(
-      (f) => f.ticker.trim().length > 0 && !VALID_TICKER_RE.test(f.ticker.trim()),
-    );
-    if (invalidFile) {
-      setLocalError(
-        `Invalid ticker "${invalidFile.ticker}" for "${invalidFile.fileName}". Use standard NSE/BSE symbols (e.g., TRENT).`,
-      );
-      return;
-    }
-
-    setIsImporting(true);
-    setLocalError(null);
-    setServerErrors([]);
-
-    try {
-      const res = await fetch('/api/peers/import-html', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          files: stagedFiles.map((f) => ({
-            fileName: f.fileName,
-            ticker: f.ticker.trim() || undefined,
-            html: f.html,
-          })),
-          fetchYahooPrices,
-          range: '5y',
-        }),
-      });
-
-      const payload = (await res.json()) as ImportScreenerHtmlResponse & { error?: string };
-      if (!res.ok) {
-        setLocalError(payload.error || `HTML import failed (HTTP ${res.status}).`);
-        setIsImporting(false);
-        return;
-      }
-
-      const importedPeers = Array.isArray(payload.peers) ? payload.peers : [];
-      const warnings = Array.isArray(payload.warnings) ? payload.warnings : [];
-      const errors = Array.isArray(payload.errors) ? payload.errors : [];
-
-      if (importedPeers.length === 0) {
-        setServerErrors(errors);
-        if (errors.length === 0) {
-          setLocalError('No valid Screener.in company financials were parsed from the uploaded file(s).');
-        }
-        setIsImporting(false);
-        return;
-      }
-
-      onImportSuccess({ peers: importedPeers, warnings, errors });
-      onClose();
-    } catch (err) {
-      setLocalError(
-        err instanceof Error ? err.message : 'Network error importing saved Screener.in HTML.',
-      );
-      setIsImporting(false);
-    }
-  };
 
   return (
     <div
@@ -292,7 +60,6 @@ export function ImportScreenerHtmlModal({
       data-testid="import-html-modal"
     >
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
-        {/* Header */}
         <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
           <div className="space-y-1">
             <h2
@@ -313,15 +80,13 @@ export function ImportScreenerHtmlModal({
             onClick={onClose}
             disabled={isImporting}
             aria-label="Close modal"
-            className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 rounded-md transition-colors cursor-pointer disabled:opacity-50"
+            className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 rounded-md transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        {/* Body */}
         <div className="p-5 space-y-4 overflow-y-auto">
-          {/* Concise 2-step how-to */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
             <div>
               <span className="font-semibold text-slate-800 dark:text-slate-200">How to save:</span> Open the company
@@ -333,14 +98,13 @@ export function ImportScreenerHtmlModal({
               href={screenerTargetUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
             >
               <span>{safeTargetTicker ? `Open ${safeTargetTicker} on Screener` : 'Open Screener.in'}</span>
               <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
             </a>
           </div>
 
-          {/* Drag & drop / File picker zone */}
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -376,14 +140,13 @@ export function ImportScreenerHtmlModal({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={isImporting}
-              className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50"
+              className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               <FileCode2 className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Choose HTML File(s)</span>
             </button>
           </div>
 
-          {/* Staged Files List */}
           {stagedFiles.length > 0 && (
             <div className="border border-slate-200 dark:border-slate-700 rounded-md divide-y divide-slate-200 dark:divide-slate-700 overflow-hidden">
               <div className="px-3 py-2 bg-slate-50 dark:bg-slate-800/70 flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-300">
@@ -400,7 +163,7 @@ export function ImportScreenerHtmlModal({
                       {item.fileName}
                     </div>
                     <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                      {formatFileSize(item.sizeBytes)}
+                      {formatHtmlFileSize(item.sizeBytes)}
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -421,7 +184,7 @@ export function ImportScreenerHtmlModal({
                       onClick={() => handleRemoveStaged(item.id)}
                       disabled={isImporting}
                       aria-label={`Remove ${item.fileName}`}
-                      className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 rounded transition-colors cursor-pointer disabled:opacity-50"
+                      className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 rounded transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
@@ -431,7 +194,6 @@ export function ImportScreenerHtmlModal({
             </div>
           )}
 
-          {/* Yahoo Finance Price History Option */}
           <label className="flex items-start gap-2.5 pt-1 cursor-pointer select-none">
             <input
               type="checkbox"
@@ -450,7 +212,6 @@ export function ImportScreenerHtmlModal({
             </span>
           </label>
 
-          {/* Local / Server Error Alerts */}
           {(localError || serverErrors.length > 0) && (
             <div
               role="alert"
@@ -474,8 +235,7 @@ export function ImportScreenerHtmlModal({
           )}
         </div>
 
-        {/* Footer */}
-        <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+        <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <span className="text-xs text-slate-500 dark:text-slate-400">
             Parsed safely on server · 1st-level Screener statements only
           </span>
@@ -484,7 +244,7 @@ export function ImportScreenerHtmlModal({
               type="button"
               onClick={onClose}
               disabled={isImporting}
-              className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50"
+              className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               Cancel
             </button>
@@ -493,7 +253,7 @@ export function ImportScreenerHtmlModal({
               onClick={() => void handleSubmitImport()}
               disabled={stagedFiles.length === 0 || isImporting}
               data-testid="confirm-import-html-btn"
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 dark:bg-blue-600 hover:bg-blue-800 dark:hover:bg-blue-500 disabled:bg-slate-300 dark:disabled:bg-slate-800 disabled:text-slate-500 dark:disabled:text-slate-500 rounded-md transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 dark:bg-blue-600 hover:bg-blue-800 dark:hover:bg-blue-500 disabled:bg-slate-300 dark:disabled:bg-slate-800 disabled:text-slate-500 dark:disabled:text-slate-500 rounded-md transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               {isImporting ? (
                 <>

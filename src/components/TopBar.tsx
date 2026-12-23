@@ -11,6 +11,7 @@ import {
   Home,
   StickyNote,
   TrendingUp,
+  Keyboard,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
@@ -19,6 +20,7 @@ import type { AdminAuthStatus } from '../types/financial.ts';
 interface TopBarProps {
   onExtractAllGuidance: () => void;
   onOpenDocs: () => void;
+  onOpenShortcuts?: () => void;
   onOpenFeedback: () => void;
   onOpenAdminModal: () => void;
   onGoHome: () => void;
@@ -49,6 +51,7 @@ const STUDY_SECTION_LINKS: {
 export function TopBar({
   onExtractAllGuidance,
   onOpenDocs,
+  onOpenShortcuts,
   onOpenFeedback,
   onOpenAdminModal,
   onGoHome,
@@ -284,6 +287,19 @@ export function TopBar({
               </span>
             )}
           </button>
+
+          {onOpenShortcuts && (
+            <button
+              type="button"
+              onClick={onOpenShortcuts}
+              data-testid="topbar-shortcuts-btn"
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts (?)"
+              className="hidden sm:inline-flex items-center justify-center h-9 w-9 text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-md transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
+            >
+              <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
 
           <button
             type="button"

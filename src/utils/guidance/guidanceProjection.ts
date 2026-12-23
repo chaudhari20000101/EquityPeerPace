@@ -1,7 +1,6 @@
 import type {
   CompanyPeerData,
   ForwardValuationHorizon,
-  ForwardValuationRange,
   GuidancePeriodEntry,
   GuidanceRevisionDirection,
   ManagementGuidance,
@@ -18,13 +17,14 @@ import {
 import {
   ROUND1,
   ROUND2,
-  normalizeGuidanceRange,
   recomputeRevisionDirections,
 } from './guidanceMeta.ts';
+import { resolveEntryToAbsoluteRange } from './guidanceScoring.ts';
 import {
-  resolveEntryToAbsoluteRange,
-  resolveGuidancePeriodDate,
-} from './guidanceScoring.ts';
+  buildLegacyForwardEntries,
+  computeForwardValuationHorizon,
+} from './guidanceProjectionHelpers.ts';
+import { resolveProjectedNetProfitAndEps } from './guidanceProjectionMath.ts';
 
 /**
  * Generates up to 3 forward fiscal year Projected columns for the Screener Profit & Loss table
@@ -65,75 +65,11 @@ export function computeProjectedColumnsFromGuidance(
 
   // Backward compatibility: if no structured yearly entries exist, check top-level targets
   if (horizonMap.size === 0) {
-    const t = guidance.targets;
-    const hasAnyTarget =
-      t.salesGrowthPct !== null ||
-      t.opmPct !== null ||
-      t.netProfitGrowthPct !== null ||
-      t.epsTarget !== null;
-    if (!hasAnyTarget) return [];
-
-    const fallbackDate = resolveGuidancePeriodDate(guidance.horizonLabel || 'FY27E', 'yearly');
-    const syntheticEntries: GuidancePeriodEntry[] = [];
-    if (t.salesGrowthPct !== null) {
-      syntheticEntries.push({
-        id: 'legacy-sales',
-        metric: 'sales',
-        frequency: 'yearly',
-        periodLabel: guidance.horizonLabel || 'FY27E',
-        periodEndDate: fallbackDate,
-        valueType: 'growth_pct',
-        currentRange: normalizeGuidanceRange(t.salesGrowthPct, t.salesGrowthPct),
-        isHistorical: false,
-        derivedFromDriverIds: [],
-        revisions: [],
-      });
-    }
-    if (t.opmPct !== null) {
-      syntheticEntries.push({
-        id: 'legacy-opm',
-        metric: 'opm',
-        frequency: 'yearly',
-        periodLabel: guidance.horizonLabel || 'FY27E',
-        periodEndDate: fallbackDate,
-        valueType: 'margin_pct',
-        currentRange: normalizeGuidanceRange(t.opmPct, t.opmPct),
-        isHistorical: false,
-        derivedFromDriverIds: [],
-        revisions: [],
-      });
-    }
-    if (t.netProfitGrowthPct !== null) {
-      syntheticEntries.push({
-        id: 'legacy-pat',
-        metric: 'net_profit',
-        frequency: 'yearly',
-        periodLabel: guidance.horizonLabel || 'FY27E',
-        periodEndDate: fallbackDate,
-        valueType: 'growth_pct',
-        currentRange: normalizeGuidanceRange(t.netProfitGrowthPct, t.netProfitGrowthPct),
-        isHistorical: false,
-        derivedFromDriverIds: [],
-        revisions: [],
-      });
-    }
-    if (t.epsTarget !== null) {
-      syntheticEntries.push({
-        id: 'legacy-eps',
-        metric: 'eps',
-        frequency: 'yearly',
-        periodLabel: guidance.horizonLabel || 'FY27E',
-        periodEndDate: fallbackDate,
-        valueType: 'eps_inr',
-        currentRange: normalizeGuidanceRange(t.epsTarget, t.epsTarget),
-        isHistorical: false,
-        derivedFromDriverIds: [],
-        revisions: [],
-      });
-    }
-    horizonMap.set(guidance.horizonLabel || 'FY27E', {
-      periodEndDate: fallbackDate,
-      entries: syntheticEntries,
+    const legacy = buildLegacyForwardEntries(guidance);
+    if (!legacy) return [];
+    horizonMap.set(legacy.horizonLabel, {
+      periodEndDate: legacy.periodEndDate,
+      entries: legacy.entries,
     });
   }
 
@@ -289,86 +225,17 @@ export function computeProjectedColumnsFromGuidance(
       };
     }
 
-    // 4) Net Profit Range
-    let netProfit: ProjectedRangeValue = emptyRange();
-    if (patEntry) {
-      if (patEntry.valueType === 'growth_pct' && prevNpRange.mid !== null) {
-        const baseL = prevNpRange.low ?? prevNpRange.mid;
-        const baseH = prevNpRange.high ?? prevNpRange.mid;
-        netProfit = {
-          low: Math.round(baseL * (1 + patEntry.currentRange.low / 100)),
-          mid: Math.round(prevNpRange.mid * (1 + patEntry.currentRange.mid / 100)),
-          high: Math.round(baseH * (1 + patEntry.currentRange.high / 100)),
-        };
-      } else {
-        const resolved = resolveEntryToAbsoluteRange(peer, patEntry, allEntries);
-        if (resolved) {
-          netProfit = {
-            low: Math.round(resolved.low),
-            mid: Math.round(resolved.mid),
-            high: Math.round(resolved.high),
-          };
-        }
-      }
-    } else if (
-      prevNpRange.mid !== null &&
-      prevOpRange.mid !== null &&
-      prevOpRange.mid > 0 &&
-      operatingProfit.mid !== null
-    ) {
-      const ratioL =
-        operatingProfit.low !== null && prevOpRange.low && prevOpRange.low > 0
-          ? operatingProfit.low / prevOpRange.low
-          : operatingProfit.mid / prevOpRange.mid;
-      const ratioM = operatingProfit.mid / prevOpRange.mid;
-      const ratioH =
-        operatingProfit.high !== null && prevOpRange.high && prevOpRange.high > 0
-          ? operatingProfit.high / prevOpRange.high
-          : operatingProfit.mid / prevOpRange.mid;
-      netProfit = {
-        low: Math.round((prevNpRange.low ?? prevNpRange.mid) * ratioL),
-        mid: Math.round(prevNpRange.mid * ratioM),
-        high: Math.round((prevNpRange.high ?? prevNpRange.mid) * ratioH),
-      };
-    }
-
-    // 5) EPS Range
-    let eps: ProjectedRangeValue = emptyRange();
-    if (epsEntry) {
-      if (epsEntry.valueType === 'growth_pct' && prevEpsRange.mid !== null) {
-        eps = {
-          low: ROUND2((prevEpsRange.low ?? prevEpsRange.mid) * (1 + epsEntry.currentRange.low / 100)),
-          mid: ROUND2(prevEpsRange.mid * (1 + epsEntry.currentRange.mid / 100)),
-          high: ROUND2((prevEpsRange.high ?? prevEpsRange.mid) * (1 + epsEntry.currentRange.high / 100)),
-        };
-      } else {
-        const resolved = resolveEntryToAbsoluteRange(peer, epsEntry, allEntries);
-        if (resolved) {
-          eps = {
-            low: ROUND2(resolved.low),
-            mid: ROUND2(resolved.mid),
-            high: ROUND2(resolved.high),
-          };
-        }
-      }
-    } else if (
-      prevEpsRange.mid !== null &&
-      prevNpRange.mid !== null &&
-      prevNpRange.mid !== 0 &&
-      netProfit.mid !== null
-    ) {
-      eps = {
-        low:
-          netProfit.low !== null
-            ? ROUND2((prevEpsRange.low ?? prevEpsRange.mid) * (netProfit.low / (prevNpRange.low || prevNpRange.mid)))
-            : null,
-        mid: ROUND2(prevEpsRange.mid * (netProfit.mid / prevNpRange.mid)),
-        high:
-          netProfit.high !== null
-            ? ROUND2((prevEpsRange.high ?? prevEpsRange.mid) * (netProfit.high / (prevNpRange.high || prevNpRange.mid)))
-            : null,
-      };
-    }
+    // 4) & 5) Net Profit and EPS Ranges
+    const { netProfit, eps } = resolveProjectedNetProfitAndEps({
+      peer,
+      allEntries,
+      patEntry,
+      epsEntry,
+      prevOpRange,
+      prevNpRange,
+      prevEpsRange,
+      operatingProfit,
+    });
 
     // Latest revision direction across this horizon's entries (preferring non-initial raised/lowered updates)
     const entryDirections = [salesEntry, ebitdaEntry, patEntry, opmEntry, epsEntry]
@@ -447,103 +314,18 @@ export function computePeerForwardValuation(
     };
   }
 
-  const normalizeMultipleRange = (
-    rawA: number | null,
-    rawMid: number | null,
-    rawB: number | null,
-    maxValid: number,
-  ): ForwardValuationRange | null => {
-    if (rawMid === null || !Number.isFinite(rawMid) || rawMid <= 0 || rawMid > maxValid) {
-      return null;
-    }
-    const candidates = [rawA, rawMid, rawB].filter(
-      (v): v is number => v !== null && Number.isFinite(v) && v > 0 && v <= maxValid,
-    );
-    const low = ROUND2(Math.min(...candidates, rawMid));
-    const high = ROUND2(Math.max(...candidates, rawMid));
-    return {
-      low,
-      mid: ROUND2(rawMid),
-      high,
-    };
-  };
-
   const allEntries = guidance?.entries ?? [];
-  const horizons: ForwardValuationHorizon[] = cols.map((col) => {
-    // 1) Forward P/E: prefer Price / Guided EPS; fallback to Market Cap / Guided PAT
-    let forwardPe: ForwardValuationRange | null = null;
-    let peBasis = '';
-
-    if (currentPrice !== null && col.eps.mid !== null && col.eps.mid > 0.05) {
-      const midPe = currentPrice / col.eps.mid;
-      const fromHighEps =
-        col.eps.high !== null && col.eps.high > 0.05 ? currentPrice / col.eps.high : midPe;
-      const fromLowEps =
-        col.eps.low !== null && col.eps.low > 0.05 ? currentPrice / col.eps.low : midPe;
-      forwardPe = normalizeMultipleRange(fromHighEps, midPe, fromLowEps, 500);
-      if (forwardPe) {
-        peBasis = `CMP ₹${ROUND1(currentPrice)} ÷ ${col.horizonLabel} EPS ₹${ROUND1(col.eps.mid)}`;
-      }
-    } else if (mcapCr !== null && col.netProfit.mid !== null && col.netProfit.mid > 0.5) {
-      const midPe = mcapCr / col.netProfit.mid;
-      const fromHighPat =
-        col.netProfit.high !== null && col.netProfit.high > 0.5
-          ? mcapCr / col.netProfit.high
-          : midPe;
-      const fromLowPat =
-        col.netProfit.low !== null && col.netProfit.low > 0.5
-          ? mcapCr / col.netProfit.low
-          : midPe;
-      forwardPe = normalizeMultipleRange(fromHighPat, midPe, fromLowPat, 500);
-      if (forwardPe) {
-        peBasis = `MCap ₹${Math.round(mcapCr)} Cr ÷ ${col.horizonLabel} PAT ₹${Math.round(col.netProfit.mid)} Cr`;
-      }
-    }
-
-    // 2) Forward EV/EBITDA (non-bank peers only)
-    let forwardEvEbitda: ForwardValuationRange | null = null;
-    let evBasis = '';
-
-    if (!isBank && mcapCr !== null && col.operatingProfit.mid !== null && col.operatingProfit.mid > 0) {
-      // Check if management guided borrowings for this horizon; else use latest borrowings
-      const debtEntry = allEntries.find(
-        (e) =>
-          !e.isHistorical &&
-          e.metric === 'borrowings' &&
-          e.periodLabel.toLowerCase() === col.horizonLabel.toLowerCase(),
-      );
-      const resolvedDebt = debtEntry
-        ? resolveEntryToAbsoluteRange(peer, debtEntry, allEntries)?.mid ?? latestBorrowings ?? 0
-        : latestBorrowings ?? 0;
-      const horizonEv = Math.max(0, mcapCr + Math.max(0, resolvedDebt));
-      const midEv = horizonEv / col.operatingProfit.mid;
-      const fromHighEbitda =
-        col.operatingProfit.high !== null && col.operatingProfit.high > 0
-          ? horizonEv / col.operatingProfit.high
-          : midEv;
-      const fromLowEbitda =
-        col.operatingProfit.low !== null && col.operatingProfit.low > 0
-          ? horizonEv / col.operatingProfit.low
-          : midEv;
-      forwardEvEbitda = normalizeMultipleRange(fromHighEbitda, midEv, fromLowEbitda, 250);
-      if (forwardEvEbitda) {
-        evBasis = `EV ₹${Math.round(horizonEv)} Cr ÷ ${col.horizonLabel} EBITDA ₹${Math.round(col.operatingProfit.mid)} Cr`;
-      }
-    }
-
-    const basisNote = [peBasis, evBasis].filter(Boolean).join(' · ') || col.basisNote;
-
-    return {
-      horizonLabel: col.horizonLabel,
-      periodEndDate: col.periodEndDate,
-      forwardPe,
-      forwardEvEbitda,
-      projectedEpsMid: col.eps.mid,
-      projectedNetProfitMid: col.netProfit.mid,
-      projectedEbitdaMid: col.operatingProfit.mid,
-      basisNote,
-    };
-  });
+  const horizons: ForwardValuationHorizon[] = cols.map((col) =>
+    computeForwardValuationHorizon({
+      peer,
+      col,
+      allEntries,
+      isBank,
+      mcapCr,
+      currentPrice,
+      latestBorrowings,
+    }),
+  );
 
   const primaryHorizon =
     horizons.find((h) => h.forwardPe !== null || h.forwardEvEbitda !== null) ?? horizons[0] ?? null;

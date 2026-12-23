@@ -1,7 +1,7 @@
 # EquityPeerPace — Design Specification (DS)
 
 **Document ID:** EPP-DS-001  
-**Version:** 3.1  
+**Version:** 4.5  
 **Product:** EquityPeerPace  
 **Stack:** React 19, TypeScript, Vite, Tailwind CSS v4, Recharts 3, D3.js 7, jsPDF, Express.js, Model Context Protocol (`@modelcontextprotocol/sdk`), Drizzle ORM + libSQL (SQLite / Turso), Firebase Auth & Firestore, Cheerio
 
@@ -18,25 +18,29 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 │  TopBar (Home · Notes+Badge · Screener) ──► Home / Notes / Screener        │
 │  MobileBottomBar (sticky <md: Home · Charts · Matrix · Notes / Screener)   │
 │  SectionJumpBar (sticky top-14, live counts, scroll-spy, expand/collapse)  │
-│  App.tsx + useThesisNotesSync + appWorkspaceHelpers (Lazy modals & PDFs)   │
-│             + AuthContext (firebaseConfig.ts env + public defaults)        │
-│             + AdminAccessModal (Session, Passcode/Google Owner, Inbox)     │
-│             + CommunityFeedbackModal (Login-gated Submit / Roadmap / Queue)│
+│  App.tsx (321) + hooks/ (useAppController · useMetricSelectorController ·  │
+│    useMultiPaneController 218 · useGuidanceEntryForm 215 ·                 │
+│    usePeerDirectoryController 213 · useWorkspaceImportExport 386 →         │
+│    importExportHelpers 111 + dynamic htmlSnapshotExport)                   │
+│             + AuthContext (firebaseConfig.ts env + public defaults)          │
+│             + AdminAccessModal (admin/* · Inbox/Session) + adminAuth 338   │
+│               → server/admin/adminTokenHelpers 132                         │
+│             + CommunityFeedbackModal (273 → feedback/* · Submit/Map/Queue)   │
 │             + ThemeContext + DocumentationModal (/docs/*.md via React AST) │
 │                                                                            │
-│  GlobalNotesHub (Lazy cross-basket KPI · Filters · Editor · CSV · PDF)     │
-│  GuidanceScreenerHub (Lazy · GET /api/guidance/screener · Raised/High-Hit) │
-│  PeerStudyLauncher ◄──► Cloud & Local Persistence Layer                    │
+│  GlobalNotesHub (269 → notesHub/* · KPI · Filters · Editor · CSV · PDF)    │
+│  GuidanceScreenerHub (397 → screener/* · Lazy FundamentalScreenerView)     │
+│  PeerStudyLauncher (553 → launcher/*) ◄──► Cloud & Local Persistence Layer   │
 │  ├── PeerGroupDirectory (250+ lists · Table/Cards · Sector Rail · A–Z)     │
-│  └── PeerBasketBar (Searchable Quick Switcher · Scrollable 1+ Stock Tray)  │
+│  └── PeerBasketBar (323 → peerBasket/* · Quick Switcher · 1+ Stock Tray)   │
 │                         ├── Shared Server Hydration (/api/workspace/bootstrap)
 │                         ├── Firebase Auth + Firestore (6 Collections:        │
 │                         │   /users, /userSettings, /peerLists, /admins,      │
 │                         │   /userResearch/{uid}, .../theses/{tickerId})      │
 │                         ├── IndexedDB v2 (equitypeerpace-local-db)         │
-│                         ├── localStorage (guidance + 7 v1 mirror/pref keys)  │
+│                         ├── localStorage (guidance + 10 v1 mirror/pref keys) │
 │                         ├── Portable Workspace .json (schemaVersion: 2)    │
-│                         ├── Read-Only HTML Snapshot (Share HTML)           │
+│                         ├── Read-Only HTML Snapshot (htmlSnapshot/*)         │
 │                         └── Vector PDF Reports (Charts/Guidance/Scenarios/Memo)
 │                                                                            │
 │  Analytical Views (Pure Derived Logic in src/utils/*.ts)                   │
@@ -45,10 +49,14 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 │   ├── utils/guidance.ts (64) → guidance/ (guidanceMeta 426 ·               │
 │   │   guidanceScoring 927 · guidanceProjection 560 ·                       │
 │   │   guidanceChartOverlays 723 · guidanceStorage 516)                     │
+│   ├── utils/htmlSnapshotExport.ts (22) → htmlSnapshot/ (7 modules)         │
+│   ├── utils/guidancePrompt.ts (28) → guidancePrompt/ (5 modules)           │
 │   ├── MultiPaneCharts (Bands · Custom Formulas · Layouts · Events · PDF)   │
 │   │   └── charts/ (PaneVerticalScrollbar · ChartTooltipContent ·           │
 │   │       ChartLayoutsPopover · ChartLegendToolbar · ChartPaneCard)        │
-│   ├── hooks/ (useChartPaneActions · useGuidanceCrudHandlers · useThesisNotesSync) │
+│   ├── hooks/ (usePeerDataLoader · useGuidanceFetchActions ·                │
+│   │   useWorkspacePersistence · useChartPaneActions ·                      │
+│   │   useGuidanceCrudHandlers · usePeerListHandlers · useThesisNotesSync)  │
 │   ├── AppModals (8 lazy modals) · FundamentalScreenerView                  │
 │   ├── PeerComparisonMatrix (7 Tabs: Metrics|Scatter|Scenarios|Rel|Cash|Memo|r)
 │   │    ├── Metrics Table + Heatmap + Conviction Badges + 28-Col CSV Export │
@@ -59,9 +67,9 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 │   │    ├── CashConversionPanel (CFO/FCF/CCC Table + Bar + Trend + CSV)     │
 │   │    ├── ThesisMemoPanel (Lazy · Quick-Fill Targets · Filters · PDF)     │
 │   │    └── PriceCorrelationMatrix (D3 v7 + d3-transition · Clustering)     │
-│   ├── GuidanceSection (Cards/Scorecard + Heatmap + Drift + 10-Sector LLM)  │
-│   ├── ScreenerMarketExplorerModal (~188 Industries + Range Filters)        │
-│   └── ScreenerTables (Abs / YoY % / QoQ % + pp deltas + CSV + 3Y Proj P&L) │
+│   ├── GuidanceSection (397 → guidance/* · Heatmap · Drift · LLM 510)       │
+│   ├── ScreenerMarketExplorerModal (396 → screenerMarket/* · Range Filters) │
+│   └── ScreenerTables (405 → screener/* · Abs/YoY/QoQ · Std/Compact · CSV)  │
 └───────────────────────────────┬────────────────────────────────────────────┘
                                 │ REST JSON + Admin Bearer / Streamable HTTP MCP
                                 ▼
@@ -69,11 +77,14 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 │                  Express Server + Drizzle ORM (Port 3000)                  │
 │  • Shared DB (server/db/): Local SQLite (./data/equitypeerpace.db)         │
 │    or Turso Cloud (TURSO_DATABASE_URL + TURSO_AUTH_TOKEN)                  │
+│    repository.ts (412) → repo/ (feedback · guidance · mappers · stock/mkt) │
 │  • Admin & MCP Auth (server/adminAuth.ts, server/mcp/auth.ts):             │
 │    Firebase Google JWKS · Scrypt Token · Timing-Safe MCP_API_KEY           │
 │  • MCP Server (server/mcp/): /mcp Streamable HTTP · /api/mcp/info · stdio  │
-│    (27 Tools · 5 Resources & Templates · 3 Research Prompts)               │
-│  • Upstream Engines: Screener Parser · Yahoo→Moneycontrol→Groww · Gemini   │
+│    createMcpServer.ts (35) + registerReadTools (9) + registerWriteTools (9)│
+│    + focused registrar/shared modules (27 Tools · 5 Resources · 3 Prompts) │
+│  • Upstream Engines: Screener Parser (252 → tableParser 344) ·             │
+│    Yahoo→Moneycontrol→Groww · Gemini                                       │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -126,6 +137,8 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
   - `equitypeerpace.thesis.v1` — Per-stock conviction, stance, price targets, and thesis/catalyst/risk notes (`researchThesis.ts`).
   - `equitypeerpace.promptPrefs.v1` — External LLM sector template archetype, horizon, derivation, and custom focus preferences (`ExternalLlmPromptModal.tsx`).
   - `equitypeerpace.llmAutoAdvance.v1` — Toggle preference (default `1` / ON) controlling auto-advance to the next unguided peer after single-stock JSON import (`ExternalLlmPromptModal.tsx`).
+  - `equitypeerpace.statementDensity.v1` — Financial statement row density preference (`comfortable` / `Std` vs. `compact` / `Compact`, `ScreenerTables.tsx`).
+  - `equitypeerpace.recentStudies.v1` — Local-only history of up to 8 recently opened studies (`recentStudies.ts`, `useRecentStudies.ts`, `RecentStudiesStrip.tsx`).
 - **Portable Workspace Snapshot (`schemaVersion: 2`):** `{ app: "EquityPeerPace", schemaVersion: 2, exportedAt, activeTickers, peers, guidanceByTicker, savedPeerLists }`, maintaining full backward compatibility with v1 and legacy `PeerPace` exports.
 
 ---
@@ -226,10 +239,99 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 - **v2.8 Modular Extraction:** Reduced `src/App.tsx` (`4,406` → `3,766` lines) via `useChartPaneActions.ts` (306 lines), `useGuidanceCrudHandlers.ts` (361 lines), and `AppModals.tsx` (371 lines); reduced `src/components/MultiPaneCharts.tsx` (`2,387` → `1,897` lines) via `charts/PaneVerticalScrollbar.tsx` (143 lines) and `charts/ChartTooltipContent.tsx` (372 lines).
 - **v2.9 Modular Extraction:** Reduced `src/components/GuidanceSection.tsx` (`2,336` → `1,184` lines) via `src/components/guidance/` (`guidanceDisplay.ts` 178 lines, `GuidanceSnapshotsPanel.tsx` 83 lines, `GuidanceEntryForm.tsx` 616 lines, `GuidanceDriverForm.tsx` 322 lines, `GuidanceRevisionMatrixTab.tsx` 127 lines); reduced `server.ts` (`1,798` → `1,013` lines) via `server/routes/` (`guidanceRoutes.ts` 273 lines, `marketAndListsRoutes.ts` 279 lines, `feedbackRoutes.ts` 323 lines); reduced `src/App.tsx` (`3,766` → `3,497` lines) via `src/hooks/usePeerListHandlers.ts` (416 lines).
 - **v3.0 Modular Extraction:** Reduced `src/components/PeerGroupDirectory.tsx` (`2,035` → `756` lines) via `src/components/peerDirectory/` (`peerDirectoryHelpers.ts` 90 lines, `PeerDirectoryEmptyStates.tsx` 92 lines, `PeerDirectoryPagination.tsx` 131 lines, `PeerDirectoryCardsView.tsx` 520 lines, `PeerDirectoryTableView.tsx` 693 lines); reduced `src/components/MultiPaneCharts.tsx` (`1,897` → `723` lines) via `src/components/charts/` (`ChartLayoutsPopover.tsx` 162 lines, `ChartLegendToolbar.tsx` 184 lines, `ChartPaneCard.tsx` 1,045 lines).
+- **v3.2 Modular Extraction:**
+  - Reduced `src/App.tsx` (`3,498` → `1,511` lines) via `src/hooks/` (`usePeerDataLoader.ts` 1,262, `useGuidanceFetchActions.ts` 306, `useWorkspacePersistence.ts` 1,031).
+  - Converted `src/utils/htmlSnapshotExport.ts` (`22`-line barrel) → `src/utils/htmlSnapshot/` (`snapshotBody.ts` 106, `snapshotClientCharts.ts` 912, `snapshotClientSections.ts` 851, `snapshotHtml.ts` 43, `snapshotPayload.ts` 318, `snapshotStyles.ts` 552, `snapshotTypes.ts` 199).
+  - Converted `src/utils/guidancePrompt.ts` (`28`-line barrel) → `src/utils/guidancePrompt/` (`promptBuilder.ts` 339, `promptCoercers.ts` 271, `promptParser.ts` 824, `promptTypes.ts` 114, `sectorProfiles.ts` 328).
+  - Reduced `server/mcp/createMcpServer.ts` (`35`-line assembler) → `server/mcp/` (`mcpShared.ts` 216, `registerMarketAndWorkspaceTools.ts` 403, `registerReadTools.ts` 891, `registerResourcesAndPrompts.ts` 311, `registerWriteTools.ts` 560).
+  - Reduced `server/db/repository.ts` (`412`-line delegating `WorkspaceRepository`) → `server/db/repo/` (`feedbackRepo.ts` 408, `guidanceRepo.ts` 220, `rowMappers.ts` 133, `stockAndMarketRepo.ts` 415).
+  - Reduced `src/components/ScreenerMarketExplorerModal.tsx` (`1,481` → `663` lines) → `src/components/screenerMarket/` (`MarketCompaniesTable.tsx` 660, `MarketIndustrySidebar.tsx` 179, `MarketSelectionTray.tsx` 117, `marketExplorerUtils.ts` 53).
+  - Reduced `src/components/PeerBasketBar.tsx` (`1,322` → `323` lines) → `src/components/peerBasket/` (`ActiveBasketChips.tsx` 421, `BasketAnalyticalControls.tsx` 251, `BasketStatusBanners.tsx` 239, `StudyQuickSwitcher.tsx` 331).
+- **v3.3 Modular Extraction & Accessibility/Performance Polish:**
+  - Reduced `src/components/CommunityFeedbackModal.tsx` (`1,287` → `642` lines) → `src/components/feedback/` (`feedbackModalUtils.ts` 41, `FeedbackSubmitTab.tsx` 428, `FeedbackRoadmapTab.tsx` 222, `FeedbackStockQueueTab.tsx` 216).
+  - Reduced `src/components/AdminAccessModal.tsx` (`1,052` → `530` lines) → `src/components/admin/` (`adminModalUtils.ts` 28, `AdminInboxTab.tsx` 382, `AdminSessionTab.tsx` 276).
+  - Reduced `src/utils/guidancePdfExport.ts` (`1,210` → `195` lines) → `src/utils/guidancePdf/` (`pdfFormatHelpers.ts` 154, `pdfExecutiveSections.ts` 400, `pdfAuditSections.ts` 611).
+  - Reduced `src/components/ExternalLlmPromptModal.tsx` (`1,055` → `510` lines) → `src/components/llmPrompt/` (`llmPromptPrefs.ts` 70, `LlmPromptLeftPanel.tsx` 356, `LlmPromptRightPanel.tsx` 285).
+  - Reduced `src/components/GlobalNotesHub.tsx` (`1,015` → `269` lines) → `src/components/notesHub/` (`notesHubHelpers.ts` 32, `NotesHubHeader.tsx` 222, `NotesHubKpiAndControls.tsx` 153, `NotesHubRowsList.tsx` 293, `NotesHubEditorPanel.tsx` 275).
+  - Reduced `src/components/GuidanceSection.tsx` (`1,184` → `630` lines) → added `src/components/guidance/` (`GuidanceHeaderBar.tsx` 342, `GuidanceRangesTableTab.tsx` 299, `GuidanceDriversTab.tsx` 122).
+  - Reduced `src/hooks/usePeerDataLoader.ts` (`1,262` → `434` lines) → `src/hooks/peerData/` (`peerLoaderHelpers.ts` 145, `usePeerHydration.ts` 107, `usePeerBatchActions.ts` 440, `useGranularPeerRefetch.ts` 325).
+  - Reduced `src/hooks/useWorkspacePersistence.ts` (`1,031` → `604` lines) → `src/hooks/workspacePersistence/` (`persistenceHelpers.ts` 122, `useWorkspaceCloudSync.ts` 282, `useWorkspaceBootstrap.ts` 275).
+  - Applied `React.memo`, `useMemo`/`useCallback` stability, `role="dialog"` + `aria-modal="true"` + backdrop/`Escape` close, `role="group"` + `aria-pressed` toggles, `aria-expanded` triggers, keyboard Enter/Space row selection, and `aria-live="polite"` status announcements across refactored modals, `GlobalNotesHub`, `GuidanceSection`, and `PeerComparisonMatrix`.
+- **v3.4 Modular Extraction, Keyboard Shortcuts Help Modal & Table Accessibility Polish:**
+  - Trimmed `src/App.tsx` (`1,467` lines) by extracting `src/components/workspace/` (`ActiveStudyWorkspace.tsx` 240, `WorkspaceFooter.tsx` 74 including `StudyLoadingSkeleton` with `role="status"` + `aria-live="polite"` + `aria-busy="true"`), wiring `TopBar.tsx` (348) and lazy-loaded `KeyboardShortcutsModal.tsx` (123) inside `AppModals.tsx` (387).
+  - Added pure keyboard shortcut engine `src/utils/keyboardShortcuts.ts` (90) + `keyboardShortcuts.test.ts` (86, 4 tests) supporting global `?` help toggle, `1`–`4` study section jumps, and input/contentEditable/modifier suppression.
+  - Split `src/components/charts/ChartPaneCard.tsx` (556) → `ChartPaneHeader.tsx` (316) and `ChartPaneLines.tsx` (346, pure Recharts direct-child render functions with keyboard-accessible guidance markers).
+  - Split `src/components/PeerComparisonMatrix.tsx` (434) → `src/components/peerMatrix/` (`PeerMatrixTabs.tsx` 85 with WAI-ARIA roving `tabIndex` + `ArrowLeft`/`ArrowRight`/`Home`/`End`, `PeerMatrixMetricsTable.tsx` 481 with `sr-only` caption and `scope="col"`).
+  - Split `src/components/ThesisMemoPanel.tsx` (202) → `src/components/thesisMemo/` (`ThesisTrackerList.tsx` 401 with `sr-only` caption, `scope="col"`, and Enter/Space row selection, `ThesisMemoEditor.tsx` 339).
+  - Split `src/components/FundamentalScreenerView.tsx` (376) → `src/components/fundamentalScreener/` (`FundamentalScreenerToolbar.tsx` 322, `FundamentalScreenerResults.tsx` 415 with `sr-only` caption, `scope="col"`, and sortable `aria-sort` headers).
+  - Split `src/components/SharedCachedStocksTable.tsx` (491) → `src/components/cachedStocks/` (`CachedStocksHeaderRow.tsx` 391 with `scope="col"` & `aria-sort`, `CachedStocksPagination.tsx` 162).
+  - Split `src/utils/valuation/valuationSeries.ts` (518) → `valuationMultiples.ts` (437) and `peerRadarSeries.ts` (160); split `src/utils/valuation/metricSpecs.ts` (587) → `metricSpecCatalog.ts` (424) while keeping the `valuation.ts` barrel unchanged.
+- **v3.5 Modular Extraction, Domain Types & Quick-Open Recent Studies Strip:**
+  - Trimmed `src/App.tsx` (`1,455` lines) by extracting `src/hooks/useAppUiState.ts` (116) and `src/hooks/useRecentStudies.ts` (46), backed by pure utility `src/utils/recentStudies.ts` (145) + `recentStudies.test.ts` (92, 4 tests) persisting up to 8 deduplicated studies in `localStorage` (`equitypeerpace.recentStudies.v1`).
+  - Split `src/types/financial.ts` (5-line barrel) → `marketData.ts` (134), `guidance.ts` (390), `charts.ts` (222), and `workspace.ts` (222).
+  - Split `src/utils/valuationScenarios.ts` (4-line barrel) → `valuationScenarios/` (`scatterQuadrant.ts` 403, `scenarioModels.ts` 341, `chartEventMarkers.ts` 204); split `src/utils/guidance/guidanceScoring.ts` (3-line barrel) → `guidanceEvaluation.ts` (447) and `guidanceAnalytics.ts` (437).
+  - Split `src/utils/pdfChartExport.ts` (255) → `pdfChart/` (`pdfChartHelpers.ts` 191, `pdfChartPaneRenderer.ts` 440); split `src/utils/htmlSnapshot/snapshotClientCharts.ts` (439) → `snapshotClientCore.ts` (236) and `snapshotClientControls.ts` (218); split `src/utils/guidancePrompt/promptParser.ts` (283) → `promptJsonExtract.ts` (285) and `promptEntryNormalizer.ts` (378).
+  - Split `server/mcp/registerReadTools.ts` (9-line assembler) → `readToolsStocks.ts` (404) and `readToolsAnalytics.ts` (508); split `server/yahooFinance.ts` (236) → `yahoo/` (`priceNormalize.ts` 360, `fallbackFeeds.ts` 239).
+  - Split `src/components/MetricSelectorDropdown.tsx` (515) → `charts/` (`metricSelectorPosition.ts` 121, `MetricGuideCard.tsx` 44, `MetricSelectorMenu.tsx` 269); split `src/components/GuidanceTrailDrawer.tsx` (402) → `guidance/` (`guidanceTrailHelpers.ts` 91, `GuidanceRevisionForm.tsx` 407).
+  - Split `src/components/PeerStudyLauncher.tsx` (553) → `launcher/` (`RecentStudiesStrip.tsx` 126, `PeerListEditorForm.tsx` 199, `StarterTemplatesSection.tsx` 211); split `src/components/ScreenerTables.tsx` (405) → `screener/` (`ScreenerDataTableCard.tsx` 361).
+- **v3.6 Modular Extraction, EPS CAGR (3Y/5Y) Pane & Keyboard Accessibility Polish:**
+  - Added **3Y vs. 5Y EPS CAGR Comparison Pane**: pure utility `src/utils/epsCagrComparison.ts` (282) + `epsCagrComparison.test.ts` (4 tests) and `src/components/charts/EpsCagrComparisonPane.tsx` (449, grouped Recharts `BarChart` at `#chart-pane-eps-cagr`, minimize toggle, sort modes `basket` / `cagr3y_desc` / `cagr5y_desc` / `accel_desc`, median lines & badges, click-to-focus, keyboard-accessible summary table, omitted notes, CSV export, and `focus-visible` outlines), mounted in `MultiPaneCharts.tsx` with `PaneJumpStrip.tsx` jump pill (`jump-eps-cagr-btn`).
+  - Trimmed `server.ts` (`1,013` → `310` lines) via `server/httpHelpers.ts` (39), `server/routes/peerAndStockRoutes.ts` (618), and `server/routes/mcpHttpRoutes.ts` (106); split `server/guidanceService.ts` (`666` → `429` lines) via `server/guidance/guidanceCoercers.ts` (218, `guidanceCoercers.test.ts` 4 tests) and `server/guidance/guidancePromptBuilder.ts` (53).
+  - Split `src/utils/htmlSnapshot/snapshotClientSections.ts` (`851` → `5` lines) → `snapshotClientMatrix.ts` (203), `snapshotClientGuidance.ts` (414), and `snapshotClientFinancials.ts` (236).
+  - Split `src/utils/localWorkspaceDb.ts` (`798` → `429` lines) → `src/utils/localWorkspace/idbCore.ts` (244) and `src/utils/localWorkspace/workspaceSnapshotIo.ts` (180, `workspaceSnapshotIo.test.ts` 3 tests).
+  - Split `src/utils/guidance/guidanceChartOverlays.ts` (`723` → `231` lines) → `guidanceOverlayAnchors.ts` (390, `guidanceOverlayAnchors.test.ts` 2 tests); split `src/utils/metricGuides.ts` (`624` → `130` lines) → `src/utils/metricGuides/coreMetricGuides.ts` (225) and `extendedMetricGuides.ts` (279).
+  - Split `src/context/AuthContext.tsx` (`761` → `235` lines) → `src/context/auth/` (`authTypes.ts` 88, `useAuthSubscriptions.ts` 323, `authMutations.ts` 249); split `src/components/DocumentationModal.tsx` (`736` → `273` lines) → `src/components/docs/` (`markdownParser.ts` 263, `MarkdownRenderer.tsx` 217, `DocsSidebarOutline.tsx` 44) with `aria-live="polite"` search hit count and `focus-visible` outlines.
+  - Split `src/components/MultiPaneCharts.tsx` (`761` → `602` lines) → `src/components/charts/` (`MultiPaneHeader.tsx` 164, `PaneJumpStrip.tsx` 63) and `src/hooks/useChartVerticalZoom.ts` (79); split `src/components/PeerGroupDirectory.tsx` (`756` → `487` lines) → `src/components/peerDirectory/` (`DirectoryFilterToolbar.tsx` 296, `DirectorySectorSidebar.tsx` 110) with `aria-live="polite"` result summary and `focus-visible` outlines.
+  - Trimmed `src/App.tsx` (`1,455` → `1,382` lines) via `src/hooks/useAppKeyboardShortcuts.ts` (43) and `src/hooks/useWorkspaceAdminSession.ts` (107).
+- **v3.7 Modular Extraction, Revenue & PAT CAGR (3Y/5Y) Pane & Mobile/Chart Accessibility Polish:**
+  - Added **3Y vs. 5Y Revenue & PAT CAGR Comparison Pane**: pure utility `src/utils/fundamentalCagrComparison.ts` (316) + `fundamentalCagrComparison.test.ts` (4 tests) and `src/components/charts/FundamentalCagrComparisonPane.tsx` (558, grouped Recharts `BarChart` at `#chart-pane-rev-pat-cagr`, `Revenue | PAT` switcher, bank `Interest Earned` support, TTM skip, non-positive base handling, minimize toggle, sort modes, median lines & badges, click-to-focus, keyboard-accessible summary table, and formula-safe CSV export), mounted in `MultiPaneCharts.tsx` with `PaneJumpStrip.tsx` jump pill (`jump-rev-pat-cagr-btn`).
+  - Trimmed `src/App.tsx` (`1,382` → `1,133` lines) via `src/hooks/useAppBasketActions.ts` (396, extracting basket add/remove/clear, study open, missing-ticker fetch, local/admin peer list upsert, and Notes Hub ticker open handlers).
+  - Split `src/components/peerDirectory/PeerDirectoryTableView.tsx` (`693` → `423` lines) → `PeerDirectoryRowActions.tsx` (358); split `src/components/screenerMarket/MarketCompaniesTable.tsx` (`660` → `500` lines) → `MarketFilterToolbar.tsx` (236).
+  - Split `src/components/PriceCorrelationMatrix.tsx` (`645` → `523` lines) → `src/components/correlation/` (`CorrelationInsightsPanel.tsx` 118, `CorrelationLegendBar.tsx` 41); split `src/components/GuidanceScorecardMatrix.tsx` (`608` → `428` lines) → `src/components/guidance/` (`scorecardStyles.ts` 109, `ScorecardFilterBar.tsx` 135).
+  - Split `src/components/ScreenerMarketExplorerModal.tsx` (`663` → `396` lines) → `src/hooks/useScreenerMarketData.ts` (237) and `src/components/screenerMarket/MarketExplorerHeader.tsx` (148); split `src/components/guidance/GuidanceEntryForm.tsx` (`616` → `492` lines) → `GuidanceAttributionFields.tsx` (198, with `focus-visible` outlines and mobile touch heights).
+  - Split `server/routes/peerAndStockRoutes.ts` (`618` → `347` lines) → `server/routes/stockImportRoutes.ts` (289, extracting `/api/db/import-local`, `/api/peers/import-html`, and `/api/peer/import-price-csv`); split `src/utils/guidancePdf/pdfAuditSections.ts` (`611` → `326` lines) → `pdfArchiveAndFooterSections.ts` (303, re-exported for backward compatibility).
+  - Split `src/components/CommunityFeedbackModal.tsx` (`642` → `273` lines) → `src/hooks/useCommunityFeedbackData.ts` (402) and `src/components/feedback/FeedbackModalHeader.tsx` (127); split `src/components/GuidanceSection.tsx` (`630` → `397` lines) → `src/hooks/useGuidanceSectionState.ts` (292) and `src/components/guidance/GuidanceCommentaryFooter.tsx` (45).
+  - Added `src/utils/splitHelpersV37.test.ts` (4 tests covering extracted `scorecardStyles.ts` and `guidancePdf/pdfFormatHelpers.ts`) plus `focus-visible` outlines and mobile touch-target polish across extracted modals, tabs, and guidance forms.
+- **v3.8 Modular Extraction, Valuation Percentile Strip, Lazy Loading & Test Coverage:**
+  - Added **Valuation Percentile Strip** (`src/components/peerMatrix/ValuationPercentileStrip.tsx`, 191 lines) mounted in `PeerComparisonMatrix.tsx` directly above `PeerMatrixTabs`, rendering the focal ticker vs. peer count and up to 6 clickable percentile chips (`P/E`, `EV/EBITDA`, `Fwd P/E`, `Fwd EV/EB`, `OPM`, `ROCE`) with tier labels, tooltips, `focus-visible` outlines, and 1-click tab jumps.
+  - Trimmed `src/App.tsx` (`1,133` → `885` lines) via `src/hooks/useAppWorkspaceDerived.ts` (184), `src/components/workspace/WorkspaceMainViews.tsx` (243), `src/hooks/useAppNavigation.ts` (169), and `src/components/workspace/WorkspaceBottomChrome.tsx` (65), plus inline deduplication of repeated modal callbacks.
+  - Split `src/components/MultiPaneCharts.tsx` (`611` → `483` lines) via `src/hooks/useMultiPaneData.ts` (258) and lazy-loaded `CustomFormulaModal`, `EpsCagrComparisonPane`, and `FundamentalCagrComparisonPane` via `React.lazy` + `<Suspense>`.
+  - Split `src/lib/firebasePayloads.ts` (`627` → `342` lines) via `src/lib/firebaseResearchPayloads.ts` (296, re-exported for backward compatibility); split `src/hooks/useWorkspacePersistence.ts` (`604` → `267` lines) via `src/hooks/workspacePersistence/useWorkspaceImportExport.ts` (474).
+  - Split `src/components/ScenarioValuationTable.tsx` (`597` → `350` lines) via `src/utils/scenarioPdfExport.ts` (100) and `src/components/scenarios/ScenarioTableRow.tsx` (200, with `h-7 sm:h-6` mobile inputs, `aria-label` reset, and `focus-visible` rings); split `src/components/ValuationGrowthScatter.tsx` (`564` → `454` lines) via `src/components/scatter/ScatterTooltipCard.tsx` (88) and `ScatterQuadrantSidebar.tsx` (97, `aria-pressed` & `focus-visible:ring-inset`).
+  - Split `src/components/GuidanceScreenerHub.tsx` (`590` → `397` lines, lazy-loading `FundamentalScreenerView` via `React.lazy` + `<Suspense>` with `role="status"`/`aria-live="polite"`) via `src/components/screener/GuidanceScreenerResults.tsx` (241, mobile cards & desktop `sr-only` caption table); split `src/utils/peerListCatalog.ts` (`598` → `367` lines) via `src/utils/peerListCatalogSearch.ts` (256, re-exported for compatibility).
+  - Split `server/screenerParser.ts` (`577` → `252` lines) via `server/screener/screenerTableParser.ts` (344, re-exported cleanly); split `server/mcp/registerWriteTools.ts` (`560` → `9`-line assembler) via `server/mcp/writeToolsStocks.ts` (338) and `server/mcp/writeToolsCommunity.ts` (234).
+  - Added 3 unit test suites (16 new tests): `src/utils/formatters.test.ts`, `src/utils/appWorkspaceHelpers.test.ts`, and `src/lib/firebasePayloads.test.ts` (bringing the suite to **46 files / 212 passing tests**).
+- **v3.9 Modular Cleanup, Vendor Bundle Splitting & Unit Test Expansion:**
+  - Trimmed `src/App.tsx` (`885` → `719` lines) via `src/hooks/useAppWorkspaceState.ts` (173), `src/components/workspace/WorkspaceTopChrome.tsx` (181), and grouped `auth`/`ws`/`ui` hook objects.
+  - Split `src/utils/valuation/metricSpecs.ts` (`587` → `213` lines) via `src/utils/valuation/coreMetricSpecs.ts` (377); split `src/utils/chartEnhancements.ts` (`563` → `229` lines) via `src/utils/chartFormulaParser.ts` (346, re-exported for backward compatibility); split `src/utils/guidance/guidanceProjection.ts` (`560` → `410` lines) via `src/utils/guidance/guidanceProjectionHelpers.ts` (193).
+  - Split `src/components/charts/FundamentalCagrComparisonPane.tsx` (`558` → `396` lines) via `FundamentalCagrDetails.tsx` (204, `sr-only` caption, `scope="col"`, `aria-pressed`, `focus-visible` ring, `py-2 sm:py-1.5` mobile touch height); split `src/components/charts/ChartPaneCard.tsx` (`556` → `440` lines) via `ChartPaneSubParts.tsx` (195).
+  - Split `src/components/PeerStudyLauncher.tsx` (`553` → `331` lines) via `src/hooks/usePeerListEditor.ts` (172) and `src/components/launcher/LauncherGalleryBanners.tsx` (139); split `src/components/RelativeValuationChart.tsx` (`540` → `310` lines) via `src/components/relativeValuation/RelativeValuationParts.tsx` (351, `aria-pressed`, `focus-visible` rings, `h-8 sm:h-7` mobile touch targets).
+  - Split `src/components/AdminAccessModal.tsx` (`530` → `315` lines, arrow-key tab navigation & `focus-visible` rings) via `src/hooks/useAdminInbox.ts` (277); split `src/components/GuidanceReliabilityHeatmap.tsx` (`528` → `266` lines, re-exporting `PeerGuidanceSummaryCard`) via `src/components/guidance/guidanceHeatmapStyles.ts` (165) and `PeerGuidanceSummaryCard.tsx` (105).
+  - Added `build.rollupOptions.output.manualChunks` in `vite.config.ts` isolating `vendor-lucide`, `vendor-d3`, `vendor-jspdf`, `vendor-recharts`, and `vendor-firebase` while retaining existing `React.lazy` tab splitting across `PeerComparisonMatrix`, `MultiPaneCharts`, and `GuidanceScreenerHub`.
+  - Added 6 unit test suites (19 new tests): `server/httpHelpers.test.ts`, `src/utils/scenarioPdfExport.test.ts`, `src/utils/researchThesisPdf.test.ts`, `src/utils/peerListCatalogSearch.test.ts`, `src/utils/chartFormulaParser.test.ts`, and `src/utils/guidanceProjectionHelpers.test.ts` (bringing the suite to **52 files / 231 passing tests**).
+- **v4.0 Shareholding Pattern Trend Pane, Lazy Loading & Final 500+ Line Splits:**
+  - Added **Shareholding Pattern Promoter & FII/DII Trend Pane**: pure extractor `src/utils/shareholdingTrend.ts` (280, computing `institutional = FII + DII` totals, 1Q/4Q `pp` deltas, aligned peer series, and formula-safe CSV export), `src/components/charts/ShareholdingTrendDetails.tsx` (224, tooltips + accessible summary table with `sr-only` caption & `scope="col"`), and lazy-loaded `src/components/charts/ShareholdingTrendPane.tsx` (312, `#chart-pane-shareholding`, `Peer Trend | Composition`, category toggles, minimize/expand, CSV export) wired into `MultiPaneCharts.tsx` and `PaneJumpStrip.tsx` (`jump-shareholding-btn`).
+  - Trimmed `src/App.tsx` (`719` → `320` lines) via `src/hooks/useAppController.ts` (374) and split `src/utils/htmlSnapshot/snapshotStyles.ts` (`4` lines) via `snapshotBaseStyles.ts` (292) & `snapshotSectionStyles.ts` (261).
+  - Split `src/utils/priceCorrelationMatrix.ts` (`384` lines) via `src/utils/correlationCellStyles.ts` (154) and `src/components/PriceCorrelationMatrix.tsx` (`214` lines) via `src/components/correlation/useCorrelationMatrixD3.ts` (335, `h-8 sm:h-7` mobile touch targets & `focus-visible` rings).
+  - Split `src/components/peerDirectory/PeerDirectoryCardsView.tsx` (`368` lines) via `PeerDirectoryCardActions.tsx` (212) and `src/components/CashConversionPanel.tsx` (`354` lines, `sr-only` caption, `aria-sort`, `h-8 sm:h-7` CSV button) via `src/components/cashConversion/CashConversionCharts.tsx` (197).
+  - Split `src/components/ImportScreenerHtmlModal.tsx` (`277` lines) via `src/hooks/useScreenerHtmlImport.ts` (292) and `src/components/ExternalLlmPromptModal.tsx` (`168` lines) via `src/hooks/useExternalLlmPrompt.ts` (385).
+  - Split `src/utils/guidance/guidanceStorage.ts` (`247` lines) via `src/utils/guidance/guidanceMerge.ts` (280), `src/utils/valuation/valuationSeries.ts` (`378` lines) via `src/utils/valuation/availableMetrics.ts` (157), and `server/mcp/readToolsAnalytics.ts` (`390` lines) via `server/mcp/readToolsAnalyticsGuidance.ts` (137).
+  - Added route- and section-level `React.lazy` + `<Suspense>` (`role="status"` / `aria-live="polite"`) splitting for `PeerStudyLauncher` (in `WorkspaceMainViews.tsx`), `ActiveStudyWorkspace` (in `App.tsx`), and `MultiPaneCharts` / `PeerComparisonMatrix` / `GuidanceSection` / `ScreenerTables` (in `ActiveStudyWorkspace.tsx`), shrinking the main `index-*.js` entry bundle from **`1,335.26 kB` (`324.71 kB` gzip)** down to **`785.13 kB` (`216.42 kB` gzip)** (`-41.2%` raw / `-33.4%` gzip).
+  - Added 4 unit test suites (17 new tests): `src/utils/shareholdingTrend.test.ts` (5), `src/utils/correlationCellStyles.test.ts` (3), `server/mcp/mcpShared.test.ts` (7), and `server/guidancePromptBuilder.test.ts` (2), bringing the suite to **56 files / 248 passing tests**.
+- **v4.4 Modular Splits, Firebase Chunk Split, Chart Render Optimization & A11y Polish:**
+  - Split 11 remaining 410–424 line modules into focused companions (every target trimmed to 232–353 lines): `ScreenerTables.tsx` (`232`) + `screener/ScreenerControlsBar.tsx`, `GuidanceSection.tsx` (`315`) + `guidance/GuidanceWorkbenchChrome.tsx`, `usePeerListHandlers.ts` (`319`) + `peerListHandlersHelpers.ts`, `FundamentalScreenerResults.tsx` (`305`) + `FundamentalScreenerMobileCards.tsx`, `stockAndMarketRepo.ts` (`341`) + `marketCacheRepo.ts`, `snapshotClientGuidance.ts` (`299`) + `snapshotClientGuidanceDrift.ts`, `GuidanceDriftChart.tsx` (`317`) + `guidance/GuidanceDriftTooltip.tsx`, `repository.ts` (`252`) + `workspaceMetaRepo.ts`, `screenerMarket.ts` (`270`) + `screener/screenerMarketDirectory.ts`, `guidanceProjection.ts` (`342`) + `guidance/guidanceProjectionMath.ts`, and `TimelineZoomBar.tsx` (`353`) + `charts/TimelineZoomControls.tsx`.
+  - Split `firebase/firestore` (`@firebase/firestore`) into `vendor-firebase-firestore` (`415.79 kB` / `121.66 kB` gzip) and remaining Firebase modules into `vendor-firebase-core` (`148.91 kB` / `48.35 kB` gzip) inside `vite.config.ts`, eliminating Vite's last >500 kB chunk warning.
+  - Optimized chart rendering in `ChartPanePlotSurface.tsx` and `ChartPaneLines.tsx` by memoizing `tickersWithActualDots` and `tickersWithGuidMarkers` Sets from visible window `data` and passing `dot={false}` for series with zero dots/markers in the active window.
+  - Added `Home`/`End` keyboard jump support to `TimelineZoomBar` zoom sliders and audited mobile touch targets (`h-9 sm:h-8`, `h-8 sm:h-7`, `p-1.5 sm:p-1`), `role="region"` ARIA labels, and `focus-visible` rings across `ScreenerTables`, `GuidanceSection`, `FundamentalScreenerResults`, `GuidanceDriftChart`, and `TimelineZoomBar`.
+  - Added 3 unit test suites (`18` new tests): `src/utils/guidanceProjection.test.ts`, `server/screenerMarketDirectory.test.ts`, and `server/adminTokenHelpers.test.ts`, bringing the suite to **67 files / 296 passing tests**.
+- **v4.5 Modular Splits, Mobile Touch-Target/Focus Polish & Unit Test Expansion:**
+  - Split 11 remaining 400–408 line modules into focused companions (trimmed to `224–355` lines): `server/db/repo/feedbackRepo.ts` (`252`) + `feedbackAdminRepo.ts` (`174`), `src/components/guidance/GuidanceRevisionForm.tsx` (`268`) + `GuidanceRevisionAttributionFields.tsx` (`208`), `src/hooks/useMetricSelectorController.ts` (`338`) + `useMetricInfoPopover.ts` (`98`), `src/utils/valuation/tableHelpers.ts` (`286`) + `peerBaselineHelpers.ts` (`129`), `server/mcp/readToolsStocks.ts` (`286`) + `readToolsMetrics.ts` (`138`), `server/mcp/registerMarketAndWorkspaceTools.ts` (`196`) + `registerWorkspaceTools.ts` (`222`), `src/utils/valuationScenarios/scatterQuadrant.ts` (`293`) + `scatterMetricValue.ts` (`117`), `src/hooks/useCommunityFeedbackData.ts` (`355`) + `communityFeedbackApi.ts` (`85`), `src/components/GuidanceTrailDrawer.tsx` (`235`) + `guidance/GuidanceTrailTimeline.tsx` (`195`), `src/components/thesisMemo/ThesisTrackerList.tsx` (`282`) + `ThesisTrackerHeader.tsx` (`159`), and `src/utils/guidancePdf/pdfExecutiveSections.ts` (`224`) + `pdfExecutiveBanner.ts` (`187`).
+  - Hardened mobile touch targets (`h-9 sm:h-8`, `h-8 sm:h-7`, `h-7 sm:h-6`, `p-2 sm:p-1.5`), `aria-pressed` states, and `focus-visible` keyboard rings across `GuidanceRevisionForm`, `GuidanceTrailDrawer`, and `ThesisTrackerList`.
+  - Added 3 unit test suites (`17` new tests): `src/utils/cachedStocksModel.test.ts`, `src/utils/guidanceMerge.test.ts`, and `src/utils/guidancePromptParser.test.ts`, bringing the suite to **70 files / 313 passing tests**.
 
 ### 4.9 Research Thesis Memo & Screener Growth Engine (`src/utils/researchThesis.ts`)
 - **Thesis & Conviction Tracker (`ThesisMemoPanel.tsx`):** Manages `conviction`, `stance`, Buy Zone / Exit Target `%` distances to CMP, structured notes (`Core Thesis`, `Key Catalysts`, `Key Risks`), basket CSV export, one-page A4 `jsPDF` Research Memo export (`equitypeerpace-memo-<ticker>.pdf`), and per-ticker Firestore sync (`/userResearch/{uid}/theses/{tickerId}` via `sanitizeTickerDocId`).
-- **Screener YoY / QoQ Growth Calculator (`ScreenerTables.tsx`):** Computes exact-month quarterly YoY, sequential QoQ, and annual TTM-vs-prior-FY deltas, returns percentage-point (`pp`) differences for `%` rows, maps zero-base division to `NM`, and exports active table CSVs matching the displayed mode.
+- **Screener YoY / QoQ Growth & Density Toggle (`ScreenerTables.tsx`, `405` lines → `screener/ScreenerDataTableCard.tsx`):** Computes exact-month quarterly YoY, sequential QoQ, and annual TTM-vs-prior-FY deltas, returns percentage-point (`pp`) differences for `%` rows, maps zero-base division to `NM`, provides a persisted **Std / Compact** row-density toggle (`StatementDensity = 'comfortable' | 'compact'`, `equitypeerpace.statementDensity.v1`, exposing `data-density` on `<table>`), and exports active table CSVs matching the displayed mode.
 
 ### 4.10 Relative Valuation Ratio Engine (`src/utils/relativeValuation.ts`, `RelativeValuationChart.tsx`)
 - Reuses `computeValuationSeriesForPeer` across `val_q_pe`, `val_q_ev_ebitda`, `val_q_pb`, and `val_q_mcap_sales` with active `reportingLagDays`.

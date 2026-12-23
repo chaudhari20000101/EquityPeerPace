@@ -13,25 +13,22 @@ import {
   YAxis,
   ZAxis,
 } from 'recharts';
-import { Check, Download } from 'lucide-react';
 import type {
   CompanyPeerData,
   GuidanceCredibilitySummary,
   ManagementGuidance,
 } from '../types/financial.ts';
-import {
-  formatCrores,
-  formatCurrencyInr,
-  formatMultiple,
-  formatPercent,
-  getPeerColor,
-} from '../utils/formatters.ts';
+import { getPeerColor } from '../utils/formatters.ts';
 import { triggerCsvDownload } from '../utils/peerMatrixCsvExport.ts';
+import { ScatterTooltipCard } from './scatter/ScatterTooltipCard.tsx';
+import { ScatterQuadrantSidebar } from './scatter/ScatterQuadrantSidebar.tsx';
+import {
+  ScatterControlsBar,
+  ScatterMobilePresetStrip,
+} from './scatter/ScatterControlsBar.tsx';
 import {
   buildValuationGrowthScatter,
   generateScatterCsv,
-  SCATTER_METRIC_DEFS,
-  SCATTER_PRESETS,
   type ScatterMetricId,
   type ValuationGrowthScatterPoint,
 } from '../utils/valuationScenarios.ts';
@@ -110,6 +107,11 @@ export function ValuationGrowthScatter({
     window.setTimeout(() => setExported(false), 2000);
   };
 
+  const handleApplyPreset = (nextX: ScatterMetricId, nextY: ScatterMetricId) => {
+    setXMetric(nextX);
+    setYMetric(nextY);
+  };
+
   const quadrantTone = (q: ValuationGrowthScatterPoint['quadrant']) => {
     if (q === 'ideal') return 'text-emerald-700 dark:text-emerald-400';
     if (q === 'premium_growth') return 'text-blue-700 dark:text-blue-400';
@@ -136,123 +138,24 @@ export function ValuationGrowthScatter({
       className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md overflow-hidden"
       data-testid="valuation-growth-scatter-panel"
     >
-      {/* Controls Bar */}
-      <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5">
-            <label
-              htmlFor="scatter-x-select"
-              className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
-            >
-              X:
-            </label>
-            <select
-              id="scatter-x-select"
-              data-testid="scatter-x-select"
-              value={xMetric}
-              onChange={(e) => setXMetric(e.target.value as ScatterMetricId)}
-              className="h-7 px-2 text-xs font-medium bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-            >
-              {SCATTER_METRIC_DEFS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <label
-              htmlFor="scatter-y-select"
-              className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
-            >
-              Y:
-            </label>
-            <select
-              id="scatter-y-select"
-              data-testid="scatter-y-select"
-              value={yMetric}
-              onChange={(e) => setYMetric(e.target.value as ScatterMetricId)}
-              className="h-7 px-2 text-xs font-medium bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-            >
-              {SCATTER_METRIC_DEFS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="hidden xl:flex items-center gap-1 pl-2 ml-1 border-l border-slate-200 dark:border-slate-700">
-            {SCATTER_PRESETS.map((preset) => {
-              const active = preset.xMetric === xMetric && preset.yMetric === yMetric;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => {
-                    setXMetric(preset.xMetric);
-                    setYMetric(preset.yMetric);
-                  }}
-                  className={`h-7 px-2 text-[11px] font-medium rounded border transition-colors whitespace-nowrap cursor-pointer ${
-                    active
-                      ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-300 dark:border-blue-700'
-                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleExportCsv}
-          disabled={scatter.points.length === 0}
-          data-testid="export-scatter-csv-btn"
-          className="inline-flex items-center gap-1.5 h-7 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
-        >
-          {exported ? (
-            <>
-              <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>Exported</span>
-            </>
-          ) : (
-            <>
-              <Download className="w-3.5 h-3.5 text-slate-500" />
-              <span>CSV</span>
-            </>
-          )}
-        </button>
-      </div>
+      <ScatterControlsBar
+        xMetric={xMetric}
+        yMetric={yMetric}
+        hasPoints={scatter.points.length > 0}
+        exported={exported}
+        onChangeX={setXMetric}
+        onChangeY={setYMetric}
+        onApplyPreset={handleApplyPreset}
+        onExportCsv={handleExportCsv}
+      />
 
       {/* Main Content */}
       <div className="p-4">
-        {/* Compact Preset Strip for smaller viewports */}
-        <div className="flex xl:hidden flex-wrap items-center gap-1.5 mb-3">
-          {SCATTER_PRESETS.map((preset) => {
-            const active = preset.xMetric === xMetric && preset.yMetric === yMetric;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => {
-                  setXMetric(preset.xMetric);
-                  setYMetric(preset.yMetric);
-                }}
-                className={`h-6 px-2 text-[11px] font-medium rounded border transition-colors whitespace-nowrap cursor-pointer ${
-                  active
-                    ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-300 dark:border-blue-700'
-                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                {preset.label}
-              </button>
-            );
-          })}
-        </div>
+        <ScatterMobilePresetStrip
+          xMetric={xMetric}
+          yMetric={yMetric}
+          onApplyPreset={handleApplyPreset}
+        />
 
         {scatter.points.length === 0 ? (
           <div className="h-[340px] flex flex-col items-center justify-center text-center border border-dashed border-slate-200 dark:border-slate-800 rounded-md px-4">
@@ -263,11 +166,8 @@ export function ValuationGrowthScatter({
               Forward metrics require imported management guidance. Switch to{' '}
               <button
                 type="button"
-                onClick={() => {
-                  setXMetric('ttm_pe');
-                  setYMetric('sales_growth_yoy');
-                }}
-                className="text-blue-700 dark:text-blue-400 underline font-medium cursor-pointer"
+                onClick={() => handleApplyPreset('ttm_pe', 'sales_growth_yoy')}
+                className="text-blue-700 dark:text-blue-400 underline font-medium cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
                 P/E vs Sales YoY
               </button>{' '}
@@ -283,7 +183,11 @@ export function ValuationGrowthScatter({
                 <span>{scatter.quadrantLabels.topRight}</span>
               </div>
 
-              <div className="h-[370px] w-full border border-slate-100 dark:border-slate-800 rounded-md bg-slate-50/30 dark:bg-slate-950/30">
+              <div
+                className="h-[340px] sm:h-[370px] w-full border border-slate-100 dark:border-slate-800 rounded-md bg-slate-50/30 dark:bg-slate-950/30"
+                role="region"
+                aria-label="Valuation versus growth scatter chart"
+              >
                 <ResponsiveContainer width="100%" height="100%">
                   <ScatterChart margin={{ top: 20, right: 26, bottom: 26, left: 10 }}>
                     <CartesianGrid
@@ -380,70 +284,15 @@ export function ValuationGrowthScatter({
                         const pt = payload[0]?.payload as ValuationGrowthScatterPoint | undefined;
                         if (!pt) return null;
                         return (
-                          <div className="bg-white/98 dark:bg-slate-900/98 border border-slate-200 dark:border-slate-700 shadow-lg rounded-md px-3 py-2.5 text-xs min-w-[220px]">
-                            <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-100 dark:border-slate-800">
-                              <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
-                                {pt.ticker}
-                              </span>
-                              <span className={`text-[10px] font-semibold ${quadrantTone(pt.quadrant)}`}>
-                                {quadrantName(pt.quadrant)}
-                              </span>
-                            </div>
-                            <div className="space-y-1 font-mono tabular-nums text-[11px]">
-                              <div className="flex justify-between gap-4">
-                                <span className="font-sans text-slate-500 dark:text-slate-400">
-                                  {scatter.xDef.shortLabel}
-                                </span>
-                                <span className="font-semibold text-slate-900 dark:text-slate-100">
-                                  {formatAxisVal(pt.x, scatter.xDef.unit)}
-                                </span>
-                              </div>
-                              <div className="flex justify-between gap-4">
-                                <span className="font-sans text-slate-500 dark:text-slate-400">
-                                  {scatter.yDef.shortLabel}
-                                </span>
-                                <span className="font-semibold text-slate-900 dark:text-slate-100">
-                                  {formatAxisVal(pt.y, scatter.yDef.unit)}
-                                </span>
-                              </div>
-                              <div className="flex justify-between gap-4 pt-1 border-t border-slate-100 dark:border-slate-800">
-                                <span className="font-sans text-slate-500 dark:text-slate-400">CMP / Mkt Cap</span>
-                                <span className="text-slate-700 dark:text-slate-300">
-                                  {formatCurrencyInr(pt.cmp, 0)} · {formatCrores(pt.marketCapCr, 0)}
-                                </span>
-                              </div>
-                              {pt.fwdPe !== null && (
-                                <div className="flex justify-between gap-4">
-                                  <span className="font-sans text-slate-500 dark:text-slate-400">
-                                    Fwd P/E {pt.horizonLabel ? `(${pt.horizonLabel})` : ''}
-                                  </span>
-                                  <span className="text-slate-700 dark:text-slate-300">
-                                    {formatMultiple(pt.fwdPe, 1)}
-                                  </span>
-                                </div>
-                              )}
-                              {pt.fwdSalesGrowthPct !== null && (
-                                <div className="flex justify-between gap-4">
-                                  <span className="font-sans text-slate-500 dark:text-slate-400">
-                                    Guided Sales %
-                                  </span>
-                                  <span className="text-slate-700 dark:text-slate-300">
-                                    {formatPercent(pt.fwdSalesGrowthPct, 1, true)}
-                                  </span>
-                                </div>
-                              )}
-                              {pt.hitRatePct !== null && (
-                                <div className="flex justify-between gap-4">
-                                  <span className="font-sans text-slate-500 dark:text-slate-400">
-                                    Hit Rate
-                                  </span>
-                                  <span className="text-slate-700 dark:text-slate-300">
-                                    {pt.hitRatePct}%
-                                  </span>
-                                </div>
-                              )}
-                            </div>
-                          </div>
+                          <ScatterTooltipCard
+                            point={pt}
+                            xLabel={scatter.xDef.shortLabel}
+                            xUnit={scatter.xDef.unit}
+                            yLabel={scatter.yDef.shortLabel}
+                            yUnit={scatter.yDef.unit}
+                            quadrantLabel={quadrantName(pt.quadrant)}
+                            quadrantToneClass={quadrantTone(pt.quadrant)}
+                          />
                         );
                       }}
                     />
@@ -492,70 +341,17 @@ export function ValuationGrowthScatter({
               </div>
             </div>
 
-            {/* Right-side Summary Ranking Table */}
-            <div className="lg:col-span-4 border border-slate-200 dark:border-slate-800 rounded-md overflow-hidden">
-              <div className="px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                  Quadrant Breakdown
-                </span>
-                <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                  Bubble = Mkt Cap
-                </span>
-              </div>
-              <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[340px] overflow-y-auto">
-                {[...scatter.points]
-                  .sort((a, b) => {
-                    const rank = { ideal: 0, premium_growth: 1, cheap_slow: 2, caution: 3 };
-                    return rank[a.quadrant] - rank[b.quadrant];
-                  })
-                  .map((pt) => {
-                    const isFocal = focalTicker === pt.ticker;
-                    return (
-                      <button
-                        key={pt.ticker}
-                        type="button"
-                        onClick={() => onFocusPeer(pt.ticker)}
-                        className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                          isFocal
-                            ? 'bg-blue-50/70 dark:bg-blue-950/40'
-                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              className="w-2 h-2 rounded-full shrink-0"
-                              style={{ backgroundColor: getPeerColor(pt.peerIndex, isDark) }}
-                            />
-                            <span className="text-xs font-mono font-bold text-slate-900 dark:text-slate-100">
-                              {pt.ticker}
-                            </span>
-                          </div>
-                          <div className={`text-[10px] font-medium mt-0.5 truncate ${quadrantTone(pt.quadrant)}`}>
-                            {quadrantName(pt.quadrant)}
-                          </div>
-                        </div>
-                        <div className="text-right font-mono tabular-nums text-[11px] shrink-0">
-                          <div className="font-semibold text-slate-900 dark:text-slate-100">
-                            {formatAxisVal(pt.x, scatter.xDef.unit)} · {formatAxisVal(pt.y, scatter.yDef.unit)}
-                          </div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                            {formatCrores(pt.marketCapCr, 0)}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-              </div>
-              {scatter.omittedTickers.length > 0 && (
-                <div className="px-3 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-[10px] text-slate-500 dark:text-slate-400">
-                  Omitted (missing data):{' '}
-                  <span className="font-mono text-slate-700 dark:text-slate-300">
-                    {scatter.omittedTickers.join(', ')}
-                  </span>
-                </div>
-              )}
-            </div>
+            <ScatterQuadrantSidebar
+              points={scatter.points}
+              omittedTickers={scatter.omittedTickers}
+              xUnit={scatter.xDef.unit}
+              yUnit={scatter.yDef.unit}
+              focalTicker={focalTicker}
+              isDark={isDark}
+              onFocusPeer={onFocusPeer}
+              getQuadrantTone={quadrantTone}
+              getQuadrantName={quadrantName}
+            />
           </div>
         )}
       </div>

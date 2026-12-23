@@ -7,8 +7,8 @@ import type {
   SavedPeerList,
 } from '../types/financial.ts';
 import type { SaveMarketPeerListPayload } from '../components/ScreenerMarketExplorerModal.tsx';
-import { deletePeerListFromLocalDb } from '../utils/localWorkspaceDb.ts';
 import { canModifyPeerList, isAdminManagedPeerList } from '../utils/peerListPermissions.ts';
+import { buildNewPeerList, executeDeletePeerList } from './peerListHandlersHelpers.ts';
 
 interface AuthUserLike {
   uid: string;
@@ -92,44 +92,9 @@ export function usePeerListHandlers({
   handleOpenStudyList,
 }: UsePeerListHandlersParams) {
   const handleCreatePeerList = (input: CreatePeerListInput): SavedPeerList | null => {
-    const cleanTickers = Array.from(new Set(input.tickers));
-    const cleanName = input.name.trim().slice(0, 140);
-    if (!cleanName || cleanTickers.length === 0) return null;
-
-    const now = new Date().toISOString();
-    const visibility: PeerListVisibility = input.visibility === 'private' ? 'private' : 'public';
-    const listId = `list-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const newList: SavedPeerList = {
-      id: listId,
-      name: cleanName,
-      tickers: cleanTickers,
-      ...(input.sectorTag?.trim() ? { sectorTag: input.sectorTag.trim().slice(0, 100) } : {}),
-      ...(input.notes?.trim() ? { notes: input.notes.trim().slice(0, 400) } : {}),
-      ...(input.sourceIndustryPath
-        ? { sourceIndustryPath: input.sourceIndustryPath.slice(0, 160) }
-        : {}),
-      ...(input.sourceIndustryName
-        ? { sourceIndustryName: input.sourceIndustryName.slice(0, 100) }
-        : {}),
-      visibility,
-      pinned: false,
-      cloneCount: 0,
-      ...(adminStatus.authenticated
-        ? {
-            ownerId: user?.uid ?? 'admin',
-            ownerLabel: 'Admin',
-            source: 'admin' as const,
-          }
-        : user
-          ? {
-              ownerId: user.uid,
-              ownerName: user.displayName || user.email?.split('@')[0] || 'Investor',
-              source: 'firestore' as const,
-            }
-          : { source: 'local' as const }),
-      createdAt: now,
-      updatedAt: now,
-    };
+    const built = buildNewPeerList(input, user, adminStatus);
+    if (!built) return null;
+    const { newList, listId, visibility } = built;
 
     if (adminStatus.authenticated) {
       return upsertAdminPeerList(
@@ -215,9 +180,7 @@ export function usePeerListHandlers({
       sectorTag,
       visibility: visibility ?? 'public',
     });
-    if (saved) {
-      setActiveListId(saved.id);
-    }
+    if (saved) setActiveListId(saved.id);
     return saved;
   };
 
@@ -255,81 +218,21 @@ export function usePeerListHandlers({
   };
 
   const handleDeletePeerList = (id: string) => {
-    const target = effectivePeerLists.find((l) => l.id === id);
-    if (!target) return;
-
-    const allowed = canModifyPeerList(target, {
-      isAdminAuthenticated: adminStatus.authenticated,
-      currentUserId: user?.uid ?? null,
+    executeDeletePeerList({
+      id,
+      user,
+      adminStatus,
+      activeListId,
+      effectivePeerLists,
+      setSavedPeerLists,
+      setActiveListId,
+      setLocalCacheStatus,
+      setPeerImportNotice,
+      setValidationError,
+      resolveActiveAdminToken,
+      refreshAdminStatusFromServer,
+      deletePeerListInCloud,
     });
-    if (!allowed) {
-      setValidationError(
-        `Peer list "${target.name}" is managed by Admin and cannot be deleted.`,
-      );
-      return;
-    }
-
-    if (activeListId === id) {
-      setActiveListId(null);
-    }
-
-    if (user && target.source === 'firestore') {
-      void deletePeerListInCloud(id)
-        .then(() => {
-          setPeerImportNotice({
-            kind: 'success',
-            message: `Deleted cloud peer list "${target.name}".`,
-          });
-        })
-        .catch(() => {
-          setValidationError(`Unable to delete "${target.name}" from cloud.`);
-        });
-      return;
-    }
-
-    if (isAdminManagedPeerList(target)) {
-      setSavedPeerLists((prev) => {
-        const next = prev.filter((item) => item.id !== id);
-        setLocalCacheStatus((status) => ({
-          ...status,
-          savedListCount: next.length,
-        }));
-        return next;
-      });
-      void resolveActiveAdminToken().then(async (token) => {
-        if (!token) {
-          setValidationError('Admin sign-in is required to delete Admin peer lists.');
-          return;
-        }
-        try {
-          const res = await fetch(`/api/peer-lists/${encodeURIComponent(id)}`, {
-            method: 'DELETE',
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          if (!res.ok) {
-            const data = (await res.json().catch(() => ({}))) as { error?: string };
-            setValidationError(data.error || 'Unable to delete Admin peer list.');
-            return;
-          }
-          await refreshAdminStatusFromServer(token);
-        } catch {
-          setValidationError('Unable to reach server to delete Admin peer list.');
-        }
-      });
-      setPeerImportNotice({ kind: 'success', message: `Deleted Admin list "${target.name}".` });
-      return;
-    }
-
-    setSavedPeerLists((prev) => {
-      const next = prev.filter((item) => item.id !== id);
-      setLocalCacheStatus((status) => ({
-        ...status,
-        savedListCount: next.length,
-      }));
-      return next;
-    });
-    void deletePeerListFromLocalDb(id);
-    setPeerImportNotice({ kind: 'success', message: `Deleted custom list "${target.name}".` });
   };
 
   const handleDuplicatePeerList = (id: string) => {

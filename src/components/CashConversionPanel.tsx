@@ -1,18 +1,5 @@
 import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, Download } from 'lucide-react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ComposedChart,
-  Legend,
-  Line,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import type { CompanyPeerData } from '../types/financial.ts';
 import { formatCrores, getPeerColor } from '../utils/formatters.ts';
 import { triggerCsvDownload } from '../utils/peerMatrixCsvExport.ts';
@@ -23,6 +10,7 @@ import {
   type PeerCashConversionSummary,
 } from '../utils/cashWorkingCapital.ts';
 import { useTheme } from '../context/ThemeContext.tsx';
+import { CashConversionCharts } from './cashConversion/CashConversionCharts.tsx';
 
 interface CashConversionPanelProps {
   peers: CompanyPeerData[];
@@ -166,16 +154,16 @@ export function CashConversionPanel({
             onClick={handleExportCsv}
             disabled={summaries.length === 0}
             data-testid="export-cash-wc-csv-btn"
-            className="inline-flex items-center gap-1.5 h-7 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded cursor-pointer whitespace-nowrap disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 h-8 sm:h-7 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded cursor-pointer whitespace-nowrap disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             {csvExported ? (
               <>
-                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                 <span>CSV</span>
               </>
             ) : (
               <>
-                <Download className="w-3.5 h-3.5 text-slate-500" />
+                <Download className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
                 <span>CSV</span>
               </>
             )}
@@ -184,6 +172,9 @@ export function CashConversionPanel({
 
         <div className="overflow-x-auto screener-scroll">
           <table className="w-full text-xs border-collapse">
+            <caption className="sr-only">
+              Cash conversion and working capital efficiency comparison for latest fiscal year
+            </caption>
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
                 {(
@@ -206,6 +197,9 @@ export function CashConversionPanel({
                   <th
                     key={key}
                     scope="col"
+                    aria-sort={
+                      sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
+                    }
                     className={`py-2.5 font-semibold whitespace-nowrap ${cls} ${
                       align === 'left' ? 'text-left' : 'text-right'
                     }`}
@@ -213,7 +207,7 @@ export function CashConversionPanel({
                     <button
                       type="button"
                       onClick={() => handleSort(key)}
-                      className={`inline-flex items-center gap-1 cursor-pointer hover:text-slate-900 dark:hover:text-slate-100 ${
+                      className={`inline-flex items-center gap-1 cursor-pointer hover:text-slate-900 dark:hover:text-slate-100 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                         align === 'right' ? 'flex-row-reverse' : ''
                       }`}
                     >
@@ -349,169 +343,12 @@ export function CashConversionPanel({
         </div>
       </div>
 
-      {/* Charts Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Peer CFO/PAT vs FCF/PAT Bar Chart */}
-        <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-4">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 mb-0.5">
-            Cash Conversion Benchmark (%)
-          </h4>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-3">
-            Latest FY CFO/PAT % vs FCF/PAT % (clamped -100% to +250%)
-          </p>
-          {barComparisonData.length === 0 ? (
-            <div className="h-[240px] flex items-center justify-center text-xs text-slate-500 dark:text-slate-400">
-              No non-bank peers with positive PAT &amp; CFO data.
-            </div>
-          ) : (
-            <div className="h-[250px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={barComparisonData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#1e293b' : '#e2e8f0'} vertical={false} />
-                  <XAxis
-                    dataKey="ticker"
-                    tick={{ fontSize: 11, fill: isDark ? '#cbd5e1' : '#334155' }}
-                    tickLine={false}
-                    axisLine={{ stroke: isDark ? '#334155' : '#cbd5e1' }}
-                  />
-                  <YAxis
-                    tickFormatter={(v: number) => `${v}%`}
-                    tick={{ fontSize: 10, fill: isDark ? '#94a3b8' : '#64748b' }}
-                    tickLine={false}
-                    axisLine={false}
-                  />
-                  <ReferenceLine y={100} stroke={isDark ? '#64748b' : '#94a3b8'} strokeDasharray="3 3" />
-                  <Tooltip
-                    formatter={(value: unknown, name: unknown) => [
-                      typeof value === 'number' ? `${value.toFixed(1)}%` : '—',
-                      String(name),
-                    ]}
-                    contentStyle={{
-                      backgroundColor: isDark ? '#0f172a' : '#ffffff',
-                      borderColor: isDark ? '#334155' : '#e2e8f0',
-                      fontSize: '11px',
-                    }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '11px' }} />
-                  <Bar
-                    dataKey="cfoToPatPct"
-                    name="CFO / PAT %"
-                    fill={isDark ? '#38bdf8' : '#0284c7'}
-                    radius={[3, 3, 0, 0]}
-                    isAnimationActive={false}
-                  />
-                  <Bar
-                    dataKey="fcfToPatPct"
-                    name="FCF / PAT %"
-                    fill={isDark ? '#34d399' : '#059669'}
-                    radius={[3, 3, 0, 0]}
-                    isAnimationActive={false}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </div>
-
-        {/* Focal Stock Multi-Year Cash & CCC Trend */}
-        <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-4">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <div>
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-                {activePeer?.ticker ?? 'Stock'} · Multi-Year Cash Flow &amp; CCC Trend
-              </h4>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Annual CFO, Capex &amp; FCF (₹ Cr, left axis) alongside Cash Conversion Cycle (days, right axis)
-              </p>
-            </div>
-          </div>
-
-          {activeSeries.length === 0 ? (
-            <div className="h-[250px] flex items-center justify-center text-xs text-slate-500 dark:text-slate-400">
-              No annual cash flow history available for {activePeer?.ticker ?? 'this stock'}.
-            </div>
-          ) : (
-            <div className="h-[250px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={activeSeries} margin={{ top: 8, right: 12, left: -4, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#1e293b' : '#e2e8f0'} vertical={false} />
-                  <XAxis
-                    dataKey="periodLabel"
-                    tick={{ fontSize: 11, fill: isDark ? '#cbd5e1' : '#334155' }}
-                    tickLine={false}
-                    axisLine={{ stroke: isDark ? '#334155' : '#cbd5e1' }}
-                  />
-                  <YAxis
-                    yAxisId="left"
-                    tickFormatter={(v: number) => `${Math.round(v)}`}
-                    tick={{ fontSize: 10, fill: isDark ? '#94a3b8' : '#64748b' }}
-                    tickLine={false}
-                    axisLine={false}
-                  />
-                  <YAxis
-                    yAxisId="right"
-                    orientation="right"
-                    tickFormatter={(v: number) => `${Math.round(v)}d`}
-                    tick={{ fontSize: 10, fill: isDark ? '#fbbf24' : '#b45309' }}
-                    tickLine={false}
-                    axisLine={false}
-                    width={42}
-                  />
-                  <Tooltip
-                    formatter={(value: unknown, name: unknown) => {
-                      const label = String(name);
-                      if (typeof value !== 'number') return ['—', label];
-                      return label.includes('CCC')
-                        ? [`${value.toFixed(0)} days`, label]
-                        : [`₹${Math.round(value).toLocaleString('en-IN')} Cr`, label];
-                    }}
-                    contentStyle={{
-                      backgroundColor: isDark ? '#0f172a' : '#ffffff',
-                      borderColor: isDark ? '#334155' : '#e2e8f0',
-                      fontSize: '11px',
-                    }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '11px' }} />
-                  <Bar
-                    yAxisId="left"
-                    dataKey="cfoCr"
-                    name="CFO (₹ Cr)"
-                    fill={isDark ? '#38bdf8' : '#0284c7'}
-                    radius={[3, 3, 0, 0]}
-                    isAnimationActive={false}
-                  />
-                  <Bar
-                    yAxisId="left"
-                    dataKey="capexCr"
-                    name="Capex (₹ Cr)"
-                    fill={isDark ? '#94a3b8' : '#64748b'}
-                    radius={[3, 3, 0, 0]}
-                    isAnimationActive={false}
-                  />
-                  <Bar
-                    yAxisId="left"
-                    dataKey="fcfCr"
-                    name="FCF (₹ Cr)"
-                    fill={isDark ? '#34d399' : '#059669'}
-                    radius={[3, 3, 0, 0]}
-                    isAnimationActive={false}
-                  />
-                  <Line
-                    yAxisId="right"
-                    type="monotone"
-                    dataKey="cashConversionCycle"
-                    name="CCC (Days)"
-                    stroke={isDark ? '#fbbf24' : '#d97706'}
-                    strokeWidth={2}
-                    dot={{ r: 3 }}
-                    isAnimationActive={false}
-                  />
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </div>
-      </div>
+      <CashConversionCharts
+        barComparisonData={barComparisonData}
+        activeTicker={activePeer?.ticker ?? null}
+        activeSeries={activeSeries}
+        isDark={isDark}
+      />
     </div>
   );
 }

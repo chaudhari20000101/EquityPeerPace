@@ -1,0 +1,153 @@
+import { memo } from 'react';
+import { Search, X } from 'lucide-react';
+import { formatPercent } from '../../utils/formatters.ts';
+import type {
+  NotesHubFilter,
+  NotesHubSort,
+  NotesHubSummary,
+} from '../../utils/globalNotesHub.ts';
+import { FILTER_OPTIONS, SORT_OPTIONS } from './notesHubHelpers.ts';
+
+interface NotesHubKpiAndControlsProps {
+  summary: NotesHubSummary;
+  search: string;
+  filter: NotesHubFilter;
+  sort: NotesHubSort;
+  onSearchChange: (value: string) => void;
+  onFilterChange: (next: NotesHubFilter) => void;
+  onSortChange: (next: NotesHubSort) => void;
+}
+
+export const NotesHubKpiAndControls = memo(function NotesHubKpiAndControls({
+  summary,
+  search,
+  filter,
+  sort,
+  onSearchChange,
+  onFilterChange,
+  onSortChange,
+}: NotesHubKpiAndControlsProps) {
+  return (
+    <>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md px-3.5 py-3">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Noted Stocks
+          </div>
+          <div
+            data-testid="notes-hub-kpi-total"
+            className="font-mono tabular-nums text-xl font-bold text-slate-900 dark:text-slate-100 mt-0.5"
+          >
+            {summary.totalNoted}
+          </div>
+        </div>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md px-3.5 py-3">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            In Buy Zone
+          </div>
+          <div
+            data-testid="notes-hub-kpi-buy-zone"
+            className="font-mono tabular-nums text-xl font-bold text-emerald-700 dark:text-emerald-400 mt-0.5"
+          >
+            {summary.inBuyZoneCount}
+          </div>
+          {summary.nearBuyCount > 0 && (
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">
+              +{summary.nearBuyCount} within 10%
+            </div>
+          )}
+        </div>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md px-3.5 py-3">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            High Conviction
+          </div>
+          <div className="font-mono tabular-nums text-xl font-bold text-blue-700 dark:text-blue-400 mt-0.5">
+            {summary.highConvictionCount}
+          </div>
+        </div>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md px-3.5 py-3">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Avg Exit Upside
+          </div>
+          <div className="font-mono tabular-nums text-xl font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+            {summary.avgExitUpsidePct !== null
+              ? formatPercent(summary.avgExitUpsidePct, 1, true)
+              : '—'}
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-0">
+          <div className="relative sm:w-64 shrink-0">
+            <Search
+              className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => onSearchChange(e.target.value)}
+              data-testid="notes-hub-search"
+              aria-label="Search noted stocks, thesis, or catalysts"
+              placeholder="Search ticker, thesis, catalysts..."
+              className="w-full h-8 pl-8 pr-7 text-xs bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => onSearchChange('')}
+                aria-label="Clear search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+              >
+                <X className="w-3 h-3" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          <div
+            className="flex items-center gap-1 overflow-x-auto pb-0.5 sm:pb-0"
+            role="group"
+            aria-label="Filter noted stocks"
+          >
+            {FILTER_OPTIONS.map((opt) => {
+              const active = filter === opt.key;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => onFilterChange(opt.key)}
+                  aria-pressed={active}
+                  data-testid={`notes-hub-filter-${opt.key}`}
+                  className={`h-7 px-2.5 text-[11px] font-semibold rounded border whitespace-nowrap cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-300 dark:border-blue-700'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+          <span>Sort:</span>
+          <select
+            value={sort}
+            onChange={(e) => onSortChange(e.target.value as NotesHubSort)}
+            data-testid="notes-hub-sort"
+            className="h-8 px-2 text-xs font-medium bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+          >
+            {SORT_OPTIONS.map((opt) => (
+              <option key={opt.key} value={opt.key}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+    </>
+  );
+});

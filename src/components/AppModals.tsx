@@ -58,6 +58,11 @@ const CommunityFeedbackModal = lazy(() =>
     default: m.CommunityFeedbackModal,
   })),
 );
+const KeyboardShortcutsModal = lazy(() =>
+  import('./KeyboardShortcutsModal.tsx').then((m) => ({
+    default: m.KeyboardShortcutsModal,
+  })),
+);
 
 export interface AppModalsProps {
   drawerContext: {
@@ -151,6 +156,8 @@ export interface AppModalsProps {
   }) => void;
   isDocsOpen: boolean;
   setIsDocsOpen: Dispatch<SetStateAction<boolean>>;
+  isShortcutsOpen: boolean;
+  onCloseShortcuts: () => void;
 }
 
 export function AppModals({
@@ -192,6 +199,8 @@ export function AppModals({
   onOpenStudyList,
   isDocsOpen,
   setIsDocsOpen,
+  isShortcutsOpen,
+  onCloseShortcuts,
 }: AppModalsProps) {
   return (
     <Suspense fallback={null}>
@@ -364,6 +373,13 @@ export function AppModals({
           isOpen={isDocsOpen}
           onGoHome={onGoHome}
           onClose={() => setIsDocsOpen(false)}
+        />
+      )}
+
+      {isShortcutsOpen && (
+        <KeyboardShortcutsModal
+          isOpen={isShortcutsOpen}
+          onClose={onCloseShortcuts}
         />
       )}
     </Suspense>

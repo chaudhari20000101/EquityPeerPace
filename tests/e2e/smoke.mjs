@@ -52,6 +52,38 @@ async function run() {
     await dPage.waitForSelector('[data-testid=topbar-notes-btn]', { timeout: 20000 });
     await dPage.waitForTimeout(2500);
 
+    // v3.4: Keyboard Shortcuts Help Modal via topbar button, footer button, and '?' key
+    await dPage.click('[data-testid=topbar-shortcuts-btn]');
+    await dPage.waitForSelector('[data-testid=keyboard-shortcuts-modal]', { timeout: 5000 });
+    const scRole = await dPage.getAttribute('[data-testid=keyboard-shortcuts-modal]', 'role');
+    const scModal = await dPage.getAttribute('[data-testid=keyboard-shortcuts-modal]', 'aria-modal');
+    if (scRole !== 'dialog' || scModal !== 'true') {
+      throw new Error(`Shortcuts modal a11y mismatch: role=${scRole}, aria-modal=${scModal}`);
+    }
+    await dPage.keyboard.press('Escape');
+    await dPage.waitForSelector('[data-testid=keyboard-shortcuts-modal]', {
+      state: 'detached',
+      timeout: 5000,
+    });
+    await dPage.click('[data-testid=footer-shortcuts-btn]');
+    await dPage.waitForSelector('[data-testid=keyboard-shortcuts-modal]', { timeout: 5000 });
+    await dPage.click('[data-testid=close-shortcuts-modal-btn]');
+    await dPage.waitForSelector('[data-testid=keyboard-shortcuts-modal]', {
+      state: 'detached',
+      timeout: 5000,
+    });
+    await dPage.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    await dPage.keyboard.press('?');
+    await dPage.waitForSelector('[data-testid=keyboard-shortcuts-modal]', { timeout: 5000 });
+    await dPage.keyboard.press('Escape');
+    await dPage.waitForSelector('[data-testid=keyboard-shortcuts-modal]', {
+      state: 'detached',
+      timeout: 5000,
+    });
+    console.log('DESKTOP SHORTCUTS MODAL:', { topbarBtn: true, footerBtn: true, keyToggle: true });
+
     // Check Screener tab
     await dPage.click('[data-testid=topbar-screener-btn]');
     await dPage.waitForSelector('[data-testid=guidance-screener-hub]', { timeout: 15000 });
@@ -135,11 +167,18 @@ async function run() {
     }
 
     const fundRangeText = (await dPage.textContent('[data-testid=fund-screener-range]')).trim();
+    const ariaSortHeaderCount = await dPage
+      .locator('[data-testid=fundamental-screener-view] th[aria-sort]')
+      .count();
+    if (ariaSortHeaderCount < 1) {
+      throw new Error('Expected Fundamental Screener table headers to expose aria-sort');
+    }
     console.log('DESKTOP FUNDAMENTAL SCREENER:', {
       fundTotal,
       industryOptCount,
       filteredTotal,
       fundRangeText,
+      ariaSortHeaderCount,
       multiSelectSaved: true,
     });
     await dPage.click('[data-testid=screener-mode-guidance]');
@@ -165,6 +204,16 @@ async function run() {
     const badge = (await dPage.textContent('[data-testid=topbar-notes-badge]')).trim();
     const csvEnabled = await dPage.isEnabled('[data-testid=notes-hub-export-csv-btn]');
     const mobileBarHiddenOnDesktop = !(await dPage.isVisible('[data-testid=mobile-bottom-bar]'));
+    const notesSyncLive = await dPage.getAttribute('[data-testid=notes-hub-sync-status]', 'aria-live');
+    const notesFilterPressed = await dPage.getAttribute(
+      '[data-testid=notes-hub-filter-all]',
+      'aria-pressed',
+    );
+    if (notesSyncLive !== 'polite' || notesFilterPressed !== 'true') {
+      throw new Error(
+        `Notes Hub a11y mismatch: aria-live=${notesSyncLive}, filter-all aria-pressed=${notesFilterPressed}`,
+      );
+    }
     console.log('DESKTOP NOTES:', {
       pickedTicker,
       kpiTotal,
@@ -172,6 +221,8 @@ async function run() {
       badge,
       csvEnabled,
       mobileBarHiddenOnDesktop,
+      notesSyncLive,
+      notesFilterPressed,
     });
 
     if (!csvEnabled) throw new Error('Expected Export CSV button to be enabled');
@@ -191,7 +242,20 @@ async function run() {
     await dPage.click('#peer-matrix-tab-correlation');
     await dPage.waitForTimeout(1200);
     const corrText = await dPage.textContent('#peer-matrix-panel-correlation');
-    console.log('DESKTOP STUDY:', { thesisSynced: true, corrLoaded: (corrText || '').length > 40 });
+
+    // v3.4: Roving tablist ArrowRight keyboard navigation on Peer Matrix tabs
+    await dPage.focus('#peer-matrix-tab-correlation');
+    await dPage.keyboard.press('ArrowRight');
+    await dPage.waitForTimeout(250);
+    const focusedTabAfterArrow = await dPage.evaluate(() => document.activeElement?.id || '');
+    console.log('DESKTOP STUDY:', {
+      thesisSynced: true,
+      corrLoaded: (corrText || '').length > 40,
+      focusedTabAfterArrow,
+    });
+    if (!focusedTabAfterArrow.startsWith('peer-matrix-tab-') || focusedTabAfterArrow === 'peer-matrix-tab-correlation') {
+      throw new Error(`Expected ArrowRight to move focus to next Peer Matrix tab, got: ${focusedTabAfterArrow}`);
+    }
 
     // Intercept guidance PUTs so E2E never pollutes the live shared database
     await dPage.route('**/api/stocks/*/guidance/manual', async (route) => {
@@ -210,6 +274,15 @@ async function run() {
     await dPage.click('[data-testid=topbar-home-btn]');
     await dPage.waitForSelector('[data-testid=peer-study-launcher]', { timeout: 15000 });
     await dPage.waitForTimeout(800);
+
+    // v3.5: Quick-Open Recent Studies strip persists opened study on Home launcher
+    await dPage.waitForSelector('[data-testid=recent-studies-strip]', { timeout: 10000 });
+    const recentCountBefore = await dPage.locator('[data-testid^="recent-study-open-"]').count();
+    if (recentCountBefore < 1) {
+      throw new Error(`Expected at least 1 recent study card on Home launcher, got ${recentCountBefore}`);
+    }
+    console.log('DESKTOP RECENT STUDIES:', { recentCountBefore });
+
     let openListBtn = dPage.locator('[data-testid^="starter-template-"] button:has-text("Open")').first();
     if ((await openListBtn.count()) === 0 && (await dPage.isVisible('[data-testid=tab-public-gallery]'))) {
       await dPage.click('[data-testid=tab-public-gallery]');
@@ -220,15 +293,39 @@ async function run() {
     if (hasMultiPeerStarter) {
       await openListBtn.click();
     } else {
-      await dPage.click('[data-testid=topbar-notes-btn]');
-      await dPage.waitForSelector('[data-testid=global-notes-hub]', { timeout: 15000 });
-      await dPage.locator('button:has-text("Open Study")').first().click();
+      await dPage.click('[data-testid=recent-study-open-0]');
     }
     await dPage.waitForSelector('[data-testid=open-llm-prompt-btn]', { timeout: 25000 });
+
+    // Verify Guidance overview toggle aria-pressed state
+    const guidanceCardsPressed = await dPage.getAttribute(
+      '[data-testid=guidance-view-cards-btn]',
+      'aria-pressed',
+    );
+    const guidanceScorecardPressed = await dPage.getAttribute(
+      '[data-testid=guidance-view-scorecard-btn]',
+      'aria-pressed',
+    );
+    if (guidanceCardsPressed !== 'true' || guidanceScorecardPressed !== 'false') {
+      throw new Error(
+        `Guidance view toggle aria-pressed mismatch: cards=${guidanceCardsPressed}, scorecard=${guidanceScorecardPressed}`,
+      );
+    }
 
     // Open External LLM Prompt Modal inside study and verify stay-open + auto-advance workflow
     await dPage.click('[data-testid=open-llm-prompt-btn]');
     await dPage.waitForSelector('[data-testid=external-llm-prompt-modal]', { timeout: 10000 });
+    const modalRole = await dPage.getAttribute('[data-testid=external-llm-prompt-modal]', 'role');
+    const modalAriaModal = await dPage.getAttribute(
+      '[data-testid=external-llm-prompt-modal]',
+      'aria-modal',
+    );
+    const progressLive = await dPage.getAttribute('[data-testid=llm-guided-progress]', 'aria-live');
+    if (modalRole !== 'dialog' || modalAriaModal !== 'true' || progressLive !== 'polite') {
+      throw new Error(
+        `LLM modal a11y mismatch: role=${modalRole}, aria-modal=${modalAriaModal}, progress aria-live=${progressLive}`,
+      );
+    }
     const optionTextsBefore = await dPage
       .locator('[data-testid=llm-prompt-stock-select] option')
       .allTextContents();
@@ -311,7 +408,11 @@ async function run() {
         throw new Error('Expected Back button when auto-advanced');
       }
     }
-    await dPage.click('[data-testid=close-llm-prompt-modal-btn]');
+    await dPage.keyboard.press('Escape');
+    await dPage.waitForSelector('[data-testid=external-llm-prompt-modal]', {
+      state: 'detached',
+      timeout: 5000,
+    });
 
     // Verify timeframe switching & peer visibility toggle transitions in the active study
     await dPage.waitForSelector('[data-testid=chart-pane-stack]', { timeout: 15000 });
@@ -337,6 +438,18 @@ async function run() {
     const pressed5y = await tf5y.getAttribute('aria-pressed');
     if (pressed1y !== 'true' || pressed3y !== 'true' || pressed5y !== 'true') {
       throw new Error(`Timeframe toggle aria-pressed mismatch: 1Y=${pressed1y}, 3Y=${pressed3y}, 5Y=${pressed5y}`);
+    }
+
+    // v4.3: Roving ArrowLeft/ArrowRight keyboard navigation on Chart timeframe
+    await tf5y.focus();
+    await dPage.keyboard.press('ArrowLeft');
+    await dPage.waitForTimeout(200);
+    const arrow3y = await tf3y.getAttribute('aria-pressed');
+    await dPage.keyboard.press('ArrowRight');
+    await dPage.waitForTimeout(200);
+    const arrow5y = await tf5y.getAttribute('aria-pressed');
+    if (arrow3y !== 'true' || arrow5y !== 'true') {
+      throw new Error(`Timeframe arrow navigation mismatch: left->3Y=${arrow3y}, right->5Y=${arrow5y}`);
     }
 
     // Peer visibility toggle chip (only when 2+ peers are visible in the legend toolbar)
@@ -365,6 +478,225 @@ async function run() {
       timeframeCycleOk: true,
       legendBtnCount,
       peerToggleFlipped,
+    });
+
+    // Verify Financial Statements table Std / Compact density toggle
+    await dPage.waitForSelector('[data-testid=screener-density-toggle]', { timeout: 15000 });
+    await dPage.click('[data-testid=screener-density-compact-btn]');
+    await dPage.waitForSelector('table[data-density="compact"]', { timeout: 5000 });
+    const compactPressed = await dPage.getAttribute(
+      '[data-testid=screener-density-compact-btn]',
+      'aria-pressed',
+    );
+    await dPage.click('[data-testid=screener-density-comfortable-btn]');
+    await dPage.waitForSelector('table[data-density="comfortable"]', { timeout: 5000 });
+    const stdPressed = await dPage.getAttribute(
+      '[data-testid=screener-density-comfortable-btn]',
+      'aria-pressed',
+    );
+    console.log('DESKTOP STATEMENT DENSITY:', { compactPressed, stdPressed });
+    if (compactPressed !== 'true' || stdPressed !== 'true') {
+      throw new Error(
+        `Statement density toggle aria-pressed mismatch: compact=${compactPressed}, std=${stdPressed}`,
+      );
+    }
+
+    // v3.6: Side-by-side 3Y & 5Y EPS CAGR Comparison Pane
+    await dPage.waitForSelector('[data-testid=eps-cagr-comparison-pane]', { timeout: 15000 });
+    const med3yText = (await dPage.textContent('[data-testid=eps-cagr-median-3y]') || '').trim();
+    const med5yText = (await dPage.textContent('[data-testid=eps-cagr-median-5y]') || '').trim();
+    const jumpCagrVisible = await dPage.isVisible('[data-testid=jump-eps-cagr-btn]');
+    await dPage.click('[data-testid=eps-cagr-sort-cagr5y_desc]');
+    const sort5yPressed = await dPage.getAttribute(
+      '[data-testid=eps-cagr-sort-cagr5y_desc]',
+      'aria-pressed',
+    );
+    console.log('DESKTOP EPS CAGR PANE:', {
+      med3yText,
+      med5yText,
+      jumpCagrVisible,
+      sort5yPressed,
+    });
+    if (!jumpCagrVisible || sort5yPressed !== 'true' || !med3yText.includes('Med 3Y:') || !med5yText.includes('Med 5Y:')) {
+      throw new Error(
+        `EPS CAGR pane check failed: jump=${jumpCagrVisible}, sort5yPressed=${sort5yPressed}, med3y=${med3yText}, med5y=${med5yText}`,
+      );
+    }
+
+    // v3.7: Side-by-side 3Y & 5Y Revenue / PAT CAGR Comparison Pane
+    await dPage.waitForSelector('[data-testid=rev-pat-cagr-comparison-pane]', { timeout: 15000 });
+    const rpMed3y = (await dPage.textContent('[data-testid=rev-pat-cagr-median-3y]') || '').trim();
+    const rpMed5y = (await dPage.textContent('[data-testid=rev-pat-cagr-median-5y]') || '').trim();
+    const jumpRpVisible = await dPage.isVisible('[data-testid=jump-rev-pat-cagr-btn]');
+    await dPage.click('[data-testid=rev-pat-cagr-metric-pat]');
+    const patPressed = await dPage.getAttribute(
+      '[data-testid=rev-pat-cagr-metric-pat]',
+      'aria-pressed',
+    );
+    await dPage.click('[data-testid=rev-pat-cagr-sort-cagr5y_desc]');
+    const rpSort5yPressed = await dPage.getAttribute(
+      '[data-testid=rev-pat-cagr-sort-cagr5y_desc]',
+      'aria-pressed',
+    );
+    console.log('DESKTOP REV/PAT CAGR PANE:', {
+      rpMed3y,
+      rpMed5y,
+      jumpRpVisible,
+      patPressed,
+      rpSort5yPressed,
+    });
+    if (
+      !jumpRpVisible ||
+      patPressed !== 'true' ||
+      rpSort5yPressed !== 'true' ||
+      !rpMed3y.includes('Med 3Y:') ||
+      !rpMed5y.includes('Med 5Y:')
+    ) {
+      throw new Error(
+        `Rev/PAT CAGR pane check failed: jump=${jumpRpVisible}, patPressed=${patPressed}, sort5y=${rpSort5yPressed}, med3y=${rpMed3y}, med5y=${rpMed5y}`,
+      );
+    }
+
+    // v4.0: Shareholding Pattern Promoter & FII/DII Trend Pane
+    await dPage.waitForSelector('[data-testid=shareholding-trend-pane]', { timeout: 15000 });
+    const jumpShareholdingVisible = await dPage.isVisible('[data-testid=jump-shareholding-btn]');
+    await dPage.click('[data-testid=shareholding-mode-composition]');
+    const compPressed = await dPage.getAttribute(
+      '[data-testid=shareholding-mode-composition]',
+      'aria-pressed',
+    );
+    await dPage.click('[data-testid=shareholding-mode-trend]');
+    const trendPressed = await dPage.getAttribute(
+      '[data-testid=shareholding-mode-trend]',
+      'aria-pressed',
+    );
+    await dPage.click('[data-testid=shareholding-cat-fii]');
+    const fiiPressed = await dPage.getAttribute(
+      '[data-testid=shareholding-cat-fii]',
+      'aria-pressed',
+    );
+    console.log('DESKTOP SHAREHOLDING PANE:', {
+      jumpShareholdingVisible,
+      compPressed,
+      trendPressed,
+      fiiPressed,
+    });
+    if (compPressed !== 'true' || trendPressed !== 'true' || fiiPressed !== 'true') {
+      throw new Error(
+        `Shareholding trend pane check failed: comp=${compPressed}, trend=${trendPressed}, fii=${fiiPressed}`,
+      );
+    }
+
+    // v3.8: Valuation Percentile Strip inside Peer Matrix header (only renders when >= 2 peers)
+    if (legendBtnCount >= 2) {
+      await dPage.waitForSelector('[data-testid=valuation-percentile-strip]', { timeout: 10000 });
+      const pctFocal = (
+        (await dPage.textContent('[data-testid=valuation-percentile-focal-ticker]')) || ''
+      ).trim();
+      const pctChipCount = await dPage.locator('[data-testid^="val-pct-chip-"]').count();
+      if (pctChipCount < 1) {
+        throw new Error('Expected at least 1 valuation percentile chip inside Peer Matrix header');
+      }
+      if (await dPage.isVisible('[data-testid=val-pct-chip-stockPE]')) {
+        await dPage.click('[data-testid=val-pct-chip-stockPE]');
+        await dPage.waitForSelector('[data-testid=relative-valuation-panel]', { timeout: 15000 });
+        const relSelected = await dPage.getAttribute('#peer-matrix-tab-relative', 'aria-selected');
+        if (relSelected !== 'true') {
+          throw new Error(
+            `Expected clicking P/E percentile chip to select Relative Ratio tab, got aria-selected=${relSelected}`,
+          );
+        }
+        const peMetricPressed = await dPage.getAttribute(
+          '[data-testid=rel-val-metric-val_q_pe]',
+          'aria-pressed',
+        );
+        if (peMetricPressed !== 'true') {
+          throw new Error(
+            `Expected Relative Ratio P/E metric toggle aria-pressed=true, got ${peMetricPressed}`,
+          );
+        }
+      }
+      console.log('DESKTOP PERCENTILE STRIP:', { pctFocal, pctChipCount });
+    }
+
+    // v3.4: Section jump shortcuts (1-4) inside active study
+    await dPage.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    await dPage.keyboard.press('2');
+    await dPage.waitForTimeout(200);
+    await dPage.keyboard.press('1');
+    await dPage.waitForTimeout(200);
+
+    // v4.1 (TC-33): ROE & ROCE multi-year trend comparison pane
+    await dPage.waitForSelector('[data-testid=jump-capital-return-btn]', { timeout: 10000 });
+    await dPage.click('[data-testid=jump-capital-return-btn]');
+    await dPage.waitForSelector('[data-testid=capital-return-trend-pane]', { timeout: 15000 });
+    const hasRoceMedian = await dPage.locator('[data-testid=capital-return-median-roce]').count();
+    const hasRoeMedian = await dPage.locator('[data-testid=capital-return-median-roe]').count();
+    await dPage.click('[data-testid=capital-return-mode-compare]');
+    const comparePressed = await dPage.getAttribute(
+      '[data-testid=capital-return-mode-compare]',
+      'aria-pressed',
+    );
+    if (comparePressed !== 'true') {
+      throw new Error(`Expected capital-return-mode-compare aria-pressed=true, got ${comparePressed}`);
+    }
+    await dPage.click('[data-testid=capital-return-mode-trend]');
+    await dPage.click('[data-testid=capital-return-metric-roe]');
+    const roePressed = await dPage.getAttribute(
+      '[data-testid=capital-return-metric-roe]',
+      'aria-pressed',
+    );
+    if (roePressed !== 'true') {
+      throw new Error(`Expected capital-return-metric-roe aria-pressed=true, got ${roePressed}`);
+    }
+    console.log('DESKTOP CAPITAL RETURN PANE (TC-33):', {
+      hasRoceMedian,
+      hasRoeMedian,
+      comparePressed,
+      roePressed,
+    });
+
+    // v4.2 (TC-34): Accessible chart region + Peer Radar mode toggle aria-pressed
+    const chartRegionRole = await dPage.getAttribute('[data-testid=pane-chart-surface-0]', 'role');
+    const chartRegionLabel = await dPage.getAttribute(
+      '[data-testid=pane-chart-surface-0]',
+      'aria-label',
+    );
+    if (chartRegionRole !== 'region' || !chartRegionLabel) {
+      throw new Error(
+        `Chart surface a11y mismatch: role=${chartRegionRole}, aria-label=${chartRegionLabel}`,
+      );
+    }
+    let radarAllPressed = null;
+    let radarFocalPressed = null;
+    if (legendBtnCount >= 2) {
+      if (await dPage.isVisible('#peer-matrix-tab-metrics')) {
+        await dPage.click('#peer-matrix-tab-metrics');
+      }
+      await dPage.waitForSelector('[data-testid=peer-radar-panel]', { timeout: 10000 });
+      await dPage.click('[data-testid=radar-mode-all-peers]');
+      radarAllPressed = await dPage.getAttribute(
+        '[data-testid=radar-mode-all-peers]',
+        'aria-pressed',
+      );
+      await dPage.click('[data-testid=radar-mode-focal-vs-avg]');
+      radarFocalPressed = await dPage.getAttribute(
+        '[data-testid=radar-mode-focal-vs-avg]',
+        'aria-pressed',
+      );
+      if (radarAllPressed !== 'true' || radarFocalPressed !== 'true') {
+        throw new Error(
+          `Radar mode aria-pressed mismatch: all=${radarAllPressed}, focal=${radarFocalPressed}`,
+        );
+      }
+    }
+    console.log('DESKTOP CHART A11Y & RADAR (TC-34):', {
+      chartRegionRole,
+      chartRegionLabel,
+      radarAllPressed,
+      radarFocalPressed,
     });
 
     await dCtx.close();
