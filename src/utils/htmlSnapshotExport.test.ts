@@ -431,3 +431,98 @@ test('buildReadOnlySnapshotPayload and HTML sync custom radarWeights into radarM
   });
   assert.ok(html.includes('"normalizedWeightShares":{"valuation":15,"capital_return":40,"margin_trend":30,"guidance":15}'));
 });
+
+test('snapshot embeds full 8-tab matrixExtended payload and interactive tab markup with safe thesisNotes', () => {
+  const alpha = buildFixturePeer('ALPHA', 'Alpha Retail Ltd', 1000, 1);
+  const beta = buildFixturePeer('BETA', 'Beta Retail Ltd', 450, 2);
+  const guidance = buildFixtureGuidance('ALPHA', 'Alpha Retail Ltd');
+
+  const payload = buildReadOnlySnapshotPayload({
+    peers: [alpha, beta],
+    panes: EXPANDED_8_PANES,
+    timeframe: '3y',
+    fairComparison: false,
+    multiYAxis: false,
+    reportingLagDays: 45,
+    focalTicker: 'ALPHA',
+    soloTicker: null,
+    hiddenTickers: [],
+    showGuidanceOverlay: true,
+    guidanceByTicker: { ALPHA: guidance },
+    thesisNotes: {
+      ALPHA: {
+        ticker: 'ALPHA',
+        conviction: 'High',
+        stance: 'Bullish',
+        targetBuyPrice: 980,
+        targetExitPrice: 1450,
+        thesis: 'Operating leverage </script><script>window.__thesisXss=1</script>',
+        catalysts: 'Store rollout ramp',
+        risks: 'Margin pressure',
+        updatedAt: '2026-05-14T09:00:00Z',
+      },
+    },
+    exportedAt: '2026-05-14T10:00:00.000Z',
+  });
+
+  assert.ok(payload.matrixExtended);
+  assert.equal(payload.matrixExtended.scatterPresets.length, 5);
+  assert.ok(payload.matrixExtended.scenarios.pe.length >= 2);
+  assert.equal(payload.matrixExtended.cashWc.length, 2);
+  assert.equal(payload.matrixExtended.thesis.length, 2);
+  assert.equal(payload.matrixExtended.thesis[0].conviction, 'High');
+  assert.equal(payload.matrixExtended.thesis[0].targetBuyPrice, 980);
+  assert.ok(payload.matrixExtended.correlation.windows['1Y']);
+
+  const html = generateReadOnlySnapshotHtml({
+    peers: [alpha, beta],
+    panes: EXPANDED_8_PANES,
+    timeframe: '3y',
+    fairComparison: false,
+    multiYAxis: false,
+    reportingLagDays: 45,
+    focalTicker: 'ALPHA',
+    soloTicker: null,
+    hiddenTickers: [],
+    showGuidanceOverlay: true,
+    guidanceByTicker: { ALPHA: guidance },
+    thesisNotes: {
+      ALPHA: {
+        ticker: 'ALPHA',
+        conviction: 'High',
+        stance: 'Bullish',
+        targetBuyPrice: 980,
+        targetExitPrice: 1450,
+        thesis: 'Operating leverage </script><script>window.__thesisXss=1</script>',
+        catalysts: 'Store rollout ramp',
+        risks: 'Margin pressure',
+        updatedAt: '2026-05-14T09:00:00Z',
+      },
+    },
+    exportedAt: '2026-05-14T10:00:00.000Z',
+  });
+
+  for (const id of [
+    'snap-theme-toggle',
+    'data-theme="dark"',
+    '@media print',
+    'snap-matrix-tabs',
+    'snap-tab-metrics',
+    'snap-tab-radar_matrix',
+    'snap-tab-scatter',
+    'snap-tab-scenarios',
+    'snap-tab-relative',
+    'snap-tab-cash_wc',
+    'snap-tab-thesis',
+    'snap-tab-correlation',
+    'snap-scatter-panel',
+    'snap-scenarios-panel',
+    'snap-relative-panel',
+    'snap-cash-wc-panel',
+    'snap-thesis-panel',
+    'snap-correlation-panel',
+  ]) {
+    assert.ok(html.includes(id), `Expected exported snapshot HTML to include ${id}`);
+  }
+  assert.equal(html.includes('</script><script>window.__thesisXss=1'), false);
+});

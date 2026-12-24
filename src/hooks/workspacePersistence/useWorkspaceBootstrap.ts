@@ -20,6 +20,7 @@ import {
   isFullCachedPeer,
   mergeBootstrapPeersWithLocalCache,
 } from '../../utils/stockSummaryHydration.ts';
+import { getInitialStudyUrlParams } from '../../utils/studyUrlParams.ts';
 import { mergeLocalAndAdminPeerLists } from './persistenceHelpers.ts';
 
 interface UseWorkspaceBootstrapParams {
@@ -168,10 +169,13 @@ export function useWorkspaceBootstrap({
               });
             }
           }
-          setTimeframe(cs.timeframe);
-          setFairComparison(cs.fairComparison);
-          setMultiYAxis(cs.multiYAxis);
-          setReportingLagEnabled(cs.reportingLagEnabled);
+          const urlOverrides = getInitialStudyUrlParams();
+          if (urlOverrides.timeframe === null) setTimeframe(cs.timeframe);
+          if (urlOverrides.fairComparison === null) setFairComparison(cs.fairComparison);
+          if (urlOverrides.multiYAxis === null) setMultiYAxis(cs.multiYAxis);
+          if (urlOverrides.reportingLagEnabled === null) {
+            setReportingLagEnabled(cs.reportingLagEnabled);
+          }
           setShowGuidanceOverlay(cs.showGuidanceOverlay);
         }
 

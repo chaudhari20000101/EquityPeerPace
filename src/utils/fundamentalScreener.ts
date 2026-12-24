@@ -1,5 +1,11 @@
 import type { CompanyPeerData } from '../types/financial.ts';
 import { hasThesisContent, type ThesisNotesMap } from './researchThesis.ts';
+import {
+  countFilterThresholds,
+  extractScreenerExtendedMetrics,
+  matchesScreenerThresholds,
+  normalizeFilterThresholds,
+} from './fundamentalScreenerMetrics.ts';
 
 export type FundamentalScreenerFilter =
   | 'all'
@@ -13,7 +19,12 @@ export type FundamentalScreenerSort =
   | 'mcap'
   | 'roce'
   | 'roe'
+  | 'opm'
+  | 'sales_cagr_3y'
+  | 'pat_cagr_3y'
   | 'pe_asc'
+  | 'ev_ebitda_asc'
+  | 'div_yield'
   | 'day_change'
   | 'ticker';
 
@@ -49,8 +60,13 @@ export interface FundamentalScreenerRow {
   dayChangePct: number | null;
   marketCapCr: number | null;
   stockPE: number | null;
+  evToEbitda: number | null;
+  dividendYieldPct: number | null;
   rocePct: number | null;
   roePct: number | null;
+  opmPct: number | null;
+  salesCagr3Y: number | null;
+  patCagr3Y: number | null;
   hasGuidance: boolean;
   hasNote: boolean;
 }
@@ -84,6 +100,7 @@ export function buildFundamentalScreenerRows(
     const ratios = peer.screener?.topRatios;
     const cmp = toFiniteOrNull(peer.latestPrice) ?? toFiniteOrNull(ratios?.currentPrice);
     const note = notes[peer.ticker];
+    const ext = extractScreenerExtendedMetrics(peer);
     rows.push({
       ticker: peer.ticker,
       companyName: peer.companyName || peer.ticker,
@@ -92,8 +109,13 @@ export function buildFundamentalScreenerRows(
       dayChangePct: toFiniteOrNull(peer.dayChangePct),
       marketCapCr: toFiniteOrNull(ratios?.marketCapCr),
       stockPE: toFiniteOrNull(ratios?.stockPE),
+      evToEbitda: ext.evToEbitda,
+      dividendYieldPct: ext.dividendYieldPct,
       rocePct: toFiniteOrNull(ratios?.rocePct),
       roePct: toFiniteOrNull(ratios?.roePct),
+      opmPct: ext.opmPct,
+      salesCagr3Y: ext.salesCagr3Y,
+      patCagr3Y: ext.patCagr3Y,
       hasGuidance: guided.has(peer.ticker),
       hasNote: Boolean(note && hasThesisContent(note)),
     });
@@ -134,6 +156,10 @@ export interface FundamentalCustomFilters {
   minRoe?: number | null;
   maxPe?: number | null;
   minMcapCr?: number | null;
+  minOpm?: number | null;
+  maxEvEbitda?: number | null;
+  minDivYield?: number | null;
+  minSalesCagr3Y?: number | null;
 }
 
 export interface FundamentalIndustryOption {
@@ -162,26 +188,7 @@ export function parseOptionalFilterNumber(raw: string): number | null {
 }
 
 export function countActiveCustomFilters(custom?: FundamentalCustomFilters): number {
-  if (!custom) return 0;
-  let count = 0;
-  if (custom.industry && custom.industry.trim()) count += 1;
-  if (custom.minRoce !== null && custom.minRoce !== undefined && Number.isFinite(custom.minRoce)) {
-    count += 1;
-  }
-  if (custom.minRoe !== null && custom.minRoe !== undefined && Number.isFinite(custom.minRoe)) {
-    count += 1;
-  }
-  if (custom.maxPe !== null && custom.maxPe !== undefined && Number.isFinite(custom.maxPe)) {
-    count += 1;
-  }
-  if (
-    custom.minMcapCr !== null &&
-    custom.minMcapCr !== undefined &&
-    Number.isFinite(custom.minMcapCr)
-  ) {
-    count += 1;
-  }
-  return count;
+  return countFilterThresholds(normalizeFilterThresholds(custom));
 }
 
 function compareNullableNumber(
@@ -207,26 +214,7 @@ export function filterAndSortFundamentalScreenerRows(
   },
 ): FundamentalScreenerRow[] {
   const query = (options.search ?? '').trim().toLowerCase();
-  const custom = options.custom;
-  const industryFilter = custom?.industry?.trim() || '';
-  const minRoce =
-    custom?.minRoce !== null && custom?.minRoce !== undefined && Number.isFinite(custom.minRoce)
-      ? custom.minRoce
-      : null;
-  const minRoe =
-    custom?.minRoe !== null && custom?.minRoe !== undefined && Number.isFinite(custom.minRoe)
-      ? custom.minRoe
-      : null;
-  const maxPe =
-    custom?.maxPe !== null && custom?.maxPe !== undefined && Number.isFinite(custom.maxPe)
-      ? custom.maxPe
-      : null;
-  const minMcapCr =
-    custom?.minMcapCr !== null &&
-    custom?.minMcapCr !== undefined &&
-    Number.isFinite(custom.minMcapCr)
-      ? custom.minMcapCr
-      : null;
+  const thresholds = normalizeFilterThresholds(options.custom);
 
   const filtered = rows.filter((row) => {
     switch (options.filter) {
@@ -250,15 +238,7 @@ export function filterAndSortFundamentalScreenerRows(
         break;
     }
 
-    if (industryFilter && row.industry !== industryFilter) return false;
-    if (minRoce !== null && (row.rocePct === null || row.rocePct < minRoce)) return false;
-    if (minRoe !== null && (row.roePct === null || row.roePct < minRoe)) return false;
-    if (maxPe !== null && (row.stockPE === null || row.stockPE <= 0 || row.stockPE > maxPe)) {
-      return false;
-    }
-    if (minMcapCr !== null && (row.marketCapCr === null || row.marketCapCr < minMcapCr)) {
-      return false;
-    }
+    if (!matchesScreenerThresholds(row, thresholds)) return false;
 
     if (!query) return true;
     return (
@@ -280,12 +260,30 @@ export function filterAndSortFundamentalScreenerRows(
       case 'roe':
         cmp = compareNullableNumber(a.roePct, b.roePct, 'desc');
         break;
+      case 'opm':
+        cmp = compareNullableNumber(a.opmPct, b.opmPct, 'desc');
+        break;
+      case 'sales_cagr_3y':
+        cmp = compareNullableNumber(a.salesCagr3Y, b.salesCagr3Y, 'desc');
+        break;
+      case 'pat_cagr_3y':
+        cmp = compareNullableNumber(a.patCagr3Y, b.patCagr3Y, 'desc');
+        break;
       case 'pe_asc': {
         const aPos = a.stockPE !== null && a.stockPE > 0 ? a.stockPE : null;
         const bPos = b.stockPE !== null && b.stockPE > 0 ? b.stockPE : null;
         cmp = compareNullableNumber(aPos, bPos, 'asc');
         break;
       }
+      case 'ev_ebitda_asc': {
+        const aPos = a.evToEbitda !== null && a.evToEbitda > 0 ? a.evToEbitda : null;
+        const bPos = b.evToEbitda !== null && b.evToEbitda > 0 ? b.evToEbitda : null;
+        cmp = compareNullableNumber(aPos, bPos, 'asc');
+        break;
+      }
+      case 'div_yield':
+        cmp = compareNullableNumber(a.dividendYieldPct, b.dividendYieldPct, 'desc');
+        break;
       case 'day_change':
         cmp = compareNullableNumber(a.dayChangePct, b.dayChangePct, 'desc');
         break;

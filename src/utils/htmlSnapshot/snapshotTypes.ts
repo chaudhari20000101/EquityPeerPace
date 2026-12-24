@@ -23,6 +23,8 @@ import type {
   PeerRadarMatrixResult,
   RadarMatrixPillarWeights,
 } from '../peerRadarMatrix.ts';
+import type { ThesisNotesMap } from '../researchThesis.ts';
+import type { SnapshotMatrixExtendedPayload } from './snapshotMatrixPayload.ts';
 
 export interface ReadOnlySnapshotInput {
   peers: CompanyPeerData[];
@@ -38,6 +40,7 @@ export interface ReadOnlySnapshotInput {
   guidanceByTicker: Record<string, ManagementGuidance>;
   customMetrics?: CustomFormulaMetric[];
   radarWeights?: Partial<RadarMatrixPillarWeights> | null;
+  thesisNotes?: ThesisNotesMap;
   exportedAt?: string;
 }
 
@@ -143,6 +146,7 @@ export interface ReadOnlySnapshotPayload {
   peers: SnapshotPeerSummary[];
   radar: PeerRadarChartData;
   radarMatrix: PeerRadarMatrixResult;
+  matrixExtended?: SnapshotMatrixExtendedPayload;
   guidanceByTicker: Record<string, SnapshotPeerGuidancePayload>;
   financialsByTicker: Record<string, SnapshotPeerFinancialsPayload>;
 }

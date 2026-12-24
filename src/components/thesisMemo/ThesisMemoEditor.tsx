@@ -11,6 +11,7 @@ import {
   type StockThesisNote,
 } from '../../utils/researchThesis.ts';
 import { ThesisMemoEditorHeader } from './ThesisMemoEditorHeader.tsx';
+import { ThesisTagInput } from '../notesHub/ThesisTagInput.tsx';
 
 interface ThesisMemoEditorProps {
   selectedPeer: CompanyPeerData;
@@ -217,6 +218,13 @@ export const ThesisMemoEditor = memo(function ThesisMemoEditor({
             )}
           </div>
         </div>
+
+        <ThesisTagInput
+          idPrefix="memo"
+          tags={selectedNote.tags}
+          testIdPrefix="thesis-memo-tag"
+          onChange={(nextTags) => onUpdateNote(selectedPeer.ticker, { tags: nextTags })}
+        />
 
         <div>
           <div className="flex items-center justify-between mb-1">

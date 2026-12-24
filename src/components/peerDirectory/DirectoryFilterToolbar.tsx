@@ -1,18 +1,13 @@
 import type { RefObject } from 'react';
-import {
-  LayoutGrid,
-  List as ListIcon,
-  Pin,
-  RotateCcw,
-  Search,
-  X,
-} from 'lucide-react';
+import { LayoutGrid, List as ListIcon, Pin, RotateCcw, Search, X } from 'lucide-react';
 import type {
   PeerListCacheStatusFilter,
   PeerListSortKey,
   PeerListViewMode,
+  PeerListWithStats,
   SectorFacet,
 } from '../../utils/peerListCatalog.ts';
+import { DirectoryExportButton } from './DirectoryExportButton.tsx';
 
 interface DirectoryFilterToolbarProps {
   mode: 'my' | 'public';
@@ -24,6 +19,7 @@ interface DirectoryFilterToolbarProps {
   partialCount: number;
   uncachedCount: number;
   pinnedCount: number;
+  allFilteredItems: PeerListWithStats[];
   sectorFacets: SectorFacet[];
   showSectorRail: boolean;
   search: string;
@@ -55,6 +51,7 @@ export function DirectoryFilterToolbar({
   partialCount,
   uncachedCount,
   pinnedCount,
+  allFilteredItems,
   sectorFacets,
   showSectorRail,
   search,
@@ -289,6 +286,7 @@ export function DirectoryFilterToolbar({
               <span>Reset</span>
             </button>
           )}
+          <DirectoryExportButton items={allFilteredItems} mode={mode} />
         </div>
       </div>
     </div>

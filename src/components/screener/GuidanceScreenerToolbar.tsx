@@ -1,4 +1,4 @@
-import { Search, X } from 'lucide-react';
+import { Check, Download, ExternalLink, Search, X } from 'lucide-react';
 import {
   HIGH_HIT_RATE_THRESHOLD,
   type GuidanceScreenerFilter,
@@ -26,22 +26,30 @@ const SORT_OPTIONS: Array<{ key: GuidanceScreenerSort; label: string }> = [
 
 interface GuidanceScreenerToolbarProps {
   summary: GuidanceScreenerSummary;
+  visibleCount: number;
+  csvExported: boolean;
   search: string;
   filter: GuidanceScreenerFilter;
   sort: GuidanceScreenerSort;
   onSearchChange: (value: string) => void;
   onFilterChange: (value: GuidanceScreenerFilter) => void;
   onSortChange: (value: GuidanceScreenerSort) => void;
+  onOpenFilteredStudy: () => void;
+  onExportCsv: () => void;
 }
 
 export function GuidanceScreenerToolbar({
   summary,
+  visibleCount,
+  csvExported,
   search,
   filter,
   sort,
   onSearchChange,
   onFilterChange,
   onSortChange,
+  onOpenFilteredStudy,
+  onExportCsv,
 }: GuidanceScreenerToolbarProps) {
   return (
     <>
@@ -142,21 +150,55 @@ export function GuidanceScreenerToolbar({
           </div>
         </div>
 
-        <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
-          <span>Sort:</span>
-          <select
-            value={sort}
-            onChange={(e) => onSortChange(e.target.value as GuidanceScreenerSort)}
-            data-testid="screener-sort"
-            className="h-9 sm:h-8 px-2 text-xs font-medium bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenFilteredStudy}
+            disabled={visibleCount === 0}
+            data-testid="guidance-screener-open-visible-btn"
+            title="Compare up to 16 filtered stocks side-by-side in Peer Study"
+            className="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 h-9 sm:h-8 px-2.5 text-xs font-semibold text-blue-800 dark:text-blue-200 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/60 disabled:opacity-50 rounded cursor-pointer whitespace-nowrap disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
-            {SORT_OPTIONS.map((opt) => (
-              <option key={opt.key} value={opt.key}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </label>
+            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Study ({Math.min(visibleCount, 16)})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onExportCsv}
+            disabled={visibleCount === 0}
+            data-testid="guidance-screener-export-csv-btn"
+            className="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 h-9 sm:h-8 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 rounded cursor-pointer whitespace-nowrap disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          >
+            {csvExported ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                <span>Exported</span>
+              </>
+            ) : (
+              <>
+                <Download className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                <span>CSV</span>
+              </>
+            )}
+          </button>
+
+          <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+            <span>Sort:</span>
+            <select
+              value={sort}
+              onChange={(e) => onSortChange(e.target.value as GuidanceScreenerSort)}
+              data-testid="screener-sort"
+              className="h-9 sm:h-8 px-2 text-xs font-medium bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            >
+              {SORT_OPTIONS.map((opt) => (
+                <option key={opt.key} value={opt.key}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </div>
     </>
   );

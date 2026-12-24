@@ -70,10 +70,18 @@ interface FundamentalScreenerCustomRangesProps {
   minRoeInput: string;
   maxPeInput: string;
   minMcapInput: string;
+  minOpmInput: string;
+  maxEvEbitdaInput: string;
+  minDivYieldInput: string;
+  minSalesCagrInput: string;
   onMinRoceChange: (val: string) => void;
   onMinRoeChange: (val: string) => void;
   onMaxPeChange: (val: string) => void;
   onMinMcapChange: (val: string) => void;
+  onMinOpmChange: (val: string) => void;
+  onMaxEvEbitdaChange: (val: string) => void;
+  onMinDivYieldChange: (val: string) => void;
+  onMinSalesCagrChange: (val: string) => void;
   onResetAllFilters: () => void;
 }
 
@@ -83,21 +91,32 @@ export function FundamentalScreenerCustomRanges({
   minRoeInput,
   maxPeInput,
   minMcapInput,
+  minOpmInput,
+  maxEvEbitdaInput,
+  minDivYieldInput,
+  minSalesCagrInput,
   onMinRoceChange,
   onMinRoeChange,
   onMaxPeChange,
   onMinMcapChange,
+  onMinOpmChange,
+  onMaxEvEbitdaChange,
+  onMinDivYieldChange,
+  onMinSalesCagrChange,
   onResetAllFilters,
 }: FundamentalScreenerCustomRangesProps) {
+  const inputCls =
+    'w-full h-9 sm:h-8 px-2 text-xs font-mono tabular-nums bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600';
+  const labelCls =
+    'block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide';
+
   return (
     <div
       data-testid="fund-screener-custom-panel"
       className="pt-2.5 border-t border-slate-200 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2 items-end"
     >
       <label className="space-y-1">
-        <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
-          Min RoCE (%)
-        </span>
+        <span className={labelCls}>Min RoCE (%)</span>
         <input
           type="number"
           step="0.5"
@@ -105,13 +124,11 @@ export function FundamentalScreenerCustomRanges({
           onChange={(e) => onMinRoceChange(e.target.value)}
           placeholder="e.g. 20"
           data-testid="fund-screener-min-roce"
-          className="w-full h-9 sm:h-8 px-2 text-xs font-mono tabular-nums bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+          className={inputCls}
         />
       </label>
       <label className="space-y-1">
-        <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
-          Min ROE (%)
-        </span>
+        <span className={labelCls}>Min ROE (%)</span>
         <input
           type="number"
           step="0.5"
@@ -119,13 +136,11 @@ export function FundamentalScreenerCustomRanges({
           onChange={(e) => onMinRoeChange(e.target.value)}
           placeholder="e.g. 15"
           data-testid="fund-screener-min-roe"
-          className="w-full h-9 sm:h-8 px-2 text-xs font-mono tabular-nums bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+          className={inputCls}
         />
       </label>
       <label className="space-y-1">
-        <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
-          Max P/E (x)
-        </span>
+        <span className={labelCls}>Max P/E (x)</span>
         <input
           type="number"
           step="1"
@@ -134,13 +149,11 @@ export function FundamentalScreenerCustomRanges({
           onChange={(e) => onMaxPeChange(e.target.value)}
           placeholder="e.g. 30"
           data-testid="fund-screener-max-pe"
-          className="w-full h-9 sm:h-8 px-2 text-xs font-mono tabular-nums bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+          className={inputCls}
         />
       </label>
       <label className="space-y-1">
-        <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
-          Min MCap (₹ Cr)
-        </span>
+        <span className={labelCls}>Min MCap (₹ Cr)</span>
         <input
           type="number"
           step="100"
@@ -149,10 +162,60 @@ export function FundamentalScreenerCustomRanges({
           onChange={(e) => onMinMcapChange(e.target.value)}
           placeholder="e.g. 5000"
           data-testid="fund-screener-min-mcap"
-          className="w-full h-9 sm:h-8 px-2 text-xs font-mono tabular-nums bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+          className={inputCls}
         />
       </label>
-      <div className="col-span-2 sm:col-span-4 lg:col-span-1 flex lg:justify-end">
+      <label className="space-y-1">
+        <span className={labelCls}>Min OPM (%)</span>
+        <input
+          type="number"
+          step="0.5"
+          value={minOpmInput}
+          onChange={(e) => onMinOpmChange(e.target.value)}
+          placeholder="e.g. 15"
+          data-testid="fund-screener-min-opm"
+          className={inputCls}
+        />
+      </label>
+      <label className="space-y-1">
+        <span className={labelCls}>Max EV/EBITDA</span>
+        <input
+          type="number"
+          step="0.5"
+          min="0"
+          value={maxEvEbitdaInput}
+          onChange={(e) => onMaxEvEbitdaChange(e.target.value)}
+          placeholder="e.g. 18"
+          data-testid="fund-screener-max-ev-ebitda"
+          className={inputCls}
+        />
+      </label>
+      <label className="space-y-1">
+        <span className={labelCls}>Min Div Yield (%)</span>
+        <input
+          type="number"
+          step="0.1"
+          min="0"
+          value={minDivYieldInput}
+          onChange={(e) => onMinDivYieldChange(e.target.value)}
+          placeholder="e.g. 1.5"
+          data-testid="fund-screener-min-div-yield"
+          className={inputCls}
+        />
+      </label>
+      <label className="space-y-1">
+        <span className={labelCls}>Min 3Y Rev CAGR (%)</span>
+        <input
+          type="number"
+          step="1"
+          value={minSalesCagrInput}
+          onChange={(e) => onMinSalesCagrChange(e.target.value)}
+          placeholder="e.g. 12"
+          data-testid="fund-screener-min-sales-cagr"
+          className={inputCls}
+        />
+      </label>
+      <div className="col-span-2 sm:col-span-4 lg:col-span-2 flex lg:justify-end">
         <button
           type="button"
           disabled={!hasAnyFilter}

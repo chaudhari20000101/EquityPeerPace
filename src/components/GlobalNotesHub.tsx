@@ -13,6 +13,7 @@ import {
 } from '../utils/researchThesis.ts';
 import {
   buildNotesHubRows,
+  collectAllNotesTags,
   computeNotesHubSummary,
   filterAndSortNotesHubRows,
   generateGlobalNotesCsv,
@@ -33,6 +34,7 @@ interface GlobalNotesHubProps {
   onUpdateNote: (ticker: string, patch: Partial<StockThesisNote>) => void;
   onClearNote: (ticker: string) => void;
   onOpenTickerInStudy: (ticker: string) => void;
+  onOpenTickersInStudy?: (tickers: string[]) => void;
   onBackHome: () => void;
   activePeerCount: number;
   onBackToStudy: () => void;
@@ -48,6 +50,7 @@ export function GlobalNotesHub({
   onUpdateNote,
   onClearNote,
   onOpenTickerInStudy,
+  onOpenTickersInStudy,
   onBackHome,
   activePeerCount,
   onBackToStudy,
@@ -56,6 +59,7 @@ export function GlobalNotesHub({
   const [filter, setFilter] = useState<NotesHubFilter>('all');
   const [sort, setSort] = useState<NotesHubSort>('updated');
   const [search, setSearch] = useState('');
+  const [selectedTag, setSelectedTag] = useState('');
   const [selectedTicker, setSelectedTicker] = useState<string | null>(initialSelectedTicker);
   const [addStockQuery, setAddStockQuery] = useState('');
   const [showAddPicker, setShowAddPicker] = useState(false);
@@ -75,10 +79,11 @@ export function GlobalNotesHub({
   );
 
   const summary = useMemo(() => computeNotesHubSummary(allRows), [allRows]);
+  const tagCounts = useMemo(() => collectAllNotesTags(allRows), [allRows]);
 
   const visibleRows = useMemo(
-    () => filterAndSortNotesHubRows(allRows, { filter, sort, search }),
-    [allRows, filter, sort, search],
+    () => filterAndSortNotesHubRows(allRows, { filter, sort, search, selectedTag }),
+    [allRows, filter, sort, search, selectedTag],
   );
 
   const activeTicker =
@@ -114,6 +119,13 @@ export function GlobalNotesHub({
     setCsvExported(true);
     window.setTimeout(() => setCsvExported(false), 2000);
   }, [visibleRows]);
+
+  const handleOpenFilteredStudy = useCallback(() => {
+    const batch = visibleRows.slice(0, 16).map((r) => r.ticker);
+    if (batch.length === 0) return;
+    if (onOpenTickersInStudy) onOpenTickersInStudy(batch);
+    else onOpenTickerInStudy(batch[0]);
+  }, [visibleRows, onOpenTickersInStudy, onOpenTickerInStudy]);
 
   const handleExportPdf = useCallback(
     async (ticker: string) => {
@@ -158,6 +170,7 @@ export function GlobalNotesHub({
   const handleResetFilters = useCallback(() => {
     setFilter('all');
     setSearch('');
+    setSelectedTag('');
   }, []);
 
   const handleConfirmClear = useCallback(
@@ -202,6 +215,7 @@ export function GlobalNotesHub({
         onAddStockQueryChange={setAddStockQuery}
         onPickStock={handlePickStock}
         onExportCsv={handleExportCsv}
+        onOpenFilteredStudy={handleOpenFilteredStudy}
       />
 
       <NotesHubKpiAndControls
@@ -209,9 +223,12 @@ export function GlobalNotesHub({
         search={search}
         filter={filter}
         sort={sort}
+        tagCounts={tagCounts}
+        selectedTag={selectedTag}
         onSearchChange={setSearch}
         onFilterChange={setFilter}
         onSortChange={setSort}
+        onTagChange={setSelectedTag}
       />
 
       {allRows.length === 0 && !activeNote ? (
@@ -242,6 +259,7 @@ export function GlobalNotesHub({
             visibleRows={visibleRows}
             activeTicker={activeTicker}
             onSelectRow={handleSelectRow}
+            onUpdateNote={onUpdateNote}
             onOpenTickerInStudy={onOpenTickerInStudy}
             onResetFilters={handleResetFilters}
           />

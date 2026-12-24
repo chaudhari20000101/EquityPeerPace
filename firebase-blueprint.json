@@ -332,6 +332,10 @@
           "maxLength": 2000,
           "description": "Key downside risks."
         },
+        "tags": {
+          "type": "array",
+          "description": "Optional user-defined research tags (max 8 entries, each 1 to 24 chars)."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",

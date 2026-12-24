@@ -1,7 +1,7 @@
 # EquityPeerPace — Design Specification (DS)
 
 **Document ID:** EPP-DS-001  
-**Version:** 5.2  
+**Version:** 5.4  
 **Product:** EquityPeerPace  
 **Stack:** React 19, TypeScript, Vite, Tailwind CSS v4, Recharts 3, D3.js 7, jsPDF, Express.js, Model Context Protocol (`@modelcontextprotocol/sdk`), Drizzle ORM + libSQL (SQLite / Turso), Firebase Auth & Firestore, Cheerio
 
@@ -28,7 +28,7 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 │             + CommunityFeedbackModal (273 → feedback/* · Submit/Map/Queue)   │
 │             + ThemeContext + DocumentationModal (/docs/*.md via React AST) │
 │                                                                            │
-│  GlobalNotesHub (notesHub/* · KPI · Filters · Editor · CSV · PDF)          │
+│  GlobalNotesHub (notesHub/* · Tags · Quick Edit · KPI · CSV · PDF)         │
 │  GuidanceScreenerHub (272 → screener/* · Lazy FundamentalScreenerView)     │
 │  PeerStudyLauncher (launcher/LauncherHeroCard + gallery/templates)         │
 │  ├── PeerGroupDirectory (250+ lists · Table/Cards · Sector Rail · A–Z)     │
@@ -40,7 +40,7 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 │                         ├── IndexedDB v2 (equitypeerpace-local-db)         │
 │                         ├── localStorage (guidance + 11 v1 mirror/pref keys) │
 │                         ├── Portable Workspace .json (schemaVersion: 2)    │
-│                         ├── Read-Only HTML Snapshot (htmlSnapshot/* + Radar) │
+│                         ├── Read-Only HTML Snapshot (htmlSnapshot/* · 8 Tabs, Dark/Print) │
 │                         └── Vector PDF Reports (Charts/Guidance/Scen/Radar)  │
 │                                                                            │
 │  Analytical Views (Pure Derived Logic in src/utils/*.ts)                   │

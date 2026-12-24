@@ -2,11 +2,13 @@ import { useCallback, useState } from 'react';
 import type { FeedbackCategory } from '../types/financial.ts';
 import type { FeedbackModalTab } from '../components/CommunityFeedbackModal.tsx';
 import type { PeerMatrixTab } from '../components/PeerComparisonMatrix.tsx';
+import type { ScreenerUrlMode } from '../utils/studyUrlParams.ts';
 
 export function useAppUiState() {
   const [isLauncherOpen, setIsLauncherOpen] = useState<boolean>(true);
   const [isNotesHubOpen, setIsNotesHubOpen] = useState<boolean>(false);
   const [isScreenerOpen, setIsScreenerOpen] = useState<boolean>(false);
+  const [screenerMode, setScreenerMode] = useState<ScreenerUrlMode>('guidance');
   const [notesHubInitialTicker, setNotesHubInitialTicker] = useState<string | null>(null);
   const [activePeerMatrixTab, setActivePeerMatrixTab] = useState<PeerMatrixTab>('metrics');
   const [requestedPeerMatrixTab, setRequestedPeerMatrixTab] = useState<{
@@ -90,6 +92,8 @@ export function useAppUiState() {
     setIsNotesHubOpen,
     isScreenerOpen,
     setIsScreenerOpen,
+    screenerMode,
+    setScreenerMode,
     notesHubInitialTicker,
     setNotesHubInitialTicker,
     activePeerMatrixTab,

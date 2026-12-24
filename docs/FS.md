@@ -1,7 +1,7 @@
 # EquityPeerPace — Functional Specification (FS)
 
 **Document ID:** EPP-FS-001  
-**Version:** 5.2  
+**Version:** 5.4  
 **Product:** EquityPeerPace  
 **Audience:** Product Owners, Engineers, QA Reviewers
 
@@ -14,7 +14,7 @@ EquityPeerPace operates as a single-page analytical workbench structured around 
 | Top Bar Zone | Elements | Behavior |
 | :--- | :--- | :--- |
 | **Left (Brand)** | `EquityPeerPace` wordmark | Returns directly to Landing Page (`Home`), closes open modals/drawers, and scrolls to `#top` |
-| **Center (Navigation)** | `Home` · `Notes` *(with badge)* · `Screener` · `Charts` · `Peer Matrix` · `Guidance` · `Financials` · `Docs` | `Home` returns to `PeerStudyLauncher`; `Notes` opens the cross-basket **Global Notes & Buy-Zone Hub** (displaying an emerald Buy-Zone count badge when any noted stock trades at or below its Buy Zone, or a blue total-noted badge otherwise); `Screener` opens the lazy **Guidance & Fundamental Screener** (`Guidance` default tab with raised & hit-rate `≥75%` filters; `Fundamentals` tab lazy-loaded via `React.lazy` with `aria-live="polite"` fallback screening all cached NSE/BSE stocks in memory by MCap, CMP, Day %, P/E, RoCE, ROE, and guidance coverage with a sector dropdown, custom numeric range filters, multi-select custom baskets, 50-row pagination, and `Open Study` / `Add to Notes`); `Charts`, `Peer Matrix`, `Guidance`, and `Financials` remain hidden until a peer study is loaded (`peerCount > 0`); `Docs` opens the in-app Documentation Viewer Modal |
+| **Center (Navigation)** | `Home` · `Notes` *(with badge)* · `Screener` · `Charts` · `Peer Matrix` · `Guidance` · `Financials` · `Docs` | `Home` returns to `PeerStudyLauncher`; `Notes` opens the cross-basket **Global Notes & Buy-Zone Hub** (emerald Buy-Zone or blue noted badge, research tags with presets & filter chips, inline quick-edit Conviction/Stance dropdowns, **Study Filtered (N)** batch launch, CSV `Tags` & PDF exports); `Screener` opens the URL-synced **Guidance & Fundamental Screener** (`?view=screener&screener=fundamentals`; `Guidance` tab with **Study (N)** + CSV export; lazy `Fundamentals` tab with two-row unclipped toolbar, sector dropdown, 8 custom ranges including OPM / EV/EBITDA / Div Yield / 3Y Rev CAGR, 15-column desktop table, multi-select baskets, 50-row pagination, **CSV (N)** export, and `Open Study` / `Add to Notes`); `Charts`, `Peer Matrix`, `Guidance`, and `Financials` remain hidden until `peerCount > 0`; `Docs` opens the Documentation Modal |
 | **Right (Auth, Feedback, Admin, Theme & CTA)** | `Guest · Sign In` / User Avatar Chip (`Sign Out`) · `Feedback` · `Admin` *(with Inbox badge)* / `Setup Admin` · `Light / Dark` · `Extract Guidance` | Google Sign-In & Sign-Out (sign-out returns automatically to `Home`); Community Feedback / Roadmap / Stock Queue modal; Admin DB/refetch & Inbox modal; Light/Dark toggle; server-side AI guidance extraction across loaded peers |
 
 - **Quick Section Jump Bar (`SectionJumpBar`) & Collapsible Section Panels:** Inside an active study, a sticky bar directly beneath the Top Bar displays jump pills for **Charts**, **Peer Matrix**, **Guidance**, and **Financials** with live item counts, scroll-spy active highlighting, auto-expand on jump (`scroll-mt-28`), and global **Expand All / Collapse All** controls. Section collapse states persist locally (`equitypeerpace.collapsedSections.v1`).

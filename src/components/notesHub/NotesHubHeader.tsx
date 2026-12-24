@@ -5,6 +5,7 @@ import {
   Cloud,
   CloudOff,
   Download,
+  ExternalLink,
   HardDrive,
   Loader2,
   Plus,
@@ -30,6 +31,7 @@ interface NotesHubHeaderProps {
   onAddStockQueryChange: (value: string) => void;
   onPickStock: (ticker: string) => void;
   onExportCsv: () => void;
+  onOpenFilteredStudy: () => void;
 }
 
 export const NotesHubHeader = memo(function NotesHubHeader({
@@ -48,6 +50,7 @@ export const NotesHubHeader = memo(function NotesHubHeader({
   onAddStockQueryChange,
   onPickStock,
   onExportCsv,
+  onOpenFilteredStudy,
 }: NotesHubHeaderProps) {
   return (
     <>
@@ -130,6 +133,17 @@ export const NotesHubHeader = memo(function NotesHubHeader({
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Add Stock Note</span>
+          </button>
+          <button
+            type="button"
+            data-testid="notes-hub-open-visible-btn"
+            disabled={visibleRowCount === 0}
+            onClick={onOpenFilteredStudy}
+            title="Compare up to 16 currently filtered stocks side-by-side in Peer Study"
+            className="inline-flex items-center gap-1.5 h-9 sm:h-8 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 disabled:opacity-50 rounded-md cursor-pointer whitespace-nowrap disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          >
+            <ExternalLink className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
+            <span>Study Filtered ({Math.min(visibleRowCount, 16)})</span>
           </button>
           <button
             type="button"

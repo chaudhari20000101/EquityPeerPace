@@ -13,7 +13,6 @@ import { usePeerDataLoader } from './usePeerDataLoader.ts';
 import { usePeerListHandlers } from './usePeerListHandlers.ts';
 import { useWorkspacePersistence } from './useWorkspacePersistence.ts';
 import { useAppSecondaryActions } from './useAppSecondaryActions.ts';
-import { useStudyUrlSync } from './useStudyUrlSync.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 
 export const DEFAULT_PANES: ChartPaneConfig[] = buildDefaultChartPanes();
@@ -132,6 +131,7 @@ export function useAppController() {
     savedLayouts: ws.savedLayouts,
     collapsedSections: ws.collapsedSections,
     radarWeights: ws.radarWeights,
+    thesisNotes: notes.thesisNotes,
     savedPeerLists: ws.savedPeerLists,
     guidanceByTicker: ws.guidanceByTicker,
     adminStatus: admin.adminStatus,
@@ -259,20 +259,6 @@ export function useAppController() {
   });
 
   const secondary = useAppSecondaryActions({ ws, ui, derived, nav, basket });
-
-  useStudyUrlSync({
-    tickers: ws.tickers,
-    focalTicker: ws.focalTicker,
-    isLauncherOpen: ui.isLauncherOpen,
-    isNotesHubOpen: ui.isNotesHubOpen,
-    isScreenerOpen: ui.isScreenerOpen,
-    activePeerMatrixTab: ui.activePeerMatrixTab,
-    setActivePeerMatrixTab: ui.setActivePeerMatrixTab,
-    setRequestedPeerMatrixTab: ui.setRequestedPeerMatrixTab,
-    handleOpenStudyList: basket.handleOpenStudyList,
-    handleOpenNotesHub: nav.handleOpenNotesHub,
-    handleOpenScreener: nav.handleOpenScreener,
-  });
 
   return {
     auth,

@@ -2,6 +2,7 @@ import type { CompanyPeerData } from '../types/financial.ts';
 import {
   computePriceDistancePct,
   hasThesisContent,
+  normalizeThesisTags,
   type ConvictionLevel,
   type StockThesisNote,
   type ThesisNotesMap,
@@ -118,15 +119,37 @@ export function computeNotesHubSummary(rows: readonly NotesHubRow[]): NotesHubSu
   };
 }
 
+export interface NotesTagCount {
+  tag: string;
+  count: number;
+}
+
+export function collectAllNotesTags(rows: readonly NotesHubRow[]): NotesTagCount[] {
+  const map = new Map<string, NotesTagCount>();
+  for (const row of rows) {
+    for (const tag of normalizeThesisTags(row.note.tags)) {
+      const key = tag.toLowerCase();
+      const existing = map.get(key);
+      if (existing) existing.count += 1;
+      else map.set(key, { tag, count: 1 });
+    }
+  }
+  return [...map.values()].sort((a, b) =>
+    b.count !== a.count ? b.count - a.count : a.tag.localeCompare(b.tag),
+  );
+}
+
 export function filterAndSortNotesHubRows(
   rows: readonly NotesHubRow[],
   options: {
     filter: NotesHubFilter;
     sort: NotesHubSort;
     search: string;
+    selectedTag?: string;
   },
 ): NotesHubRow[] {
   const q = options.search.trim().toLowerCase();
+  const tagKey = options.selectedTag?.trim().toLowerCase() || '';
 
   const filtered = rows.filter((row) => {
     if (options.filter === 'buy_zone' && !row.inBuyZone) return false;
@@ -137,6 +160,11 @@ export function filterAndSortNotesHubRows(
     if (options.filter === 'bullish' && row.note.stance !== 'Bullish') return false;
     if (options.filter === 'bearish' && row.note.stance !== 'Bearish') return false;
 
+    const tags = normalizeThesisTags(row.note.tags);
+    if (tagKey && !tags.some((t) => t.toLowerCase() === tagKey)) {
+      return false;
+    }
+
     if (q) {
       const hay = [
         row.ticker,
@@ -146,6 +174,7 @@ export function filterAndSortNotesHubRows(
         row.note.thesis,
         row.note.catalysts,
         row.note.risks,
+        tags.join(' '),
       ]
         .join(' ')
         .toLowerCase();
@@ -207,6 +236,7 @@ export function generateGlobalNotesCsv(rows: readonly NotesHubRow[]): string {
       'Core Thesis',
       'Catalysts',
       'Risks',
+      'Tags',
       'Updated At',
     ].join(','),
   ];
@@ -227,6 +257,7 @@ export function generateGlobalNotesCsv(rows: readonly NotesHubRow[]): string {
         row.note.thesis,
         row.note.catalysts,
         row.note.risks,
+        normalizeThesisTags(row.note.tags).join('; '),
         row.note.updatedAt,
       ]
         .map(esc)

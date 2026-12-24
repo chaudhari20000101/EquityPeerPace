@@ -8,7 +8,10 @@ export const SNAPSHOT_BODY_HTML = `
         <a href="#guidance">Guidance</a>
         <a href="#financials">Financials</a>
       </nav>
-      <div class="snap-meta" id="snap-header-meta" data-testid="snapshot-meta"></div>
+      <div class="snap-topbar-right">
+        <div class="snap-meta" id="snap-header-meta" data-testid="snapshot-meta"></div>
+        <button type="button" class="theme-toggle-btn" id="snap-theme-toggle" data-testid="snap-theme-toggle" aria-pressed="false" aria-label="Toggle dark mode">Dark</button>
+      </div>
     </div>
   </header>
 
@@ -36,34 +39,46 @@ export const SNAPSHOT_BODY_HTML = `
       <div class="pane-stack" id="pane-stack" data-testid="snap-pane-stack"></div>
     </section>
 
-    <!-- Section 2: Side-by-Side Peer Matrix & Peer Strength Radar -->
+    <!-- Section 2: Side-by-Side Peer Matrix & Peer Strength Radar (All 8 Matrix Views) -->
     <section id="comparison" class="section" aria-label="Side-by-side peer comparison matrix and radar">
       <div>
         <h2 class="section-title">Side-by-Side Peer Matrix</h2>
-        <p class="section-sub">Click any company row or radar legend item to highlight it across charts, financial statements, and peer strength radar</p>
+        <p class="section-sub">Switch across all 8 analytical lenses or click any peer row to highlight it across charts, financials, and memos</p>
       </div>
-      <div class="matrix-split" data-testid="snap-matrix-split">
-        <div class="card">
-          <div class="table-scroll" id="matrix-table-wrap"></div>
-        </div>
-        <div class="card" style="padding:16px; display:flex; flex-direction:column;" data-testid="snap-radar-panel">
-          <div style="display:flex; align-items:baseline; justify-content:space-between; gap:8px;">
-            <h3 style="margin:0; font-size:15px; font-weight:700;">Peer Strength Radar</h3>
-            <span class="mono" style="font-size:11px; color:var(--text-muted);">0–100 Peer Scale</span>
+      <div class="matrix-tab-bar" id="snap-matrix-tabs" data-testid="snap-matrix-tabs" role="tablist" aria-label="Peer comparison matrix views"></div>
+
+      <div id="snap-matrix-panel-metrics" role="tabpanel" aria-labelledby="snap-tab-metrics">
+        <div class="matrix-split" data-testid="snap-matrix-split">
+          <div class="card">
+            <div class="table-scroll" id="matrix-table-wrap"></div>
           </div>
-          <p style="margin:3px 0 10px; font-size:12px; color:var(--text-muted);">Relative 0–100 normalization across Revenue Growth, OPM, Net Profit Margin, and EPS Growth.</p>
-          <div id="radar-legend" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px;"></div>
-          <div id="radar-svg-wrap" style="flex:1; min-height:245px; display:flex; align-items:center; justify-content:center;"></div>
-          <div class="radar-leaders" id="radar-leaders"></div>
+          <div class="card" style="padding:16px; display:flex; flex-direction:column;" data-testid="snap-radar-panel">
+            <div style="display:flex; align-items:baseline; justify-content:space-between; gap:8px;">
+              <h3 style="margin:0; font-size:15px; font-weight:700;">Peer Strength Radar</h3>
+              <span class="mono" style="font-size:11px; color:var(--text-muted);">0–100 Peer Scale</span>
+            </div>
+            <p style="margin:3px 0 10px; font-size:12px; color:var(--text-muted);">Relative 0–100 normalization across Revenue Growth, OPM, Net Profit Margin, and EPS Growth.</p>
+            <div id="radar-legend" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px;"></div>
+            <div id="radar-svg-wrap" style="flex:1; min-height:245px; display:flex; align-items:center; justify-content:center;"></div>
+            <div class="radar-leaders" id="radar-leaders"></div>
+          </div>
         </div>
       </div>
-      <div class="card" id="snap-radar-matrix-panel" data-testid="snap-radar-matrix-panel" style="margin-top:16px;">
-        <div style="padding:12px 16px; border-bottom:1px solid #F1F5F9; display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:8px;">
+
+      <div class="card" id="snap-radar-matrix-panel" data-testid="snap-radar-matrix-panel" role="tabpanel" aria-labelledby="snap-tab-radar_matrix" style="margin-top:12px; display:none;">
+        <div class="matrix-sub-bar">
           <h3 style="margin:0; font-size:14px; font-weight:700;">Multi-Axis Peer Radar Matrix</h3>
           <span class="mono" style="font-size:11px; color:var(--text-muted);" id="radar-matrix-weights-note">Equal 25% weights across Valuation · Return on Capital · Margin Trends · Guidance Reliability</span>
         </div>
         <div class="table-scroll" id="radar-matrix-table-wrap"></div>
       </div>
+
+      <div class="card" id="snap-scatter-panel" data-testid="snap-scatter-panel" role="tabpanel" aria-labelledby="snap-tab-scatter" style="margin-top:12px; display:none;"></div>
+      <div class="card" id="snap-scenarios-panel" data-testid="snap-scenarios-panel" role="tabpanel" aria-labelledby="snap-tab-scenarios" style="margin-top:12px; display:none;"></div>
+      <div class="card" id="snap-relative-panel" data-testid="snap-relative-panel" role="tabpanel" aria-labelledby="snap-tab-relative" style="margin-top:12px; display:none;"></div>
+      <div class="card" id="snap-cash-wc-panel" data-testid="snap-cash-wc-panel" role="tabpanel" aria-labelledby="snap-tab-cash_wc" style="margin-top:12px; display:none;"></div>
+      <div class="card" id="snap-thesis-panel" data-testid="snap-thesis-panel" role="tabpanel" aria-labelledby="snap-tab-thesis" style="margin-top:12px; display:none;"></div>
+      <div class="card" id="snap-correlation-panel" data-testid="snap-correlation-panel" role="tabpanel" aria-labelledby="snap-tab-correlation" style="margin-top:12px; display:none;"></div>
     </section>
 
     <!-- Section 3: Management Guidance (Read-Only) -->

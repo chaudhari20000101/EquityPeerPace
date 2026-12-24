@@ -27,6 +27,11 @@ describe('parseStudyUrlParams', () => {
       tab: 'radar_matrix',
       focal: 'V2RETAIL',
       view: null,
+      timeframe: null,
+      fairComparison: null,
+      multiYAxis: null,
+      reportingLagEnabled: null,
+      screenerMode: null,
     });
   });
 
@@ -37,13 +42,34 @@ describe('parseStudyUrlParams', () => {
       tab: null,
       focal: null,
       view: null,
+      timeframe: null,
+      fairComparison: null,
+      multiYAxis: null,
+      reportingLagEnabled: null,
+      screenerMode: null,
     });
   });
 
-  it('parses view=notes and view=screener while rejecting unknown views', () => {
+  it('parses view=notes and view=screener with screenerMode while rejecting unknown values', () => {
     assert.equal(parseStudyUrlParams('?view=notes').view, 'notes');
     assert.equal(parseStudyUrlParams('?view=SCREENER').view, 'screener');
+    assert.equal(parseStudyUrlParams('?view=screener&screener=fundamentals').screenerMode, 'fundamentals');
+    assert.equal(parseStudyUrlParams('?view=screener&screener=unknown').screenerMode, null);
     assert.equal(parseStudyUrlParams('?view=admin').view, null);
+  });
+
+  it('parses tf, fair, multiy, and lag toggles while dropping invalid values', () => {
+    const parsed = parseStudyUrlParams('?tickers=TRENT,VMART&tf=1Y&fair=0&multiy=1&lag=false');
+    assert.equal(parsed.timeframe, '1y');
+    assert.equal(parsed.fairComparison, false);
+    assert.equal(parsed.multiYAxis, true);
+    assert.equal(parsed.reportingLagEnabled, false);
+
+    const invalid = parseStudyUrlParams('?tickers=TRENT&tf=10y&fair=maybe&multiy=foo&lag=bar');
+    assert.equal(invalid.timeframe, null);
+    assert.equal(invalid.fairComparison, null);
+    assert.equal(invalid.multiYAxis, null);
+    assert.equal(invalid.reportingLagEnabled, null);
   });
 });
 
@@ -68,8 +94,21 @@ describe('buildStudyUrlSearch & buildShareableStudyUrl', () => {
         tickers: ['TRENT'],
         focalTicker: 'TRENT',
         activePeerMatrixTab: 'metrics',
+        screenerMode: 'guidance',
       }),
       '?view=screener',
+    );
+    assert.equal(
+      buildStudyUrlSearch({
+        isLauncherOpen: false,
+        isNotesHubOpen: false,
+        isScreenerOpen: true,
+        tickers: ['TRENT'],
+        focalTicker: 'TRENT',
+        activePeerMatrixTab: 'metrics',
+        screenerMode: 'fundamentals',
+      }),
+      '?view=screener&screener=fundamentals',
     );
   });
 
@@ -87,7 +126,7 @@ describe('buildStudyUrlSearch & buildShareableStudyUrl', () => {
     );
   });
 
-  it('omits default metrics tab and default first-ticker focal param', () => {
+  it('omits default metrics tab, default focal ticker, and default chart toggles', () => {
     assert.equal(
       buildStudyUrlSearch({
         isLauncherOpen: false,
@@ -96,12 +135,16 @@ describe('buildStudyUrlSearch & buildShareableStudyUrl', () => {
         tickers: ['TRENT', 'V2RETAIL'],
         focalTicker: 'TRENT',
         activePeerMatrixTab: 'metrics',
+        timeframe: '3y',
+        fairComparison: true,
+        multiYAxis: false,
+        reportingLagEnabled: true,
       }),
       '?tickers=TRENT,V2RETAIL',
     );
   });
 
-  it('includes non-default tab, secondary focal ticker, and full shareable URL', () => {
+  it('includes non-default tab, secondary focal ticker, non-default toggles, and full shareable URL', () => {
     const shareUrl = buildShareableStudyUrl('https://equitypeerpace.local/app?old=1#section', {
       isLauncherOpen: false,
       isNotesHubOpen: false,
@@ -109,10 +152,14 @@ describe('buildStudyUrlSearch & buildShareableStudyUrl', () => {
       tickers: ['TRENT', 'V2RETAIL', 'VMART'],
       focalTicker: 'V2RETAIL',
       activePeerMatrixTab: 'radar_matrix',
+      timeframe: '1y',
+      fairComparison: false,
+      multiYAxis: true,
+      reportingLagEnabled: false,
     });
     assert.equal(
       shareUrl,
-      'https://equitypeerpace.local/app?tickers=TRENT,V2RETAIL,VMART&tab=radar_matrix&focal=V2RETAIL',
+      'https://equitypeerpace.local/app?tickers=TRENT,V2RETAIL,VMART&tab=radar_matrix&focal=V2RETAIL&tf=1y&fair=0&multiy=1&lag=0',
     );
   });
 });

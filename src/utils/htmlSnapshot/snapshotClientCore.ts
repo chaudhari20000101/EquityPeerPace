@@ -190,6 +190,15 @@ export const SNAPSHOT_CLIENT_CORE_JS = `
       guidanceTab: 'ranges',
       finSection: 'quarters',
       drawerEntry: null,
+      matrixTab: 'metrics',
+      scatterPresetId: 'pe_sales_yoy',
+      scenarioMode: 'pe',
+      relativeMetric: 'val_q_pe',
+      relativeLookback: '5y',
+      relativeA: DATA.peers[0].ticker,
+      relativeB: (DATA.peers[1] || DATA.peers[0]).ticker,
+      corrWindow: '1Y',
+      corrOrder: 'basket',
     };
 
     var peerByTicker = {};
@@ -215,6 +224,35 @@ export const SNAPSHOT_CLIENT_CORE_JS = `
     headerMeta.appendChild(el('span', { className: 'snap-meta-date' }, ' · ' + snapDateStr));
     document.getElementById('snap-footer-left').textContent =
       'EquityPeerPace Read-Only Snapshot · ' + DATA.meta.tickers.join(', ') + ' · Captured ' + snapDateStr;
+
+    var themeBtn = document.getElementById('snap-theme-toggle');
+    var THEME_KEY = 'equitypeerpace.snapshot.theme';
+    function applySnapTheme(theme) {
+      var mode = theme === 'dark' ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', mode);
+      if (themeBtn) {
+        themeBtn.textContent = mode === 'dark' ? 'Light' : 'Dark';
+        themeBtn.setAttribute('aria-pressed', String(mode === 'dark'));
+        themeBtn.setAttribute('aria-label', mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
+      }
+    }
+    var initialTheme = 'light';
+    try {
+      var storedTheme = window.localStorage.getItem(THEME_KEY);
+      if (storedTheme === 'dark' || storedTheme === 'light') {
+        initialTheme = storedTheme;
+      } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        initialTheme = 'dark';
+      }
+    } catch (e) {}
+    applySnapTheme(initialTheme);
+    if (themeBtn) {
+      themeBtn.addEventListener('click', function () {
+        var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        applySnapTheme(next);
+        try { window.localStorage.setItem(THEME_KEY, next); } catch (e) {}
+      });
+    }
 
     var tooltipEl = document.getElementById('floating-tooltip');
     function hideTooltip() { tooltipEl.style.display = 'none'; }

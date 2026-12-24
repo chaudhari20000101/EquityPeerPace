@@ -283,3 +283,130 @@ test('custom numeric and industry filters combine cleanly and exclude nulls or n
   // Excludes ALPHA (48) and DELTA (-12)
   assert.deepEqual(maxPeOnly.map((r) => r.ticker), ['BETA', 'GAMMA']);
 });
+
+test('extracts, filters, and sorts OPM, EV/EBITDA, Div Yield, and 3Y Sales/PAT CAGR safely', () => {
+  const mkTable = (columns: string[], rows: Array<[string, number[]]>) => ({
+    columns,
+    rows: rows.map(([label, values]) => ({
+      label,
+      values,
+      rawValues: values.map(String),
+      isStrong: false,
+      isPercent: label.includes('%'),
+    })),
+  });
+
+  const richCache: Record<string, CompanyPeerData> = {
+    COMPOUNDER: {
+      ...makeStubPeer({
+        ticker: 'COMPOUNDER',
+        companyName: 'Compounder Ltd',
+        marketCapCr: 10000,
+        stockPE: 30,
+        rocePct: 26,
+        roePct: 22,
+      }),
+      screener: {
+        ticker: 'COMPOUNDER',
+        companyName: 'Compounder Ltd',
+        sourceType: 'consolidated',
+        screenerUrl: 'https://www.screener.in/company/COMPOUNDER/',
+        topRatios: {
+          marketCapCr: 10000,
+          currentPrice: 1000,
+          high52W: null,
+          low52W: null,
+          stockPE: 30,
+          bookValue: 100,
+          dividendYieldPct: 1.8,
+          rocePct: 26,
+          roePct: 22,
+          faceValue: 1,
+        },
+        quarters: mkTable(['Dec 2024', 'Mar 2025'], [['Sales +', [250, 300]], ['Operating Profit', [60, 72]]]),
+        profitLoss: mkTable(
+          ['Mar 2022', 'Mar 2023', 'Mar 2024', 'Mar 2025', 'TTM'],
+          [
+            ['Sales +', [1000, 1200, 1450, 1728, 1900]], // 3Y CAGR: (1728/1000)^(1/3)-1 = 20.0%
+            ['Operating Profit', [200, 260, 350, 420, 500]],
+            ['OPM %', [20, 21.7, 24.1, 24.3, 26.3]],
+            ['Net Profit +', [100, 130, 165, 216, 240]], // 3Y CAGR: (216/100)^(1/3)-1 = 29.3%
+          ],
+        ),
+        balanceSheet: mkTable(['Mar 2025'], [['Borrowings +', [500]]]), // EV = 10500, EV/EBITDA = 21.0
+        cashFlow: mkTable([], []),
+        ratios: mkTable([], []),
+        shareholdingQuarterly: mkTable([], []),
+      },
+    },
+    BANKCO: {
+      ...makeStubPeer({
+        ticker: 'BANKCO',
+        companyName: 'Bank Co Ltd',
+        marketCapCr: 50000,
+        stockPE: 14,
+        rocePct: 7,
+        roePct: 16,
+      }),
+      screener: {
+        ticker: 'BANKCO',
+        companyName: 'Bank Co Ltd',
+        sourceType: 'consolidated',
+        screenerUrl: 'https://www.screener.in/company/BANKCO/',
+        topRatios: {
+          marketCapCr: 50000,
+          currentPrice: 500,
+          high52W: null,
+          low52W: null,
+          stockPE: 14,
+          bookValue: 200,
+          dividendYieldPct: 2.5,
+          rocePct: 7,
+          roePct: 16,
+          faceValue: 2,
+        },
+        quarters: mkTable(['Dec 2024', 'Mar 2025'], [['Financing Profit', [900, 950]]]),
+        profitLoss: mkTable(
+          ['Mar 2022', 'Mar 2023', 'Mar 2024', 'Mar 2025'],
+          [
+            ['Revenue', [1000, 1100, 1210, 1331]], // 10.0%
+            ['Financing Margin %', [18, 18.5, 19, 19.5]],
+            ['Net Profit', [200, 220, 242, 266.2]], // 10.0%
+          ],
+        ),
+        balanceSheet: mkTable(['Mar 2025'], [['Deposits', [100000]]]),
+        cashFlow: mkTable([], []),
+        ratios: mkTable([], []),
+        shareholdingQuarterly: mkTable([], []),
+      },
+    },
+  };
+
+  const rows = buildFundamentalScreenerRows(richCache);
+  const byTicker = Object.fromEntries(rows.map((r) => [r.ticker, r]));
+
+  assert.equal(byTicker.COMPOUNDER.opmPct, 26.3);
+  assert.equal(byTicker.COMPOUNDER.salesCagr3Y, 20.0);
+  assert.equal(byTicker.COMPOUNDER.patCagr3Y, 29.3);
+  assert.equal(byTicker.COMPOUNDER.evToEbitda, 21.0);
+  assert.equal(byTicker.COMPOUNDER.dividendYieldPct, 1.8);
+
+  // Bank/NBFC must keep EV/EBITDA null
+  assert.equal(byTicker.BANKCO.evToEbitda, null);
+  assert.equal(byTicker.BANKCO.salesCagr3Y, 10.0);
+  assert.equal(byTicker.BANKCO.patCagr3Y, 10.0);
+
+  const highGrowth = filterAndSortFundamentalScreenerRows(rows, {
+    filter: 'all',
+    sort: 'sales_cagr_3y',
+    custom: { minOpm: 20, maxEvEbitda: 25, minSalesCagr3Y: 15 },
+  });
+  assert.deepEqual(highGrowth.map((r) => r.ticker), ['COMPOUNDER']);
+
+  const byDiv = filterAndSortFundamentalScreenerRows(rows, {
+    filter: 'all',
+    sort: 'div_yield',
+    custom: { minDivYield: 2 },
+  });
+  assert.deepEqual(byDiv.map((r) => r.ticker), ['BANKCO']);
+});

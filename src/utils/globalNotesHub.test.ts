@@ -4,6 +4,7 @@ import type { CompanyPeerData, FinancialTable } from '../types/financial.ts';
 import type { ThesisNotesMap } from './researchThesis.ts';
 import {
   buildNotesHubRows,
+  collectAllNotesTags,
   computeNotesHubSummary,
   filterAndSortNotesHubRows,
   generateGlobalNotesCsv,
@@ -67,6 +68,7 @@ test('buildNotesHubRows and computeNotesHubSummary classify buy zone, near buy z
       thesis: 'Strong deal pipeline',
       catalysts: 'GenAI deals',
       risks: 'US macro',
+      tags: ['Compounder', 'Dividend'],
       updatedAt: '2026-12-18T10:00:00.000Z',
     },
     INFY: {
@@ -78,6 +80,7 @@ test('buildNotesHubRows and computeNotesHubSummary classify buy zone, near buy z
       thesis: 'Margin recovery',
       catalysts: '',
       risks: '',
+      tags: ['compounder', 'Turnaround'],
       updatedAt: '2026-12-17T10:00:00.000Z',
     },
     HCLTECH: {
@@ -151,7 +154,31 @@ test('buildNotesHubRows and computeNotesHubSummary classify buy zone, near buy z
   });
   assert.equal(byExit[2].ticker, 'HCLTECH');
 
+  const tagCounts = collectAllNotesTags(rows);
+  assert.deepEqual(tagCounts, [
+    { tag: 'Compounder', count: 2 },
+    { tag: 'Dividend', count: 1 },
+    { tag: 'Turnaround', count: 1 },
+  ]);
+
+  const byTag = filterAndSortNotesHubRows(rows, {
+    filter: 'all',
+    sort: 'ticker',
+    search: '',
+    selectedTag: 'turnaround',
+  });
+  assert.deepEqual(byTag.map((r) => r.ticker), ['INFY']);
+
+  const searchTag = filterAndSortNotesHubRows(rows, {
+    filter: 'all',
+    sort: 'ticker',
+    search: 'dividend',
+  });
+  assert.deepEqual(searchTag.map((r) => r.ticker), ['TCS']);
+
   const csv = generateGlobalNotesCsv(rows);
   assert.match(csv, /^Ticker,Company,Conviction,Stance,/);
+  assert.match(csv, /,Tags,Updated At/);
   assert.match(csv, /TCS,TCS Industries,High,Bullish,3800,3900/);
+  assert.match(csv, /Compounder; Dividend/);
 });

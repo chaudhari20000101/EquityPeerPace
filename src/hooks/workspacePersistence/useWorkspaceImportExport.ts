@@ -13,6 +13,7 @@ import type {
   TimeframeRange,
 } from '../../types/financial.ts';
 import type { RadarMatrixPillarWeights } from '../../utils/peerRadarMatrix.ts';
+import type { ThesisNotesMap } from '../../utils/researchThesis.ts';
 import {
   saveActiveTickersToLocalDb,
   savePeersToLocalDb,
@@ -36,6 +37,7 @@ export interface UseWorkspaceImportExportParams {
   hiddenTickers: Set<string>;
   customMetrics: CustomFormulaMetric[];
   radarWeights?: RadarMatrixPillarWeights;
+  thesisNotes?: ThesisNotesMap;
   savedPeerLists: SavedPeerList[];
   guidanceByTicker: Record<string, ManagementGuidance>;
   activeRequestIdRef: MutableRefObject<number>;

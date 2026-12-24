@@ -1,14 +1,24 @@
 import { memo, type KeyboardEvent } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { formatCurrencyInr, formatPercent } from '../../utils/formatters.ts';
-import { getConvictionTone } from '../../utils/researchThesis.ts';
+import {
+  CONVICTION_OPTIONS,
+  getConvictionTone,
+  normalizeThesisTags,
+  STANCE_OPTIONS,
+  type ConvictionLevel,
+  type ResearchStance,
+  type StockThesisNote,
+} from '../../utils/researchThesis.ts';
 import type { NotesHubRow } from '../../utils/globalNotesHub.ts';
 import { formatNotesPreview, getStanceTone } from './notesHubHelpers.ts';
+import { NotesHubMobileCards } from './NotesHubMobileCards.tsx';
 
 interface NotesHubRowsListProps {
   visibleRows: NotesHubRow[];
   activeTicker: string | null;
   onSelectRow: (ticker: string) => void;
+  onUpdateNote: (ticker: string, patch: Partial<StockThesisNote>) => void;
   onOpenTickerInStudy: (ticker: string) => void;
   onResetFilters: () => void;
 }
@@ -17,10 +27,12 @@ export const NotesHubRowsList = memo(function NotesHubRowsList({
   visibleRows,
   activeTicker,
   onSelectRow,
+  onUpdateNote,
   onOpenTickerInStudy,
   onResetFilters,
 }: NotesHubRowsListProps) {
   const handleRowKeyDown = (e: KeyboardEvent<HTMLElement>, ticker: string) => {
+    if (e.target !== e.currentTarget) return;
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       onSelectRow(ticker);
@@ -42,102 +54,22 @@ export const NotesHubRowsList = memo(function NotesHubRowsList({
         </div>
       ) : (
         <>
-          {/* Mobile Card List */}
-          <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
-            {visibleRows.map((row) => {
-              const isSelected = row.ticker === activeTicker;
-              return (
-                <div
-                  key={row.ticker}
-                  role="button"
-                  tabIndex={0}
-                  aria-pressed={isSelected}
-                  onClick={() => onSelectRow(row.ticker)}
-                  onKeyDown={(e) => handleRowKeyDown(e, row.ticker)}
-                  className={`p-3.5 space-y-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 ${
-                    isSelected
-                      ? 'bg-blue-50/55 dark:bg-blue-950/35 border-l-2 border-l-blue-600'
-                      : ''
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100">
-                          {row.ticker}
-                        </span>
-                        {row.note.conviction !== 'None' && (
-                          <span
-                            className={`px-1.5 py-0.5 text-[10px] font-semibold rounded border ${getConvictionTone(
-                              row.note.conviction,
-                            )}`}
-                          >
-                            {row.note.conviction}
-                          </span>
-                        )}
-                        <span
-                          className={`text-[11px] font-semibold ${getStanceTone(row.note.stance)}`}
-                        >
-                          {row.note.stance}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        {row.companyName}
-                      </div>
-                    </div>
-                    <div className="text-right font-mono tabular-nums shrink-0">
-                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                        {formatCurrencyInr(row.cmp, 0)}
-                      </div>
-                      {row.inBuyZone && (
-                        <span className="text-[10px] font-sans font-semibold text-emerald-700 dark:text-emerald-400">
-                          In Buy Zone
-                        </span>
-                      )}
-                    </div>
-                  </div>
+          <NotesHubMobileCards
+            visibleRows={visibleRows}
+            activeTicker={activeTicker}
+            onSelectRow={onSelectRow}
+            onRowKeyDown={handleRowKeyDown}
+          />
 
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400">
-                    <span>
-                      Buy:{' '}
-                      {row.note.targetBuyPrice !== null
-                        ? `₹${row.note.targetBuyPrice.toLocaleString('en-IN')}${
-                            row.buyDistancePct !== null
-                              ? ` (${formatPercent(row.buyDistancePct, 1, true)})`
-                              : ''
-                          }`
-                        : '—'}
-                    </span>
-                    <span>
-                      Exit:{' '}
-                      {row.note.targetExitPrice !== null
-                        ? `₹${row.note.targetExitPrice.toLocaleString('en-IN')}${
-                            row.exitUpsidePct !== null
-                              ? ` (${formatPercent(row.exitUpsidePct, 1, true)})`
-                              : ''
-                          }`
-                        : '—'}
-                    </span>
-                  </div>
-
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2">
-                    {formatNotesPreview(row.note)}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Desktop Table */}
           <div className="hidden md:block overflow-x-auto screener-scroll">
             <table className="w-full text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
                   <th scope="col" className="py-2.5 pl-4 pr-2 text-left font-semibold whitespace-nowrap">
-                    Stock
+                    Stock &amp; Tags
                   </th>
                   <th scope="col" className="py-2.5 px-2 text-left font-semibold whitespace-nowrap">
-                    Conviction
+                    Conviction / Stance
                   </th>
                   <th scope="col" className="py-2.5 px-2 text-right font-semibold whitespace-nowrap">
                     CMP
@@ -156,6 +88,7 @@ export const NotesHubRowsList = memo(function NotesHubRowsList({
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {visibleRows.map((row) => {
                   const isSelected = row.ticker === activeTicker;
+                  const tags = normalizeThesisTags(row.note.tags);
                   return (
                     <tr
                       key={row.ticker}
@@ -176,33 +109,73 @@ export const NotesHubRowsList = memo(function NotesHubRowsList({
                             : ''
                         }`}
                       >
-                        <div className="flex items-center gap-1.5 whitespace-nowrap">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
                             {row.ticker}
                           </span>
-                          <span
-                            className={`text-[10px] font-semibold ${getStanceTone(row.note.stance)}`}
-                          >
-                            {row.note.stance}
-                          </span>
+                          {tags.slice(0, 3).map((tag) => (
+                            <span
+                              key={tag}
+                              className="px-1.5 py-0.25 text-[9.5px] font-medium rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 whitespace-nowrap"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                          {tags.length > 3 && (
+                            <span className="text-[9.5px] text-slate-400">+{tags.length - 3}</span>
+                          )}
                         </div>
                         <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate max-w-[230px]">
                           {formatNotesPreview(row.note)}
                         </div>
                       </td>
 
-                      <td className="py-2.5 px-2 whitespace-nowrap">
-                        {row.note.conviction !== 'None' ? (
-                          <span
-                            className={`inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold rounded border ${getConvictionTone(
-                              row.note.conviction,
+                      <td
+                        className="py-2.5 px-2 whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex flex-col gap-1">
+                          <select
+                            aria-label={`Quick conviction for ${row.ticker}`}
+                            data-testid={`notes-hub-quick-conviction-${row.ticker}`}
+                            value={row.note.conviction}
+                            onChange={(e) =>
+                              onUpdateNote(row.ticker, {
+                                conviction: e.target.value as ConvictionLevel,
+                              })
+                            }
+                            className={`h-6 px-1.5 text-[10px] font-semibold rounded border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                              row.note.conviction !== 'None'
+                                ? getConvictionTone(row.note.conviction)
+                                : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-300 dark:border-slate-700'
+                            }`}
+                          >
+                            {CONVICTION_OPTIONS.map((c) => (
+                              <option key={c} value={c}>
+                                {c === 'None' ? 'Conviction' : c}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            aria-label={`Quick stance for ${row.ticker}`}
+                            data-testid={`notes-hub-quick-stance-${row.ticker}`}
+                            value={row.note.stance}
+                            onChange={(e) =>
+                              onUpdateNote(row.ticker, {
+                                stance: e.target.value as ResearchStance,
+                              })
+                            }
+                            className={`h-5 px-1 text-[10px] font-semibold bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-700 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${getStanceTone(
+                              row.note.stance,
                             )}`}
                           >
-                            {row.note.conviction}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
+                            {STANCE_OPTIONS.map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       </td>
 
                       <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">

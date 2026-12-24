@@ -1,9 +1,11 @@
 import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { PeerMatrixTab } from '../components/PeerComparisonMatrix.tsx';
+import type { TimeframeRange } from '../types/financial.ts';
 import {
   buildStudyUrlSearch,
-  parseStudyUrlParams,
+  getInitialStudyUrlParams,
   type ParsedStudyUrlParams,
+  type ScreenerUrlMode,
 } from '../utils/studyUrlParams.ts';
 
 interface UseStudyUrlSyncParams {
@@ -13,6 +15,16 @@ interface UseStudyUrlSyncParams {
   isNotesHubOpen: boolean;
   isScreenerOpen: boolean;
   activePeerMatrixTab: PeerMatrixTab;
+  timeframe: TimeframeRange;
+  fairComparison: boolean;
+  multiYAxis: boolean;
+  reportingLagEnabled: boolean;
+  screenerMode: ScreenerUrlMode;
+  setTimeframe: Dispatch<SetStateAction<TimeframeRange>>;
+  setFairComparison: Dispatch<SetStateAction<boolean>>;
+  setMultiYAxis: Dispatch<SetStateAction<boolean>>;
+  setReportingLagEnabled: Dispatch<SetStateAction<boolean>>;
+  setScreenerMode: Dispatch<SetStateAction<ScreenerUrlMode>>;
   setActivePeerMatrixTab: Dispatch<SetStateAction<PeerMatrixTab>>;
   setRequestedPeerMatrixTab: Dispatch<
     SetStateAction<{ tab: PeerMatrixTab; nonce: number } | null>
@@ -35,6 +47,16 @@ export function useStudyUrlSync({
   isNotesHubOpen,
   isScreenerOpen,
   activePeerMatrixTab,
+  timeframe,
+  fairComparison,
+  multiYAxis,
+  reportingLagEnabled,
+  screenerMode,
+  setTimeframe,
+  setFairComparison,
+  setMultiYAxis,
+  setReportingLagEnabled,
+  setScreenerMode,
   setActivePeerMatrixTab,
   setRequestedPeerMatrixTab,
   handleOpenStudyList,
@@ -56,7 +78,7 @@ export function useStudyUrlSync({
   };
 
   if (initialDeepLinkRef.current === null && typeof window !== 'undefined') {
-    initialDeepLinkRef.current = parseStudyUrlParams(window.location.search);
+    initialDeepLinkRef.current = getInitialStudyUrlParams();
   }
 
   useEffect(() => {
@@ -65,6 +87,22 @@ export function useStudyUrlSync({
     const initial = initialDeepLinkRef.current;
 
     if (initial) {
+      if (initial.timeframe) setTimeframe(initial.timeframe);
+      if (initial.fairComparison !== null) {
+        setFairComparison(initial.fairComparison);
+        if (initial.fairComparison) setMultiYAxis(false);
+      }
+      if (initial.multiYAxis !== null && initial.fairComparison !== true) {
+        setMultiYAxis(initial.multiYAxis);
+        if (initial.multiYAxis) setFairComparison(false);
+      }
+      if (initial.reportingLagEnabled !== null) {
+        setReportingLagEnabled(initial.reportingLagEnabled);
+      }
+      if (initial.screenerMode) {
+        setScreenerMode(initial.screenerMode);
+      }
+
       if (initial.tickers.length > 0) {
         pendingDeepLinkCommitRef.current = true;
         if (initial.tab) {
@@ -89,7 +127,15 @@ export function useStudyUrlSync({
     return () => {
       hasAppliedInitialRef.current = false;
     };
-  }, [setActivePeerMatrixTab, setRequestedPeerMatrixTab]);
+  }, [
+    setActivePeerMatrixTab,
+    setFairComparison,
+    setMultiYAxis,
+    setReportingLagEnabled,
+    setRequestedPeerMatrixTab,
+    setScreenerMode,
+    setTimeframe,
+  ]);
 
   useEffect(() => {
     if (!hasAppliedInitialRef.current || typeof window === 'undefined') return;
@@ -107,6 +153,11 @@ export function useStudyUrlSync({
       tickers,
       focalTicker,
       activePeerMatrixTab,
+      timeframe,
+      fairComparison,
+      multiYAxis,
+      reportingLagEnabled,
+      screenerMode,
     });
 
     if (window.location.search !== nextSearch) {
@@ -120,5 +171,10 @@ export function useStudyUrlSync({
     tickers,
     focalTicker,
     activePeerMatrixTab,
+    timeframe,
+    fairComparison,
+    multiYAxis,
+    reportingLagEnabled,
+    screenerMode,
   ]);
 }

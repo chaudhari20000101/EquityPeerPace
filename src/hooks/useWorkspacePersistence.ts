@@ -16,6 +16,7 @@ import type {
   UserChartSettings,
 } from '../types/financial.ts';
 import type { RadarMatrixPillarWeights } from '../utils/peerRadarMatrix.ts';
+import type { ThesisNotesMap } from '../utils/researchThesis.ts';
 import type { SyncedUserResearchState } from '../lib/firebase.ts';
 import { createWorkspaceImportExportHandlers } from './workspacePersistence/useWorkspaceImportExport.ts';
 import { useWorkspaceCloudSync } from './workspacePersistence/useWorkspaceCloudSync.ts';
@@ -47,6 +48,7 @@ interface UseWorkspacePersistenceParams {
   savedLayouts: SavedChartLayout[];
   collapsedSections: Partial<Record<StudySectionId, boolean>>;
   radarWeights: RadarMatrixPillarWeights;
+  thesisNotes?: ThesisNotesMap;
   savedPeerLists: SavedPeerList[];
   guidanceByTicker: Record<string, ManagementGuidance>;
   adminStatus: AdminAuthStatus;
@@ -124,6 +126,7 @@ export function useWorkspacePersistence({
   savedLayouts,
   collapsedSections,
   radarWeights,
+  thesisNotes,
   savedPeerLists,
   guidanceByTicker,
   adminStatus,
@@ -246,6 +249,7 @@ export function useWorkspacePersistence({
     hiddenTickers,
     customMetrics,
     radarWeights,
+    thesisNotes,
     savedPeerLists,
     guidanceByTicker,
     activeRequestIdRef,

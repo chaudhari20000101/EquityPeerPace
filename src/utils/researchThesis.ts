@@ -26,12 +26,42 @@ export interface StockThesisNote {
   thesis: string;
   catalysts: string;
   risks: string;
+  tags?: string[];
   updatedAt: string;
 }
 
 export type ThesisNotesMap = Record<string, StockThesisNote>;
 
 export const THESIS_STORAGE_KEY = 'equitypeerpace.thesis.v1';
+export const MAX_THESIS_TAGS = 8;
+export const MAX_THESIS_TAG_LENGTH = 24;
+
+export const SUGGESTED_THESIS_TAGS: readonly string[] = [
+  'Compounder',
+  'Turnaround',
+  'Cyclical',
+  'Special Sit',
+  'Dividend',
+  'Smallcap',
+  'Watch Qtr',
+] as const;
+
+export function normalizeThesisTags(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const clean = item.replace(/\s+/g, ' ').trim().slice(0, MAX_THESIS_TAG_LENGTH);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= MAX_THESIS_TAGS) break;
+  }
+  return out;
+}
 
 export const CONVICTION_OPTIONS: readonly ConvictionLevel[] = [
   'High',
@@ -57,6 +87,7 @@ export function createEmptyThesisNote(ticker: string): StockThesisNote {
     thesis: '',
     catalysts: '',
     risks: '',
+    tags: [],
     updatedAt: '',
   };
 }
@@ -69,7 +100,8 @@ export function hasThesisContent(note: StockThesisNote | undefined | null): bool
       note.targetExitPrice !== null ||
       note.thesis.trim() ||
       note.catalysts.trim() ||
-      note.risks.trim(),
+      note.risks.trim() ||
+      (Array.isArray(note.tags) && note.tags.some((t) => typeof t === 'string' && t.trim().length > 0)),
   );
 }
 
@@ -134,6 +166,7 @@ export function generateThesisBasketCsv(
     'Core Thesis',
     'Catalysts',
     'Key Risks',
+    'Tags',
     'Last Updated',
   ];
   const lines = [header.map(esc).join(',')];
@@ -156,6 +189,7 @@ export function generateThesisBasketCsv(
         note.thesis,
         note.catalysts,
         note.risks,
+        normalizeThesisTags(note.tags).join('; '),
         note.updatedAt ? note.updatedAt.slice(0, 10) : '',
       ]
         .map(esc)

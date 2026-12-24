@@ -184,11 +184,13 @@ describe('firebasePayloads', () => {
       thesis: 'Strong Zudio rollout',
       catalysts: 'FY27 stores',
       risks: 'SSSG moderation',
+      tags: ['Compounder', ' compounder ', 'Retail Growth', ''],
     });
     assert.equal(thesis.ticker, 'TRENT');
     assert.equal(thesis.conviction, 'None');
     assert.equal(thesis.targetBuyPrice, 0);
     assert.equal(thesis.targetExitPrice, 6500);
+    assert.deepEqual(thesis.tags, ['Compounder', 'Retail Growth']);
 
     const hydratedThesis = hydrateUserStockThesisFromFirestore({
       ...thesis,
@@ -196,6 +198,7 @@ describe('firebasePayloads', () => {
     });
     assert.ok(hydratedThesis);
     assert.equal(hydratedThesis.updatedAt, '2026-03-01T00:00:00.000Z');
+    assert.deepEqual(hydratedThesis.tags, ['Compounder', 'Retail Growth']);
   });
 
   it('converts Firestore Timestamp-like objects and strings to ISO dates', () => {

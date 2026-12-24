@@ -27,6 +27,7 @@ import {
   type SnapshotPeerSummary,
 } from './snapshotTypes.ts';
 import { buildSnapshotGuidanceAndFinancials } from './snapshotGuidanceAndFinancials.ts';
+import { buildSnapshotMatrixExtendedPayload } from './snapshotMatrixPayload.ts';
 
 /**
  * Compiles the complete, pre-aligned read-only snapshot payload from current EquityPeerPace state.
@@ -214,6 +215,15 @@ export function buildReadOnlySnapshotPayload(
   const { snapshotGuidanceByTicker, snapshotFinancialsByTicker } =
     buildSnapshotGuidanceAndFinancials(peers, guidanceByTicker);
 
+  const matrixExtended = buildSnapshotMatrixExtendedPayload({
+    peers,
+    peerSummaries,
+    guidanceByTicker,
+    credibilityByTicker,
+    thesisNotes: input.thesisNotes,
+    reportingLagDays,
+  });
+
   return {
     schemaVersion: 1,
     appName: 'EquityPeerPace',
@@ -242,6 +252,7 @@ export function buildReadOnlySnapshotPayload(
     peers: peerSummaries,
     radar,
     radarMatrix,
+    matrixExtended,
     guidanceByTicker: snapshotGuidanceByTicker,
     financialsByTicker: snapshotFinancialsByTicker,
   };

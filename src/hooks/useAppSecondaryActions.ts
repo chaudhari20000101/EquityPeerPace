@@ -1,6 +1,7 @@
 import { useAppKeyboardShortcuts } from './useAppKeyboardShortcuts.ts';
 import { useChartPaneActions } from './useChartPaneActions.ts';
 import { useGuidanceCrudHandlers } from './useGuidanceCrudHandlers.ts';
+import { useStudyUrlSync } from './useStudyUrlSync.ts';
 import type { useAppWorkspaceState } from './useAppWorkspaceState.ts';
 import type { useAppUiState } from './useAppUiState.ts';
 import type { useAppWorkspaceDerived } from './useAppWorkspaceDerived.ts';
@@ -22,6 +23,30 @@ export function useAppSecondaryActions({
   nav,
   basket,
 }: UseAppSecondaryActionsParams) {
+  useStudyUrlSync({
+    tickers: ws.tickers,
+    focalTicker: ws.focalTicker,
+    isLauncherOpen: ui.isLauncherOpen,
+    isNotesHubOpen: ui.isNotesHubOpen,
+    isScreenerOpen: ui.isScreenerOpen,
+    activePeerMatrixTab: ui.activePeerMatrixTab,
+    timeframe: ws.timeframe,
+    fairComparison: ws.fairComparison,
+    multiYAxis: ws.multiYAxis,
+    reportingLagEnabled: ws.reportingLagEnabled,
+    screenerMode: ui.screenerMode,
+    setTimeframe: ws.setTimeframe,
+    setFairComparison: ws.setFairComparison,
+    setMultiYAxis: ws.setMultiYAxis,
+    setReportingLagEnabled: ws.setReportingLagEnabled,
+    setScreenerMode: ui.setScreenerMode,
+    setActivePeerMatrixTab: ui.setActivePeerMatrixTab,
+    setRequestedPeerMatrixTab: ui.setRequestedPeerMatrixTab,
+    handleOpenStudyList: basket.handleOpenStudyList,
+    handleOpenNotesHub: nav.handleOpenNotesHub,
+    handleOpenScreener: nav.handleOpenScreener,
+  });
+
   useAppKeyboardShortcuts({
     peersRef: ws.peersRef,
     isDocsOpen: ui.isDocsOpen,

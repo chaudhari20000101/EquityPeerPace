@@ -1,4 +1,5 @@
 import { sanitizeFirestoreId, timestampToIso } from './firebasePayloads.ts';
+import { normalizeThesisTags } from '../utils/researchThesis.ts';
 
 const ALLOWED_CONVICTIONS = new Set(['High', 'Medium', 'Low', 'Watchlist', 'None']);
 const ALLOWED_STANCES = new Set(['Bullish', 'Neutral', 'Bearish']);
@@ -12,11 +13,13 @@ export interface SyncedStockThesisInput {
   thesis: string;
   catalysts: string;
   risks: string;
+  tags?: string[];
 }
 
 export interface FirestoreUserStockThesisFields extends SyncedStockThesisInput {
   ownerId: string;
   tickerId: string;
+  tags: string[];
 }
 
 export function sanitizeTickerDocId(ticker: string): string {
@@ -59,12 +62,13 @@ export function buildFirestoreUserStockThesisPayload(
     thesis: (input.thesis ?? '').slice(0, 4000),
     catalysts: (input.catalysts ?? '').slice(0, 2000),
     risks: (input.risks ?? '').slice(0, 2000),
+    tags: normalizeThesisTags(input.tags),
   };
 }
 
 export function hydrateUserStockThesisFromFirestore(
   raw: Record<string, unknown>,
-): (SyncedStockThesisInput & { updatedAt: string }) | null {
+): (SyncedStockThesisInput & { tags: string[]; updatedAt: string }) | null {
   const ticker = typeof raw.ticker === 'string' ? raw.ticker.trim().toUpperCase() : '';
   if (!ticker) return null;
   const conviction =
@@ -85,6 +89,7 @@ export function hydrateUserStockThesisFromFirestore(
     thesis: typeof raw.thesis === 'string' ? raw.thesis : '',
     catalysts: typeof raw.catalysts === 'string' ? raw.catalysts : '',
     risks: typeof raw.risks === 'string' ? raw.risks : '',
+    tags: normalizeThesisTags(raw.tags),
     updatedAt: timestampToIso(raw.updatedAt),
   };
 }

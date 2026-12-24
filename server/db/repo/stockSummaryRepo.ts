@@ -40,6 +40,7 @@ export async function getAllStockSummaries(
       stockPE: sql<number | null>`json_extract(${stocks.screenerJson}, '$.topRatios.stockPE')`,
       rocePct: sql<number | null>`json_extract(${stocks.screenerJson}, '$.topRatios.rocePct')`,
       roePct: sql<number | null>`json_extract(${stocks.screenerJson}, '$.topRatios.roePct')`,
+      dividendYieldPct: sql<number | null>`json_extract(${stocks.screenerJson}, '$.topRatios.dividendYieldPct')`,
       latestQuarter: sql<string | null>`json_extract(${stocks.screenerJson}, '$.quarters.columns[#-1]')`,
     })
     .from(stocks)
@@ -84,7 +85,7 @@ export async function getAllStockSummaries(
           low52W: null,
           stockPE: toFiniteOrNull(row.stockPE),
           bookValue: null,
-          dividendYieldPct: null,
+          dividendYieldPct: toFiniteOrNull(row.dividendYieldPct),
           rocePct: toFiniteOrNull(row.rocePct),
           roePct: toFiniteOrNull(row.roePct),
           faceValue: null,

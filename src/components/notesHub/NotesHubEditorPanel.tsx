@@ -10,6 +10,7 @@ import {
   type ResearchStance,
   type StockThesisNote,
 } from '../../utils/researchThesis.ts';
+import { ThesisTagInput } from './ThesisTagInput.tsx';
 
 interface NotesHubEditorPanelProps {
   activeTicker: string;
@@ -213,6 +214,13 @@ export const NotesHubEditorPanel = memo(function NotesHubEditorPanel({
             />
           </div>
         </div>
+
+        <ThesisTagInput
+          idPrefix="hub"
+          tags={activeNote.tags}
+          testIdPrefix="notes-hub-tag"
+          onChange={(nextTags) => onUpdateNote(activeTicker, { tags: nextTags })}
+        />
 
         <div>
           <div className="flex items-center justify-between mb-1">

@@ -146,6 +146,7 @@ export function PeerGroupDirectory({
         partialCount={d.queryResult.partialCount}
         uncachedCount={d.queryResult.uncachedCount}
         pinnedCount={d.queryResult.pinnedCount}
+        allFilteredItems={d.queryResult.allFilteredItems}
         sectorFacets={d.queryResult.sectorFacets}
         showSectorRail={d.showSectorRail}
         search={d.search}

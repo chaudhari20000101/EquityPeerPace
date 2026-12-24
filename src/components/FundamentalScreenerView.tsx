@@ -18,6 +18,8 @@ import {
   type FundamentalScreenerFilter,
   type FundamentalScreenerSort,
 } from '../utils/fundamentalScreener.ts';
+import { triggerCsvDownload } from '../utils/peerMatrixCsvExport.ts';
+import { generateFundamentalScreenerCsv } from '../utils/screenerCsvExport.ts';
 import { FundamentalScreenerToolbar } from './fundamentalScreener/FundamentalScreenerToolbar.tsx';
 import { FundamentalScreenerResults } from './fundamentalScreener/FundamentalScreenerResults.tsx';
 import { FundamentalScreenerSelectionBar } from './fundamentalScreener/FundamentalScreenerSelectionBar.tsx';
@@ -49,15 +51,22 @@ export function FundamentalScreenerView({
   const [sort, setSort] = useState<FundamentalScreenerSort>('mcap');
   const [search, setSearch] = useState('');
   const [industry, setIndustry] = useState('');
-  const [minRoceInput, setMinRoceInput] = useState('');
-  const [minRoeInput, setMinRoeInput] = useState('');
-  const [maxPeInput, setMaxPeInput] = useState('');
-  const [minMcapInput, setMinMcapInput] = useState('');
+  const [rangeInputs, setRangeInputs] = useState({
+    minRoce: '',
+    minRoe: '',
+    maxPe: '',
+    minMcap: '',
+    minOpm: '',
+    maxEvEbitda: '',
+    minDivYield: '',
+    minSalesCagr: '',
+  });
   const [showCustomFilters, setShowCustomFilters] = useState(false);
   const [page, setPage] = useState(1);
   const [selectedTickers, setSelectedTickers] = useState<Set<string>>(() => new Set());
   const [showSaveForm, setShowSaveForm] = useState(false);
   const [basketName, setBasketName] = useState('');
+  const [csvExported, setCsvExported] = useState(false);
   const [savedNotice, setSavedNotice] = useState<{
     name: string;
     tickers: string[];
@@ -73,12 +82,16 @@ export function FundamentalScreenerView({
   const customFilters = useMemo<FundamentalCustomFilters>(
     () => ({
       industry: industry || undefined,
-      minRoce: parseOptionalFilterNumber(minRoceInput),
-      minRoe: parseOptionalFilterNumber(minRoeInput),
-      maxPe: parseOptionalFilterNumber(maxPeInput),
-      minMcapCr: parseOptionalFilterNumber(minMcapInput),
+      minRoce: parseOptionalFilterNumber(rangeInputs.minRoce),
+      minRoe: parseOptionalFilterNumber(rangeInputs.minRoe),
+      maxPe: parseOptionalFilterNumber(rangeInputs.maxPe),
+      minMcapCr: parseOptionalFilterNumber(rangeInputs.minMcap),
+      minOpm: parseOptionalFilterNumber(rangeInputs.minOpm),
+      maxEvEbitda: parseOptionalFilterNumber(rangeInputs.maxEvEbitda),
+      minDivYield: parseOptionalFilterNumber(rangeInputs.minDivYield),
+      minSalesCagr3Y: parseOptionalFilterNumber(rangeInputs.minSalesCagr),
     }),
-    [industry, minRoceInput, minRoeInput, maxPeInput, minMcapInput],
+    [industry, rangeInputs],
   );
 
   const activeCustomCount = useMemo(() => countActiveCustomFilters(customFilters), [customFilters]);
@@ -129,25 +142,13 @@ export function FundamentalScreenerView({
     setPage(1);
   }, []);
 
-  const updateMinRoce = useCallback((next: string) => {
-    setMinRoceInput(next);
-    setPage(1);
-  }, []);
-
-  const updateMinRoe = useCallback((next: string) => {
-    setMinRoeInput(next);
-    setPage(1);
-  }, []);
-
-  const updateMaxPe = useCallback((next: string) => {
-    setMaxPeInput(next);
-    setPage(1);
-  }, []);
-
-  const updateMinMcap = useCallback((next: string) => {
-    setMinMcapInput(next);
-    setPage(1);
-  }, []);
+  const updateRange = useCallback(
+    (key: keyof typeof rangeInputs, next: string) => {
+      setRangeInputs((prev) => ({ ...prev, [key]: next }));
+      setPage(1);
+    },
+    [],
+  );
 
   const handleToggleCustomFilters = useCallback(() => {
     setShowCustomFilters((prev) => !prev);
@@ -157,10 +158,16 @@ export function FundamentalScreenerView({
     setFilter('all');
     setSearch('');
     setIndustry('');
-    setMinRoceInput('');
-    setMinRoeInput('');
-    setMaxPeInput('');
-    setMinMcapInput('');
+    setRangeInputs({
+      minRoce: '',
+      minRoe: '',
+      maxPe: '',
+      minMcap: '',
+      minOpm: '',
+      maxEvEbitda: '',
+      minDivYield: '',
+      minSalesCagr: '',
+    });
     setPage(1);
   }, []);
 
@@ -211,6 +218,14 @@ export function FundamentalScreenerView({
     setBasketName('');
   };
 
+  const handleExportCsv = useCallback(() => {
+    if (filteredRows.length === 0) return;
+    const csv = generateFundamentalScreenerCsv(filteredRows);
+    triggerCsvDownload(csv, `equitypeerpace-fundamental-screener-${new Date().toISOString().slice(0, 10)}.csv`);
+    setCsvExported(true);
+    window.setTimeout(() => setCsvExported(false), 2000);
+  }, [filteredRows]);
+
   return (
     <div data-testid="fundamental-screener-view" className="space-y-4">
       <FundamentalScreenerToolbar
@@ -223,20 +238,31 @@ export function FundamentalScreenerView({
         showCustomFilters={showCustomFilters}
         activeCustomCount={activeCustomCount}
         hasAnyFilter={hasAnyFilter}
-        minRoceInput={minRoceInput}
-        minRoeInput={minRoeInput}
-        maxPeInput={maxPeInput}
-        minMcapInput={minMcapInput}
+        minRoceInput={rangeInputs.minRoce}
+        minRoeInput={rangeInputs.minRoe}
+        maxPeInput={rangeInputs.maxPe}
+        minMcapInput={rangeInputs.minMcap}
+        minOpmInput={rangeInputs.minOpm}
+        maxEvEbitdaInput={rangeInputs.maxEvEbitda}
+        minDivYieldInput={rangeInputs.minDivYield}
+        minSalesCagrInput={rangeInputs.minSalesCagr}
+        filteredCount={filteredRows.length}
+        csvExported={csvExported}
         onSearchChange={updateSearch}
         onFilterChange={updateFilter}
         onSortChange={updateSort}
         onIndustryChange={updateIndustry}
         onToggleCustomFilters={handleToggleCustomFilters}
-        onMinRoceChange={updateMinRoce}
-        onMinRoeChange={updateMinRoe}
-        onMaxPeChange={updateMaxPe}
-        onMinMcapChange={updateMinMcap}
+        onMinRoceChange={(v) => updateRange('minRoce', v)}
+        onMinRoeChange={(v) => updateRange('minRoe', v)}
+        onMaxPeChange={(v) => updateRange('maxPe', v)}
+        onMinMcapChange={(v) => updateRange('minMcap', v)}
+        onMinOpmChange={(v) => updateRange('minOpm', v)}
+        onMaxEvEbitdaChange={(v) => updateRange('maxEvEbitda', v)}
+        onMinDivYieldChange={(v) => updateRange('minDivYield', v)}
+        onMinSalesCagrChange={(v) => updateRange('minSalesCagr', v)}
         onResetAllFilters={handleResetAllFilters}
+        onExportCsv={handleExportCsv}
       />
 
       <FundamentalScreenerSelectionBar

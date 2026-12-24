@@ -12,6 +12,7 @@ import type {
 import { shouldAdoptSavedChartPanes } from '../../utils/valuation.ts';
 import { saveStoredGuidanceMap } from '../../utils/guidance.ts';
 import type { RadarMatrixPillarWeights } from '../../utils/peerRadarMatrix.ts';
+import { getInitialStudyUrlParams } from '../../utils/studyUrlParams.ts';
 import type { SyncedUserResearchState } from '../../lib/firebase.ts';
 import { useCloudResearchSync } from './useCloudResearchSync.ts';
 
@@ -154,10 +155,15 @@ export function useWorkspaceCloudSync({
     } else {
       setHasCustomizedPanes(false);
     }
-    setTimeframe(cloudChartSettings.timeframe);
-    setFairComparison(cloudChartSettings.fairComparison);
-    setMultiYAxis(cloudChartSettings.multiYAxis);
-    setReportingLagEnabled(cloudChartSettings.reportingLagEnabled);
+    const urlOverrides = getInitialStudyUrlParams();
+    if (urlOverrides.timeframe === null) setTimeframe(cloudChartSettings.timeframe);
+    if (urlOverrides.fairComparison === null) {
+      setFairComparison(cloudChartSettings.fairComparison);
+    }
+    if (urlOverrides.multiYAxis === null) setMultiYAxis(cloudChartSettings.multiYAxis);
+    if (urlOverrides.reportingLagEnabled === null) {
+      setReportingLagEnabled(cloudChartSettings.reportingLagEnabled);
+    }
     setShowGuidanceOverlay(cloudChartSettings.showGuidanceOverlay);
   }, [
     user,

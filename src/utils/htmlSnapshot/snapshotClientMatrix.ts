@@ -1,6 +1,63 @@
 export const SNAPSHOT_CLIENT_MATRIX_JS = `
+    var SNAP_MATRIX_TABS = [
+      { id: 'metrics', label: 'Metrics & Radar', panelId: 'snap-matrix-panel-metrics' },
+      { id: 'radar_matrix', label: 'Radar Matrix', panelId: 'snap-radar-matrix-panel' },
+      { id: 'scatter', label: 'Valuation vs Growth', panelId: 'snap-scatter-panel' },
+      { id: 'scenarios', label: 'Bull / Base / Bear', panelId: 'snap-scenarios-panel' },
+      { id: 'relative', label: 'Relative Ratio', panelId: 'snap-relative-panel' },
+      { id: 'cash_wc', label: 'Cash & WC', panelId: 'snap-cash-wc-panel' },
+      { id: 'thesis', label: 'Thesis & Memo', panelId: 'snap-thesis-panel' },
+      { id: 'correlation', label: 'Correlation Matrix', panelId: 'snap-correlation-panel' },
+    ];
+
+    function focusPeerFromMatrix() {
+      renderPeerMatrixAndRadar();
+      renderGuidanceSection();
+      renderFinancials();
+      renderAllPanes();
+    }
+
+    function renderMatrixTabBar() {
+      var bar = document.getElementById('snap-matrix-tabs');
+      if (!bar) return;
+      clear(bar);
+      SNAP_MATRIX_TABS.forEach(function (t) {
+        var selected = state.matrixTab === t.id;
+        bar.appendChild(el('button', {
+          type: 'button',
+          role: 'tab',
+          id: 'snap-tab-' + t.id,
+          'data-testid': 'snap-tab-' + t.id,
+          'aria-selected': String(selected),
+          'aria-controls': t.panelId,
+          className: 'tab-btn' + (selected ? ' active' : ''),
+          onClick: function () {
+            state.matrixTab = t.id;
+            renderMatrixTabBar();
+            renderActiveMatrixExtendedTab();
+          },
+        }, t.label));
+      });
+    }
+
+    function renderActiveMatrixExtendedTab() {
+      SNAP_MATRIX_TABS.forEach(function (t) {
+        var panel = document.getElementById(t.panelId);
+        if (panel) panel.style.display = state.matrixTab === t.id ? 'block' : 'none';
+      });
+      if (state.matrixTab === 'radar_matrix') renderRadarMatrixSnapshotSummary();
+      else if (state.matrixTab === 'scatter') renderSnapScatterPanel();
+      else if (state.matrixTab === 'scenarios') renderSnapScenariosPanel();
+      else if (state.matrixTab === 'relative') renderSnapRelativePanel();
+      else if (state.matrixTab === 'cash_wc') renderSnapCashWcPanel();
+      else if (state.matrixTab === 'thesis') renderSnapThesisPanel();
+      else if (state.matrixTab === 'correlation') renderSnapCorrelationPanel();
+    }
+
     // Section 2: Side-by-Side Peer Matrix & Radar
     function renderPeerMatrixAndRadar() {
+      renderMatrixTabBar();
+
       var wrap = document.getElementById('matrix-table-wrap');
       clear(wrap);
       var tbl = el('table', { className: 'data-table' });
@@ -18,10 +75,7 @@ export const SNAPSHOT_CLIENT_MATRIX_JS = `
           className: 'clickable' + (state.focalTicker === p.ticker ? ' is-focal' : ''),
           onClick: function () {
             state.focalTicker = p.ticker;
-            renderPeerMatrixAndRadar();
-            renderGuidanceSection();
-            renderFinancials();
-            renderAllPanes();
+            focusPeerFromMatrix();
           },
         });
         var tdName = el('td');
@@ -44,7 +98,6 @@ export const SNAPSHOT_CLIENT_MATRIX_JS = `
       tbl.appendChild(tbody);
       wrap.appendChild(tbl);
 
-      // Radar Legend
       var rLegend = document.getElementById('radar-legend');
       clear(rLegend);
       DATA.peers.forEach(function (p) {
@@ -55,10 +108,7 @@ export const SNAPSHOT_CLIENT_MATRIX_JS = `
           style: { height: '26px', padding: '0 8px', fontSize: '11px' },
           onClick: function () {
             state.focalTicker = p.ticker;
-            renderPeerMatrixAndRadar();
-            renderGuidanceSection();
-            renderFinancials();
-            renderAllPanes();
+            focusPeerFromMatrix();
           },
         });
         btn.appendChild(el('span', { className: 'swatch', style: { backgroundColor: p.color, width: '8px', height: '8px' } }));
@@ -66,7 +116,6 @@ export const SNAPSHOT_CLIENT_MATRIX_JS = `
         rLegend.appendChild(btn);
       });
 
-      // Radar SVG (4-axis normalized 0-100)
       var rWrap = document.getElementById('radar-svg-wrap');
       clear(rWrap);
       var axes = (DATA.radar && DATA.radar.axes) || [];
@@ -76,10 +125,9 @@ export const SNAPSHOT_CLIENT_MATRIX_JS = `
         var cx = svgW / 2;
         var cy = svgH / 2;
         var maxR = 84;
-        var angles = [-Math.PI / 2, 0, Math.PI / 2, Math.PI]; // Top, Right, Bottom, Left
+        var angles = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
         var svg = svgEl('svg', { viewBox: '0 0 ' + svgW + ' ' + svgH, width: svgW, height: svgH, class: 'chart-svg', style: 'max-width:340px;' });
 
-        // Rings (25, 50, 75, 100)
         [25, 50, 75, 100].forEach(function (pct) {
           var r = (pct / 100) * maxR;
           var pts = angles.map(function (a) { return (cx + Math.cos(a) * r).toFixed(1) + ',' + (cy + Math.sin(a) * r).toFixed(1); }).join(' ');
@@ -90,29 +138,22 @@ export const SNAPSHOT_CLIENT_MATRIX_JS = `
           }, String(pct)));
         });
 
-        // Axis spokes & labels
         axes.forEach(function (axis, idx) {
           var a = angles[idx];
-          var x2 = cx + Math.cos(a) * maxR;
-          var y2 = cy + Math.sin(a) * maxR;
-          svg.appendChild(svgEl('line', { x1: cx, y1: cy, x2: x2, y2: y2, stroke: '#E2E8F0', 'stroke-width': 1 }));
+          svg.appendChild(svgEl('line', { x1: cx, y1: cy, x2: cx + Math.cos(a) * maxR, y2: cy + Math.sin(a) * maxR, stroke: '#E2E8F0', 'stroke-width': 1 }));
           var lx = cx + Math.cos(a) * (maxR + 18);
           var ly = cy + Math.sin(a) * (maxR + 16);
           var anchor = idx === 1 ? 'start' : idx === 3 ? 'end' : 'middle';
           var dy = idx === 0 ? -2 : idx === 2 ? 9 : 4;
           var lbl = svgEl('text', {
             x: lx, y: ly + dy, 'text-anchor': anchor,
-            fill: '#334155', 'font-size': 11, 'font-weight': '600',
-            style: 'cursor:pointer;',
+            fill: '#334155', 'font-size': 11, 'font-weight': '600', style: 'cursor:pointer;',
           }, axis.shortLabel);
-          lbl.addEventListener('mousemove', function (ev) {
-            showRadarAxisTooltip(axis, ev.clientX, ev.clientY);
-          });
+          lbl.addEventListener('mousemove', function (ev) { showRadarAxisTooltip(axis, ev.clientX, ev.clientY); });
           lbl.addEventListener('mouseleave', hideTooltip);
           svg.appendChild(lbl);
         });
 
-        // Peer polygons
         DATA.peers.forEach(function (p) {
           var isF = state.focalTicker === p.ticker;
           var pts = axes.map(function (axis, idx) {
@@ -121,35 +162,27 @@ export const SNAPSHOT_CLIENT_MATRIX_JS = `
             var r = (typeof score === 'number' && isFinite(score) ? score / 100 : 0) * maxR;
             return (cx + Math.cos(angles[idx]) * r).toFixed(1) + ',' + (cy + Math.sin(angles[idx]) * r).toFixed(1);
           }).join(' ');
-          var poly = svgEl('polygon', {
-            points: pts,
-            fill: p.color,
-            'fill-opacity': isF ? 0.22 : 0.07,
-            stroke: p.color,
-            'stroke-width': isF ? 2.4 : 1.5,
-          });
-          svg.appendChild(poly);
+          svg.appendChild(svgEl('polygon', {
+            points: pts, fill: p.color, 'fill-opacity': isF ? 0.22 : 0.07,
+            stroke: p.color, 'stroke-width': isF ? 2.4 : 1.5,
+          }));
         });
 
-        // Interactive hover hit targets on each axis vertex
         axes.forEach(function (axis, idx) {
           var a = angles[idx];
           var hit = svgEl('circle', {
-            cx: cx + Math.cos(a) * (maxR * 0.6),
-            cy: cy + Math.sin(a) * (maxR * 0.6),
+            cx: cx + Math.cos(a) * (maxR * 0.6), cy: cy + Math.sin(a) * (maxR * 0.6),
             r: 28, fill: 'transparent', style: 'cursor:pointer;',
           });
           hit.addEventListener('mousemove', function (ev) { showRadarAxisTooltip(axis, ev.clientX, ev.clientY); });
           hit.addEventListener('mouseleave', hideTooltip);
           svg.appendChild(hit);
         });
-
         rWrap.appendChild(svg);
       } else {
         rWrap.appendChild(el('div', { className: 'chart-empty' }, 'Insufficient metrics to plot peer radar.'));
       }
 
-      // 4-Axis Leader Footer
       var leaders = document.getElementById('radar-leaders');
       clear(leaders);
       axes.forEach(function (axis) {
@@ -158,9 +191,7 @@ export const SNAPSHOT_CLIENT_MATRIX_JS = `
         var bestV = null;
         DATA.peers.forEach(function (p) {
           var v = axis.rawByTicker[p.ticker];
-          if (typeof v === 'number' && isFinite(v) && (bestV === null || v > bestV)) {
-            bestV = v; bestT = p.ticker;
-          }
+          if (typeof v === 'number' && isFinite(v) && (bestV === null || v > bestV)) { bestV = v; bestT = p.ticker; }
         });
         var row = el('div', { className: 'radar-leader-row' });
         row.appendChild(el('span', { style: { color: 'var(--text-muted)' } }, axis.shortLabel));
@@ -176,83 +207,7 @@ export const SNAPSHOT_CLIENT_MATRIX_JS = `
       });
 
       renderRadarMatrixSnapshotSummary();
-    }
-
-    function renderRadarMatrixSnapshotSummary() {
-      var rmWrap = document.getElementById('radar-matrix-table-wrap');
-      if (!rmWrap) return;
-      clear(rmWrap);
-      var rm = DATA.radarMatrix;
-      var rmNote = document.getElementById('radar-matrix-weights-note');
-      if (rmNote && rm && rm.normalizedWeightShares) {
-        var ws = rm.normalizedWeightShares;
-        var isEqual = ws.valuation === 25 && ws.capital_return === 25 && ws.margin_trend === 25 && ws.guidance === 25;
-        rmNote.textContent = isEqual
-          ? 'Equal 25% weights across Valuation · Return on Capital · Margin Trends · Guidance Reliability'
-          : 'Composite weights: Val ' + ws.valuation + '% · RoCE ' + ws.capital_return + '% · Margin ' + ws.margin_trend + '% · Guid ' + ws.guidance + '%';
-      }
-      if (!rm || !Array.isArray(rm.rows) || rm.rows.length === 0) {
-        rmWrap.appendChild(el('div', { className: 'chart-empty' }, 'No multi-axis radar matrix summary available.'));
-        return;
-      }
-
-      var rows = rm.rows.slice().sort(function (a, b) {
-        if (a.compositeScore === null && b.compositeScore === null) return a.ticker.localeCompare(b.ticker);
-        if (a.compositeScore === null) return 1;
-        if (b.compositeScore === null) return -1;
-        return b.compositeScore - a.compositeScore;
-      });
-
-      var tbl = el('table', { className: 'data-table' });
-      var thead = el('thead');
-      var hr = el('tr');
-      ['Company', 'Composite', 'Valuation (P/E · EV/EB)', 'Return on Cap (RoCE / ROE)', 'Margin Trends (OPM · Δ YoY)', 'Guidance Reliability'].forEach(function (col) {
-        hr.appendChild(el('th', null, col));
-      });
-      thead.appendChild(hr);
-      tbl.appendChild(thead);
-
-      var tbody = el('tbody');
-      rows.forEach(function (r) {
-        var peerMeta = peerByTicker[r.ticker] || {};
-        var isF = state.focalTicker === r.ticker;
-        var tr = el('tr', {
-          className: 'clickable' + (isF ? ' is-focal' : ''),
-          onClick: function () {
-            state.focalTicker = r.ticker;
-            renderPeerMatrixAndRadar();
-            renderGuidanceSection();
-            renderFinancials();
-            renderAllPanes();
-          },
-        });
-
-        var tdName = el('td');
-        var nw = el('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } });
-        nw.appendChild(el('span', { className: 'swatch', style: { backgroundColor: peerMeta.color || '#2563EB' } }));
-        nw.appendChild(el('span', { className: 'mono', style: { fontWeight: '700', color: 'var(--text)' } }, r.ticker));
-        tdName.appendChild(nw);
-        tr.appendChild(tdName);
-
-        tr.appendChild(el('td', { className: 'mono', style: { fontWeight: '700', color: 'var(--text)' } },
-          (r.compositeScore !== null ? Math.round(r.compositeScore) + '/100' : '—') + ' (' + r.ratedPillarCount + '/4)'));
-        tr.appendChild(el('td', { className: 'mono' },
-          (r.valuationScore !== null ? Math.round(r.valuationScore) : '—') + ' · ' + fmtMult(r.stockPE) + ' / ' + fmtMult(r.trailingEvEbitda)));
-        tr.appendChild(el('td', { className: 'mono' },
-          (r.capitalReturnScore !== null ? Math.round(r.capitalReturnScore) : '—') + ' · ' + fmtPct(r.rocePct, 1, false) + ' / ' + fmtPct(r.roePct, 1, false)));
-
-        var ppTxt = r.opmDeltaYoYPp !== null ? ((r.opmDeltaYoYPp > 0 ? '+' : '') + Number(r.opmDeltaYoYPp).toFixed(1) + 'pp') : '—';
-        tr.appendChild(el('td', { className: 'mono' },
-          (r.marginTrendScore !== null ? Math.round(r.marginTrendScore) : '—') + ' · ' + fmtPct(r.ttmOpmPct, 1, false) + ' (' + ppTxt + ')'));
-
-        var guidTxt = r.evaluatedCount > 0
-          ? Math.round(r.hitRatePct) + '% (' + (r.beatCount + r.inRangeCount) + '/' + r.evaluatedCount + ' · ' + r.managementStyle + ')'
-          : 'Unrated';
-        tr.appendChild(el('td', { className: 'mono' }, guidTxt));
-        tbody.appendChild(tr);
-      });
-      tbl.appendChild(tbody);
-      rmWrap.appendChild(tbl);
+      renderActiveMatrixExtendedTab();
     }
 
     function showRadarAxisTooltip(axis, clientX, clientY) {

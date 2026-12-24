@@ -15,6 +15,8 @@ import {
   type GuidanceScreenerSort,
 } from '../utils/guidanceScreener.ts';
 import type { CompanyPeerData, ManagementGuidance, SavedPeerList } from '../types/financial.ts';
+import { triggerCsvDownload } from '../utils/peerMatrixCsvExport.ts';
+import { generateGuidanceScreenerCsv } from '../utils/screenerCsvExport.ts';
 import { GuidanceScreenerResults } from './screener/GuidanceScreenerResults.tsx';
 import { GuidanceScreenerToolbar } from './screener/GuidanceScreenerToolbar.tsx';
 
@@ -27,6 +29,8 @@ const FundamentalScreenerView = lazy(() =>
 type ScreenerMode = 'guidance' | 'fundamentals';
 
 interface GuidanceScreenerHubProps {
+  mode?: ScreenerMode;
+  onModeChange?: (mode: ScreenerMode) => void;
   notes: ThesisNotesMap;
   cachedPeersByTicker: Record<string, CompanyPeerData>;
   guidanceByTicker: Record<string, ManagementGuidance>;
@@ -44,6 +48,8 @@ interface GuidanceScreenerHubProps {
 }
 
 export function GuidanceScreenerHub({
+  mode: controlledMode,
+  onModeChange,
   notes,
   cachedPeersByTicker,
   guidanceByTicker,
@@ -55,13 +61,16 @@ export function GuidanceScreenerHub({
   onSavePeerList,
   onAddTickerToNotes,
 }: GuidanceScreenerHubProps) {
-  const [mode, setMode] = useState<ScreenerMode>('guidance');
+  const [internalMode, setInternalMode] = useState<ScreenerMode>('guidance');
+  const mode = controlledMode ?? internalMode;
+  const setMode = onModeChange ?? setInternalMode;
   const [rows, setRows] = useState<GuidanceScreenerRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<GuidanceScreenerFilter>('all');
   const [sort, setSort] = useState<GuidanceScreenerSort>('raised_first');
   const [search, setSearch] = useState('');
+  const [csvExported, setCsvExported] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -214,12 +223,27 @@ export function GuidanceScreenerHub({
 
       <GuidanceScreenerToolbar
         summary={summary}
+        visibleCount={visibleRows.length}
+        csvExported={csvExported}
         search={search}
         filter={filter}
         sort={sort}
         onSearchChange={setSearch}
         onFilterChange={setFilter}
         onSortChange={setSort}
+        onOpenFilteredStudy={() => {
+          const batch = visibleRows.slice(0, 16).map((r) => r.ticker);
+          if (batch.length === 0) return;
+          if (onOpenTickersInStudy) onOpenTickersInStudy(batch);
+          else onOpenTickerInStudy(batch[0]);
+        }}
+        onExportCsv={() => {
+          if (visibleRows.length === 0) return;
+          const csv = generateGuidanceScreenerCsv(visibleRows);
+          triggerCsvDownload(csv, `equitypeerpace-guidance-screener-${new Date().toISOString().slice(0, 10)}.csv`);
+          setCsvExported(true);
+          window.setTimeout(() => setCsvExported(false), 2000);
+        }}
       />
 
       {/* Results */}

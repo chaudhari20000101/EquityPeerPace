@@ -35,6 +35,8 @@ interface WorkspaceOverlayViewsProps {
   fetchProgress: PeerFetchProgressState;
   onStopFetching: () => void;
   isScreenerOpen: boolean;
+  screenerMode: 'guidance' | 'fundamentals';
+  onScreenerModeChange: (mode: 'guidance' | 'fundamentals') => void;
   isNotesHubOpen: boolean;
   isLauncherOpen: boolean;
   isLoadingPeers: boolean;
@@ -145,6 +147,8 @@ export function WorkspaceHubOrLauncherView(props: WorkspaceOverlayViewsProps) {
           }
         >
           <GuidanceScreenerHub
+            mode={props.screenerMode}
+            onModeChange={props.onScreenerModeChange}
             notes={props.thesisNotes}
             cachedPeersByTicker={props.cachedPeersByTicker}
             guidanceByTicker={props.guidanceByTicker}
@@ -191,6 +195,7 @@ export function WorkspaceHubOrLauncherView(props: WorkspaceOverlayViewsProps) {
             onUpdateNote={props.onUpdateThesisNote}
             onClearNote={props.onClearThesisNote}
             onOpenTickerInStudy={props.onOpenTickerFromNotesHub}
+            onOpenTickersInStudy={props.onOpenTickersInStudy}
             onBackHome={props.onGoHome}
             activePeerCount={props.peers.length}
             initialSelectedTicker={props.notesHubInitialTicker}

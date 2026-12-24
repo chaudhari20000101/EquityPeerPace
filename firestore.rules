@@ -261,6 +261,7 @@ service cloud.firestore {
           'thesis',
           'catalysts',
           'risks',
+          'tags',
           'updatedAt'
         ])
         && data.ownerId is string
@@ -285,6 +286,7 @@ service cloud.firestore {
         && data.catalysts.size() <= 2000
         && data.risks is string
         && data.risks.size() <= 2000
+        && (!('tags' in data) || (data.tags is list && data.tags.size() <= 8 && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() >= 1 && data.tags[0].size() <= 24))))
         && data.updatedAt is timestamp;
     }
 
@@ -468,6 +470,7 @@ service cloud.firestore {
             'thesis',
             'catalysts',
             'risks',
+            'tags',
             'updatedAt'
           ]);
         allow delete: if isVerifiedUser()

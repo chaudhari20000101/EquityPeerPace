@@ -44,7 +44,7 @@ async function run() {
 
   try {
     // 1. Desktop flow (1440x900)
-    const dCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const dCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
     const dPage = await dCtx.newPage();
     attach(dPage, 'desktop');
     await dPage.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -829,14 +829,170 @@ async function run() {
 
     await deepPage.goto(`${BASE_URL}/?view=notes`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await deepPage.waitForSelector('[data-testid=global-notes-hub]', { timeout: 20000 });
+
+    // TC-37: v5.3 URL tf/fair/lag persistence, Screener/Notes/Directory upgrades, & 8-tab HTML Snapshot
+    const v53Tickers = activeTickersList.join(',');
+    await deepPage.goto(
+      `${BASE_URL}/?tickers=${encodeURIComponent(v53Tickers).replace(/%2C/g, ',')}&tf=1y&fair=0&lag=0`,
+      { waitUntil: 'domcontentloaded', timeout: 30000 },
+    );
+    await deepPage.waitForSelector('#comparison', { timeout: 25000 });
+    await deepPage.waitForTimeout(1500);
+
+    const deep1yPressed = await deepPage
+      .locator('div[aria-label="Chart timeframe"] button:has-text("1Y")')
+      .getAttribute('aria-pressed');
+    const deepLagChecked = await deepPage
+      .locator('button[role="switch"]:has-text("Reporting Lag")')
+      .getAttribute('aria-checked');
+    const deepFairChecked =
+      activeTickersList.length >= 2
+        ? await deepPage
+            .locator('button[role="switch"]:has-text("Fair Comparison")')
+            .getAttribute('aria-checked')
+        : '0';
+    if (
+      deep1yPressed !== 'true' ||
+      deepLagChecked !== 'false' ||
+      (activeTickersList.length >= 2 && deepFairChecked !== 'false')
+    ) {
+      throw new Error(
+        `URL tf/fair/lag mismatch after bootstrap: 1Y=${deep1yPressed}, lag=${deepLagChecked}, fair=${deepFairChecked}`,
+      );
+    }
+
+    await deepPage.locator('div[aria-label="Chart timeframe"] button:has-text("3Y")').click();
+    await deepPage.waitForTimeout(200);
+    const updatedSearchAfter3y = new URL(deepPage.url()).search;
+    if (updatedSearchAfter3y.includes('tf=1y') || !updatedSearchAfter3y.includes('lag=0')) {
+      throw new Error(`Expected toggling 3Y to clear tf=1y and retain lag=0, got: ${updatedSearchAfter3y}`);
+    }
+
+    // Export standalone interactive HTML snapshot & verify all 8 matrix tabs work with 0 errors
+    const [dl] = await Promise.all([
+      deepPage.waitForEvent('download', { timeout: 15000 }),
+      deepPage.click('[data-testid=share-html-snapshot-btn]'),
+    ]);
+    const dlPath = await dl.path();
+    const snapHtml = dlPath ? fs.readFileSync(dlPath, 'utf8') : '';
+    if (!snapHtml.includes('snap-matrix-tabs')) {
+      throw new Error('Downloaded HTML snapshot missing snap-matrix-tabs');
+    }
+    const snapPage = await dCtx.newPage();
+    attach(snapPage, 'snapshot-html');
+    await snapPage.setContent(snapHtml, { waitUntil: 'domcontentloaded' });
+    await snapPage.waitForSelector('[data-testid=snap-matrix-tabs]', { timeout: 10000 });
+    const snapTabs = [
+      ['metrics', '#snap-matrix-panel-metrics'],
+      ['radar_matrix', '#snap-radar-matrix-panel'],
+      ['scatter', '#snap-scatter-panel'],
+      ['scenarios', '#snap-scenarios-panel'],
+      ['relative', '#snap-relative-panel'],
+      ['cash_wc', '#snap-cash-wc-panel'],
+      ['thesis', '#snap-thesis-panel'],
+      ['correlation', '#snap-correlation-panel'],
+    ];
+    for (const [tabId, panelSel] of snapTabs) {
+      await snapPage.click(`#snap-tab-${tabId}`);
+      const sel = await snapPage.getAttribute(`#snap-tab-${tabId}`, 'aria-selected');
+      const vis = await snapPage.isVisible(panelSel);
+      if (sel !== 'true' || !vis) {
+        throw new Error(`Snapshot tab ${tabId} failed: aria-selected=${sel}, visible=${vis}`);
+      }
+    }
+    // v5.4: Verify snapshot dark mode toggle & print CSS
+    await snapPage.waitForSelector('[data-testid=snap-theme-toggle]', { timeout: 5000 });
+    await snapPage.click('[data-testid=snap-theme-toggle]');
+    const snapThemeAfterClick = await snapPage.evaluate(() =>
+      document.documentElement.getAttribute('data-theme'),
+    );
+    await snapPage.click('[data-testid=snap-theme-toggle]');
+    const snapThemeRestored = await snapPage.evaluate(() =>
+      document.documentElement.getAttribute('data-theme'),
+    );
+    if (snapThemeAfterClick === snapThemeRestored || !snapHtml.includes('@media print')) {
+      throw new Error(
+        `Snapshot dark mode/print check failed: clicked=${snapThemeAfterClick}, restored=${snapThemeRestored}`,
+      );
+    }
+    await snapPage.close();
+
+    // Verify Screener (?view=screener&screener=fundamentals), v5.4 ratios/ranges, CSV buttons, Notes tags/quick-edit & Directory CSV
+    await deepPage.goto(`${BASE_URL}/?view=screener&screener=fundamentals`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30000,
+    });
+    await deepPage.waitForSelector('[data-testid=fundamental-screener-view]', { timeout: 20000 });
+    const hasFundCsv = await deepPage.isVisible('[data-testid=fundamental-screener-export-csv-btn]');
+    const screenerHeaderText = await deepPage
+      .locator('[data-testid=fund-screener-table] thead')
+      .textContent();
+    if (
+      !screenerHeaderText?.includes('EV/EBITDA') ||
+      !screenerHeaderText?.includes('OPM') ||
+      !screenerHeaderText?.includes('3Y Rev') ||
+      !screenerHeaderText?.includes('3Y PAT') ||
+      !screenerHeaderText?.includes('Div Yld')
+    ) {
+      throw new Error(`Missing v5.4 Screener ratio columns in header: ${screenerHeaderText}`);
+    }
+    await deepPage.click('[data-testid=fund-screener-custom-toggle]');
+    const hasNewRanges =
+      (await deepPage.isVisible('[data-testid=fund-screener-min-opm]')) &&
+      (await deepPage.isVisible('[data-testid=fund-screener-max-ev-ebitda]')) &&
+      (await deepPage.isVisible('[data-testid=fund-screener-min-div-yield]')) &&
+      (await deepPage.isVisible('[data-testid=fund-screener-min-sales-cagr]'));
+    if (!hasNewRanges) {
+      throw new Error('Missing v5.4 extended range inputs in Fundamental Screener');
+    }
+    await deepPage.click('[data-testid=screener-mode-guidance]');
+    await deepPage.waitForSelector('[data-testid=guidance-screener-export-csv-btn]', { timeout: 10000 });
+    const hasGuidOpenVisible = await deepPage.isVisible('[data-testid=guidance-screener-open-visible-btn]');
+
+    await deepPage.goto(`${BASE_URL}/?view=notes`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await deepPage.waitForSelector('[data-testid=notes-hub-open-visible-btn]', { timeout: 15000 });
+    const hasNotesOpenVisible = await deepPage.isVisible('[data-testid=notes-hub-open-visible-btn]');
+
+    // v5.4 Notes Hub tags & quick-edit smoke check (if a note exists or via quick tag suggestion)
+    let notesTagsOk = false;
+    if (await deepPage.isVisible('[data-testid=notes-hub-tag-suggest-compounder]')) {
+      await deepPage.click('[data-testid=notes-hub-tag-suggest-compounder]');
+      await deepPage.waitForSelector('[data-testid=notes-hub-tag-filter-compounder]', { timeout: 5000 });
+      await deepPage.click('[data-testid=notes-hub-tag-filter-compounder]');
+      await deepPage.waitForTimeout(150);
+      await deepPage.click('[data-testid=notes-hub-tag-filter-all]');
+      notesTagsOk = true;
+    }
+
+    await deepPage.click('[data-testid=topbar-home-btn]');
+    await deepPage.waitForSelector('[data-testid=peer-study-launcher]', { timeout: 15000 });
+    if (await deepPage.isVisible('[data-testid=tab-public-gallery]')) {
+      await deepPage.click('[data-testid=tab-public-gallery]');
+      await deepPage.waitForTimeout(400);
+    }
+    const hasDirCsv = await deepPage.isVisible('[data-testid=directory-export-csv-btn]');
+    if (!hasFundCsv || !hasGuidOpenVisible || !hasNotesOpenVisible) {
+      throw new Error(
+        `Missing v5.3/v5.4 screener/notes actions: fundCsv=${hasFundCsv}, guidOpen=${hasGuidOpenVisible}, notesOpen=${hasNotesOpenVisible}`,
+      );
+    }
     await deepPage.close();
 
-    console.log('DESKTOP URL DEEP LINKS (TC-36):', {
+    console.log('DESKTOP URL DEEP LINKS (TC-36, TC-37 & TC-38):', {
       syncedSearch,
       deepRadarSelected,
       deepFocalText,
       clearedSearch,
       viewNotesRestored: true,
+      urlTogglesPersisted: true,
+      snapshotAll8TabsOk: true,
+      snapshotThemeToggleOk: true,
+      hasFundCsv,
+      hasNewRanges,
+      hasGuidOpenVisible,
+      hasNotesOpenVisible,
+      notesTagsOk,
+      hasDirCsv,
     });
 
     await dCtx.close();
@@ -938,7 +1094,7 @@ async function run() {
       .first()
       .click();
     await mPage.waitForSelector('[data-testid=notes-hub-thesis-textarea]', { timeout: 10000 });
-    await mPage.locator('button:has-text("Study")').first().click();
+    await mPage.getByRole('button', { name: 'Study', exact: true }).first().click();
     await mPage.waitForSelector('#comparison', { timeout: 25000 });
     await mPage.waitForTimeout(800);
     await auditMobileSurface('study-workspace');

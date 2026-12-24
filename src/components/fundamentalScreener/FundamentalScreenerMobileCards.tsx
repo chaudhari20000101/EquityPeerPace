@@ -113,6 +113,30 @@ export function FundamentalScreenerMobileCards({
                   {formatFundPct(row.roePct)}
                 </span>
               </div>
+              <div>
+                <span className="block text-[9.5px] font-sans text-slate-400">EV/EBITDA</span>
+                <span className="text-slate-900 dark:text-slate-100 font-semibold">
+                  {formatFundPe(row.evToEbitda)}
+                </span>
+              </div>
+              <div>
+                <span className="block text-[9.5px] font-sans text-slate-400">OPM</span>
+                <span className="text-slate-900 dark:text-slate-100 font-semibold">
+                  {formatFundPct(row.opmPct)}
+                </span>
+              </div>
+              <div>
+                <span className="block text-[9.5px] font-sans text-slate-400">3Y Rev</span>
+                <span className="text-slate-900 dark:text-slate-100 font-semibold">
+                  {formatFundPct(row.salesCagr3Y, true)}
+                </span>
+              </div>
+              <div>
+                <span className="block text-[9.5px] font-sans text-slate-400">Div Yld</span>
+                <span className="text-slate-900 dark:text-slate-100 font-semibold">
+                  {formatFundPct(row.dividendYieldPct)}
+                </span>
+              </div>
             </div>
 
             <div className="flex items-center gap-2">

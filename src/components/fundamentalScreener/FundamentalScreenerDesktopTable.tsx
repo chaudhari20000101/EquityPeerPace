@@ -46,7 +46,7 @@ export function FundamentalScreenerDesktopTable({
         icon: <ArrowUpDown className="w-3 h-3 opacity-45 shrink-0" aria-hidden="true" />,
       };
     }
-    const isAsc = key === 'pe_asc' || key === 'ticker';
+    const isAsc = key === 'pe_asc' || key === 'ev_ebitda_asc' || key === 'ticker';
     return {
       ariaSort: isAsc ? 'ascending' : 'descending',
       icon: isAsc ? (
@@ -110,8 +110,13 @@ export function FundamentalScreenerDesktopTable({
             </th>
             {renderSortableTh('day_change', 'Day %')}
             {renderSortableTh('pe_asc', 'P/E')}
+            {renderSortableTh('ev_ebitda_asc', 'EV/EBITDA')}
             {renderSortableTh('roce', 'RoCE')}
             {renderSortableTh('roe', 'ROE')}
+            {renderSortableTh('opm', 'OPM')}
+            {renderSortableTh('sales_cagr_3y', '3Y Rev')}
+            {renderSortableTh('pat_cagr_3y', '3Y PAT')}
+            {renderSortableTh('div_yield', 'Div Yld')}
             <th scope="col" className="py-2.5 px-2 text-left font-semibold whitespace-nowrap">
               Guidance
             </th>
@@ -171,6 +176,9 @@ export function FundamentalScreenerDesktopTable({
                 <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-800 dark:text-slate-200 whitespace-nowrap">
                   {formatFundPe(row.stockPE)}
                 </td>
+                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                  {formatFundPe(row.evToEbitda)}
+                </td>
                 <td
                   className={`py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap ${
                     row.rocePct !== null && row.rocePct >= HIGH_ROCE_THRESHOLD
@@ -182,6 +190,38 @@ export function FundamentalScreenerDesktopTable({
                 </td>
                 <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">
                   {formatFundPct(row.roePct)}
+                </td>
+                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                  {formatFundPct(row.opmPct)}
+                </td>
+                <td
+                  className={`py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap ${
+                    row.salesCagr3Y === null
+                      ? 'text-slate-400'
+                      : row.salesCagr3Y >= 15
+                        ? 'font-semibold text-emerald-700 dark:text-emerald-400'
+                        : row.salesCagr3Y < 0
+                          ? 'text-red-700 dark:text-red-400'
+                          : 'text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  {formatFundPct(row.salesCagr3Y, true)}
+                </td>
+                <td
+                  className={`py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap ${
+                    row.patCagr3Y === null
+                      ? 'text-slate-400'
+                      : row.patCagr3Y >= 15
+                        ? 'font-semibold text-emerald-700 dark:text-emerald-400'
+                        : row.patCagr3Y < 0
+                          ? 'text-red-700 dark:text-red-400'
+                          : 'text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  {formatFundPct(row.patCagr3Y, true)}
+                </td>
+                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                  {formatFundPct(row.dividendYieldPct)}
                 </td>
                 <td className="py-2.5 px-2 whitespace-nowrap">
                   {row.hasGuidance ? (

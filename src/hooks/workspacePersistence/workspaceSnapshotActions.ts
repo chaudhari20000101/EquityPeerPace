@@ -17,7 +17,7 @@ export function createWorkspaceSnapshotHandlers(params: UseWorkspaceImportExport
   const {
     tickers, panes, timeframe, fairComparison, multiYAxis, reportingLagDays,
     showGuidanceOverlay, focalTicker, soloTicker, hiddenTickers, customMetrics, radarWeights,
-    savedPeerLists, guidanceByTicker, activeRequestIdRef, abortControllerRef,
+    thesisNotes, savedPeerLists, guidanceByTicker, activeRequestIdRef, abortControllerRef,
     peersRef, localCacheByTickerRef, setTickers, setPeers,
     setCachedPeersByTicker, setSavedPeerLists, setGuidanceByTicker,
     setHiddenTickers, setSoloTicker, setFocalTicker, setIsLauncherOpen,
@@ -84,6 +84,7 @@ export function createWorkspaceSnapshotHandlers(params: UseWorkspaceImportExport
           guidanceByTicker,
           customMetrics,
           radarWeights,
+          thesisNotes,
           exportedAt,
         });
 

@@ -6,6 +6,7 @@ import {
   createEmptyThesisNote,
   hasThesisContent,
   loadThesisNotes,
+  normalizeThesisTags,
   saveThesisNotes,
   type StockThesisNote,
   type ThesisNotesMap,
@@ -58,6 +59,7 @@ export function useThesisNotesSync({
         thesis: note.thesis,
         catalysts: note.catalysts,
         risks: note.risks,
+        tags: normalizeThesisTags(note.tags),
         updatedAt: note.updatedAt,
       };
     }
@@ -81,6 +83,7 @@ export function useThesisNotesSync({
         thesis: note.thesis,
         catalysts: note.catalysts,
         risks: note.risks,
+        tags: normalizeThesisTags(note.tags),
       });
     }
   }, [userId, cloudThesesLoaded, cloudThesisNotes, saveUserThesisInCloud]);
@@ -102,6 +105,9 @@ export function useThesisNotesSync({
           ...existing,
           ...patch,
           ticker,
+          tags: patch.tags !== undefined
+            ? normalizeThesisTags(patch.tags)
+            : normalizeThesisTags(existing.tags),
           updatedAt: new Date().toISOString(),
         };
         const next: ThesisNotesMap = {
@@ -124,6 +130,7 @@ export function useThesisNotesSync({
               thesis: updatedNote.thesis,
               catalysts: updatedNote.catalysts,
               risks: updatedNote.risks,
+              tags: normalizeThesisTags(updatedNote.tags),
             });
           }, 1200);
         }

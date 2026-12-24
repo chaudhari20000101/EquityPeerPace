@@ -57,6 +57,8 @@ export function AppWorkspaceMain({ ctrl }: AppWorkspaceMainProps) {
           fetchProgress={ws.fetchProgress}
           onStopFetching={peerLoader.handleStopFetching}
           isScreenerOpen={ui.isScreenerOpen}
+          screenerMode={ui.screenerMode}
+          onScreenerModeChange={ui.setScreenerMode}
           isNotesHubOpen={ui.isNotesHubOpen}
           isLauncherOpen={ui.isLauncherOpen}
           isLoadingPeers={ws.isLoadingPeers}
