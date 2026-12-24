@@ -11,9 +11,15 @@ import {
 } from './guidanceService.ts';
 import { fetchScreenerCompanyData } from './screenerParser.ts';
 import { fetchWeeklyPricesWithFallback } from './yahooFinance.ts';
+import {
+  buildPreservedPricePeerPayload,
+  buildStoredPeerPayload,
+  formatPriceSourceLabel,
+  isWithinCooldown,
+  sleepMs,
+} from './stockServiceHelpers.ts';
 
 const UPSTREAM_MIN_SPACING_MS = 1200;
-const REFETCH_COOLDOWN_MS = 12_000; // Deduplicates accidental double-clicks / bursts
 
 export interface RefetchStockOutcome {
   ticker: string;
@@ -24,17 +30,6 @@ export interface RefetchStockOutcome {
   warning?: string;
   skippedCooldown?: boolean;
   fetchedAt: string;
-}
-
-function sleepMs(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function isWithinCooldown(isoTimestamp: string | null | undefined, nowMs: number): boolean {
-  if (!isoTimestamp) return false;
-  const parsed = Date.parse(isoTimestamp);
-  if (!Number.isFinite(parsed)) return false;
-  return nowMs - parsed < REFETCH_COOLDOWN_MS;
 }
 
 export class SharedStockService {
@@ -107,12 +102,7 @@ export class SharedStockService {
           dataSource: 'live',
           fetchedAt: nowIso,
         });
-        return {
-          ticker: cleanTicker,
-          scope: 'fundamentals',
-          peer,
-          fetchedAt: nowIso,
-        };
+        return { ticker: cleanTicker, scope: 'fundamentals', peer, fetchedAt: nowIso };
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to fetch Screener fundamentals.';
         await this.repo.recordStockFetchError(cleanTicker, msg);
@@ -152,12 +142,7 @@ export class SharedStockService {
       try {
         const prices = await fetchWeeklyPricesWithFallback(cleanTicker, range);
         const nowIso = new Date().toISOString();
-        const priceSourceLabel =
-          prices.priceSource === 'moneycontrol'
-            ? 'Moneycontrol backup'
-            : prices.priceSource === 'groww'
-              ? 'Groww backup'
-              : 'Yahoo Finance';
+        const priceSourceLabel = formatPriceSourceLabel(prices.priceSource);
 
         const updated = await this.repo.updateStockPrices(cleanTicker, {
           yahooSymbol: prices.yahooSymbol,
@@ -177,12 +162,7 @@ export class SharedStockService {
           throw new Error(`Unable to update prices for ${cleanTicker}.`);
         }
 
-        return {
-          ticker: cleanTicker,
-          scope: 'prices',
-          peer: updated,
-          fetchedAt: nowIso,
-        };
+        return { ticker: cleanTicker, scope: 'prices', peer: updated, fetchedAt: nowIso };
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to fetch weekly prices.';
         await this.repo.recordStockFetchError(cleanTicker, msg);
@@ -241,80 +221,25 @@ export class SharedStockService {
       const nowIso = new Date().toISOString();
 
       if (priceSettled.status === 'fulfilled') {
-        const prices = priceSettled.value;
-        const companyName = screener.companyName || prices.companyName || cleanTicker;
-        const latestPrice = prices.latestPrice ?? screener.topRatios.currentPrice;
-        const priceSourceLabel =
-          prices.priceSource === 'moneycontrol'
-            ? 'Moneycontrol backup'
-            : prices.priceSource === 'groww'
-              ? 'Groww backup'
-              : 'Yahoo Finance';
-
-        const stored = await this.repo.upsertStock({
-          ticker: cleanTicker,
-          yahooSymbol: prices.yahooSymbol,
-          companyName,
-          latestPrice,
-          dayChangePct: prices.dayChangePct,
-          currency: prices.currency,
-          weeklyPrices: prices.weeklyPrices,
+        const payload = buildStoredPeerPayload(
+          cleanTicker,
           screener,
-          fetchedAt: nowIso,
-          fundamentalsFetchedAt: nowIso,
-          pricesFetchedAt: prices.weeklyPrices.length > 0 ? nowIso : existing?.pricesFetchedAt ?? null,
-          dataSource: 'live',
-          priceHistoryStatus: prices.weeklyPrices.length > 0 ? 'live' : 'unavailable',
-          priceSource: prices.weeklyPrices.length > 0 ? prices.priceSource : 'unavailable',
-          ...(prices.priceSource !== 'yahoo'
-            ? { sourceNote: `Live Screener fundamentals · Weekly prices via ${priceSourceLabel}` }
-            : {}),
-        });
-
-        return {
-          ticker: cleanTicker,
-          scope: 'all',
-          peer: stored,
-          fetchedAt: nowIso,
-        };
+          priceSettled.value,
+          existing,
+          nowIso,
+        );
+        const stored = await this.repo.upsertStock(payload);
+        return { ticker: cleanTicker, scope: 'all', peer: stored, fetchedAt: nowIso };
       }
 
-      // Screener succeeded, live price feeds failed -> preserve previous weeklyPrices if any!
-      const preservedPrices = existing?.weeklyPrices ?? [];
-      const preservedPriceSource =
-        preservedPrices.length > 0 ? existing?.priceSource ?? 'yahoo' : 'unavailable';
-      const warning = `${cleanTicker}: Screener fundamentals updated, but live price feeds (Yahoo, Moneycontrol, Groww) were unavailable.${
-        preservedPrices.length > 0 ? ' Previous cached weekly prices were preserved.' : ''
-      }`;
-
-      const stored = await this.repo.upsertStock({
-        ticker: cleanTicker,
-        yahooSymbol: existing?.yahooSymbol || `${cleanTicker}.NS`,
-        companyName: screener.companyName || existing?.companyName || cleanTicker,
-        latestPrice:
-          preservedPrices.length > 0
-            ? existing?.latestPrice ?? screener.topRatios.currentPrice
-            : screener.topRatios.currentPrice,
-        dayChangePct: existing?.dayChangePct ?? null,
-        currency: existing?.currency || 'INR',
-        weeklyPrices: preservedPrices,
+      const { payload, warning } = buildPreservedPricePeerPayload(
+        cleanTicker,
         screener,
-        fetchedAt: nowIso,
-        fundamentalsFetchedAt: nowIso,
-        pricesFetchedAt: existing?.pricesFetchedAt ?? null,
-        dataSource: 'live',
-        priceHistoryStatus: preservedPrices.length > 0 ? 'live' : 'unavailable',
-        priceSource: preservedPriceSource,
-        sourceNote: warning,
-      });
-
-      return {
-        ticker: cleanTicker,
-        scope: 'all',
-        peer: stored,
-        warning,
-        fetchedAt: nowIso,
-      };
+        existing,
+        nowIso,
+      );
+      const stored = await this.repo.upsertStock(payload);
+      return { ticker: cleanTicker, scope: 'all', peer: stored, warning, fetchedAt: nowIso };
     });
   }
 

@@ -57,7 +57,7 @@ export function MarketExplorerHeader({
             onClick={onToggleUrlBar}
             aria-expanded={showUrlBar}
             data-testid="toggle-paste-market-url-btn"
-            className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className="inline-flex items-center gap-1.5 min-h-[36px] min-w-[36px] sm:min-w-0 sm:min-h-0 h-9 sm:h-8 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Paste /market/ URL</span>
@@ -67,7 +67,7 @@ export function MarketExplorerHeader({
             onClick={() => htmlFileInputRef.current?.click()}
             data-testid="upload-market-html-btn"
             title="Upload a saved Screener.in /market/ directory or industry HTML page if live access is rate-limited"
-            className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className="inline-flex items-center gap-1.5 min-h-[36px] min-w-[36px] sm:min-w-0 sm:min-h-0 h-9 sm:h-8 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             <Upload className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Upload Market HTML</span>
@@ -86,7 +86,7 @@ export function MarketExplorerHeader({
               onClick={onGoHome}
               data-testid="market-modal-home-btn"
               title="Close and return to Home"
-              className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              className="inline-flex items-center gap-1 min-h-[36px] min-w-[36px] sm:min-w-0 sm:min-h-0 h-9 sm:h-8 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               <Home className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Home</span>
@@ -96,7 +96,7 @@ export function MarketExplorerHeader({
             type="button"
             onClick={onClose}
             aria-label="Close Screener Market Explorer"
-            className="p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -114,12 +114,12 @@ export function MarketExplorerHeader({
             onChange={(e) => onUrlInputChange(e.target.value)}
             placeholder="Paste https://www.screener.in/market/IN02/IN0201/IN020101/IN020101002/"
             data-testid="paste-market-url-input"
-            className="flex-1 h-8 px-3 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="flex-1 h-9 sm:h-8 px-3 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           />
           <button
             type="submit"
             disabled={!urlInput.trim() || isLoadingIndustry}
-            className="h-8 px-3 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className="min-h-[36px] sm:min-h-0 h-9 sm:h-8 px-3 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             Load Industry
           </button>
@@ -136,7 +136,7 @@ export function MarketExplorerHeader({
           <button
             type="button"
             onClick={onDismissUploadNotice}
-            className="p-0.5 hover:opacity-80 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+            className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-0.5 hover:opacity-80 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
             aria-label="Dismiss upload notice"
           >
             <X className="w-3.5 h-3.5" />

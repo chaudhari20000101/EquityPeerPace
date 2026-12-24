@@ -1,6 +1,5 @@
 import type {
   CompanyPeerData,
-  ForwardValuationHorizon,
   GuidancePeriodEntry,
   GuidanceRevisionDirection,
   ManagementGuidance,
@@ -8,23 +7,12 @@ import type {
   ProjectedPeriodColumn,
   ProjectedRangeValue,
 } from '../../types/financial.ts';
-import {
-  computeTrailingEvEbitda,
-  getLatestBorrowingsCr,
-  getLatestTtmBaseline,
-  isBankOrFinancePeer,
-} from '../valuation.ts';
-import {
-  ROUND1,
-  ROUND2,
-  recomputeRevisionDirections,
-} from './guidanceMeta.ts';
+import { getLatestTtmBaseline } from '../valuation.ts';
+import { ROUND1, recomputeRevisionDirections } from './guidanceMeta.ts';
 import { resolveEntryToAbsoluteRange } from './guidanceScoring.ts';
-import {
-  buildLegacyForwardEntries,
-  computeForwardValuationHorizon,
-} from './guidanceProjectionHelpers.ts';
+import { buildLegacyForwardEntries } from './guidanceProjectionHelpers.ts';
 import { resolveProjectedNetProfitAndEps } from './guidanceProjectionMath.ts';
+import { buildPeerForwardValuationSummary } from './guidanceProjectionValuation.ts';
 
 /**
  * Generates up to 3 forward fiscal year Projected columns for the Screener Profit & Loss table
@@ -272,71 +260,10 @@ export function computeProjectedColumnsFromGuidance(
   return columns;
 }
 
-/**
- * Computes Forward P/E and Forward EV/EBITDA multiples per guided forward FY horizon
- * using current Market Cap / CMP + Latest Borrowings (or guided debt) and cascading
- * forward projections derived from management guidance.
- */
 export function computePeerForwardValuation(
   peer: CompanyPeerData,
   guidance: ManagementGuidance | null,
 ): PeerForwardValuationSummary {
-  const isBank = isBankOrFinancePeer(peer);
-  const trailingEvEbitda = computeTrailingEvEbitda(peer);
-  const mcapCr =
-    peer.screener.topRatios.marketCapCr !== null &&
-    Number.isFinite(peer.screener.topRatios.marketCapCr) &&
-    peer.screener.topRatios.marketCapCr > 0
-      ? peer.screener.topRatios.marketCapCr
-      : null;
-  const currentPrice =
-    peer.latestPrice !== null && Number.isFinite(peer.latestPrice) && peer.latestPrice > 0
-      ? peer.latestPrice
-      : peer.screener.topRatios.currentPrice !== null &&
-          Number.isFinite(peer.screener.topRatios.currentPrice) &&
-          peer.screener.topRatios.currentPrice > 0
-        ? peer.screener.topRatios.currentPrice
-        : null;
-  const latestBorrowings = getLatestBorrowingsCr(peer);
-  const enterpriseValueCr =
-    !isBank && mcapCr !== null ? ROUND2(mcapCr + Math.max(0, latestBorrowings ?? 0)) : null;
-
-  const cols = computeProjectedColumnsFromGuidance(peer, guidance);
-  if (cols.length === 0) {
-    return {
-      horizonLabel: null,
-      forwardPe: null,
-      forwardEvEbitda: null,
-      trailingEvEbitda,
-      marketCapCr: mcapCr,
-      enterpriseValueCr,
-      horizons: [],
-    };
-  }
-
-  const allEntries = guidance?.entries ?? [];
-  const horizons: ForwardValuationHorizon[] = cols.map((col) =>
-    computeForwardValuationHorizon({
-      peer,
-      col,
-      allEntries,
-      isBank,
-      mcapCr,
-      currentPrice,
-      latestBorrowings,
-    }),
-  );
-
-  const primaryHorizon =
-    horizons.find((h) => h.forwardPe !== null || h.forwardEvEbitda !== null) ?? horizons[0] ?? null;
-
-  return {
-    horizonLabel: primaryHorizon?.horizonLabel ?? null,
-    forwardPe: primaryHorizon?.forwardPe ?? null,
-    forwardEvEbitda: primaryHorizon?.forwardEvEbitda ?? null,
-    trailingEvEbitda,
-    marketCapCr: mcapCr,
-    enterpriseValueCr,
-    horizons,
-  };
+  const projectedColumns = computeProjectedColumnsFromGuidance(peer, guidance);
+  return buildPeerForwardValuationSummary(peer, guidance, projectedColumns);
 }

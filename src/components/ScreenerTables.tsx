@@ -69,7 +69,7 @@ export function ScreenerTables({
               data-testid="collapse-section-financials-btn"
               aria-expanded={!isCollapsed}
               title={isCollapsed ? 'Expand Financials section' : 'Collapse Financials section'}
-              className="mt-0.5 p-1.5 sm:p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              className="mt-0.5 inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1.5 sm:p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               {isCollapsed ? (
                 <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />

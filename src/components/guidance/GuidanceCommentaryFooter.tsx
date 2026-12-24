@@ -32,7 +32,7 @@ export function GuidanceCommentaryFooter({ guidance }: GuidanceCommentaryFooterP
               href={src.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[11px] text-blue-700 dark:text-blue-400 hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 max-w-[260px] truncate"
+              className="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 text-[11px] text-blue-700 dark:text-blue-400 hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 max-w-[260px] truncate"
             >
               <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
               <span className="truncate">{src.title}</span>

@@ -5,6 +5,11 @@ import type {
   SavedPeerList,
 } from '../../types/financial.ts';
 import { sortSavedPeerLists } from '../../utils/localWorkspaceDb.ts';
+import {
+  loadStoredRadarWeights,
+  sanitizePillarWeights,
+  type RadarMatrixPillarWeights,
+} from '../../utils/peerRadarMatrix.ts';
 import type { SyncedUserResearchState } from '../../lib/firebase.ts';
 
 const VALID_CUSTOM_UNITS = new Set(['INR', 'Cr', '%', 'x', 'days', 'count']);
@@ -12,6 +17,7 @@ const VALID_CUSTOM_UNITS = new Set(['INR', 'Cr', '%', 'x', 'days', 'count']);
 export function hydrateCloudResearchPayload(cloudResearchState: SyncedUserResearchState): {
   customMetrics: CustomFormulaMetric[];
   savedLayouts: SavedChartLayout[];
+  radarWeights: RadarMatrixPillarWeights | null;
 } {
   const customMetrics: CustomFormulaMetric[] = cloudResearchState.customMetrics
     .filter((m) => typeof m.key === 'string' && m.key.startsWith('custom_'))
@@ -37,7 +43,11 @@ export function hydrateCloudResearchPayload(cloudResearchState: SyncedUserResear
     updatedAt: l.updatedAt,
   }));
 
-  return { customMetrics, savedLayouts };
+  const radarWeights = cloudResearchState.radarWeights
+    ? sanitizePillarWeights(cloudResearchState.radarWeights)
+    : null;
+
+  return { customMetrics, savedLayouts, radarWeights };
 }
 
 export function readLocalResearchFallback() {
@@ -84,7 +94,12 @@ export function readLocalResearchFallback() {
     // ignore storage errors
   }
 
-  return { localShowEvents, localScenarios, localPromptPrefs };
+  return {
+    localShowEvents,
+    localScenarios,
+    localPromptPrefs,
+    localRadarWeights: loadStoredRadarWeights(),
+  };
 }
 
 export function mergeLocalAndAdminPeerLists(

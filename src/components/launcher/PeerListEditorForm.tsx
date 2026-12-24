@@ -69,7 +69,7 @@ export function PeerListEditorForm({
         <button
           type="button"
           onClick={onClose}
-          className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 cursor-pointer"
+          className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1 rounded text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
           aria-label="Close list editor"
         >
           <X className="w-4 h-4" />
@@ -139,12 +139,12 @@ export function PeerListEditorForm({
           <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
             Gallery Visibility
           </label>
-          <div className="grid grid-cols-2 gap-1.5 h-9">
+          <div className="grid grid-cols-2 gap-1.5 min-h-[36px]">
             <button
               type="button"
               onClick={() => onVisibilityChange('public')}
               data-testid="list-editor-vis-public"
-              className={`inline-flex items-center justify-center gap-1.5 text-xs font-semibold rounded-md border cursor-pointer transition-colors ${
+              className={`inline-flex items-center justify-center gap-1.5 h-9 text-xs font-semibold rounded-md border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 ${
                 formVisibility === 'public'
                   ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-600 dark:border-blue-500 text-blue-800 dark:text-blue-200'
                   : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
@@ -157,7 +157,7 @@ export function PeerListEditorForm({
               type="button"
               onClick={() => onVisibilityChange('private')}
               data-testid="list-editor-vis-private"
-              className={`inline-flex items-center justify-center gap-1.5 text-xs font-semibold rounded-md border cursor-pointer transition-colors ${
+              className={`inline-flex items-center justify-center gap-1.5 h-9 text-xs font-semibold rounded-md border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 ${
                 formVisibility === 'private'
                   ? 'bg-slate-200 dark:bg-slate-800 border-slate-700 dark:border-slate-400 text-slate-900 dark:text-slate-100'
                   : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
@@ -178,14 +178,14 @@ export function PeerListEditorForm({
         <button
           type="button"
           onClick={onClose}
-          className="h-8 px-3 text-xs font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md cursor-pointer"
+          className="h-9 sm:h-8 px-3 text-xs font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
         >
           Cancel
         </button>
         <button
           type="submit"
           data-testid="list-editor-save-btn"
-          className="h-8 px-4 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md cursor-pointer"
+          className="h-9 sm:h-8 px-4 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
         >
           {editorMode === 'edit'
             ? 'Update Peer List'

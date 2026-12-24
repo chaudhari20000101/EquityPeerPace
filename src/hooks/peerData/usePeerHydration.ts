@@ -2,7 +2,7 @@ import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction 
 import type { CompanyPeerData, ManagementGuidance } from '../../types/financial.ts';
 import { mergeManagementGuidance, normalizeManagementGuidance } from '../../utils/guidance.ts';
 import { savePeersToLocalDb } from '../../utils/localWorkspaceDb.ts';
-import { getSummaryOnlyTickers } from '../../utils/stockSummaryHydration.ts';
+import { isFullCachedPeer } from '../../utils/stockSummaryHydration.ts';
 
 interface UsePeerHydrationParams {
   localCacheByTickerRef: MutableRefObject<Record<string, CompanyPeerData>>;
@@ -24,14 +24,20 @@ export function usePeerHydration({
       targetTickers: string[],
       signal?: AbortSignal,
     ): Promise<Record<string, CompanyPeerData>> => {
-      const summaryTickers = getSummaryOnlyTickers(targetTickers, localCacheByTickerRef.current);
-      if (summaryTickers.length === 0) return {};
+      const neededTickers = Array.from(
+        new Set(
+          targetTickers
+            .map((t) => t.trim().toUpperCase())
+            .filter((t) => Boolean(t) && !isFullCachedPeer(localCacheByTickerRef.current[t])),
+        ),
+      );
+      if (neededTickers.length === 0) return {};
 
       try {
         const res = await fetch('/api/stocks/batch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tickers: summaryTickers }),
+          body: JSON.stringify({ tickers: neededTickers }),
           signal,
         });
         if (!res.ok) return {};

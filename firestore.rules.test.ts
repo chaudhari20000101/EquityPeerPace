@@ -186,10 +186,13 @@ test('Client payload sanitizers enforce exact Firestore blueprint bounds & allow
 });
 
 test('UserResearchState & UserStockThesis rules and payload sanitizers enforce bounds', () => {
+  assert.match(rulesText, /function isValidRadarWeights\(weights\)/);
   assert.match(rulesText, /function isValidUserResearchState\(data, userId\)/);
   assert.match(rulesText, /function isValidUserStockThesis\(data, userId, tickerId\)/);
+  assert.ok(blueprint.entities.UserResearchState.properties.radarWeights);
   const researchBlock = rulesText.slice(rulesText.indexOf('match /userResearch/{userId}'));
   assert.match(researchBlock, /allow list: if false;/);
+  assert.match(researchBlock, /'radarWeights'/);
   const thesesBlock = researchBlock.slice(researchBlock.indexOf('match /theses/{tickerId}'));
   const thesesListLine = thesesBlock.match(/allow list:[\s\S]*?;/)?.[0] ?? '';
   assert.ok(thesesListLine.length > 0);
@@ -227,12 +230,24 @@ test('UserResearchState & UserStockThesis rules and payload sanitizers enforce b
     scenarioOverrides: {
       'TRENT:pe': { bullGrowthPct: 35, bullMultiple: 85, bearGrowthPct: 12 },
     },
+    radarWeights: {
+      valuation: 15,
+      capital_return: 40,
+      margin_trend: 30,
+      guidance: 15,
+    },
   });
   assert.equal(researchPayload.customMetrics.length, 30);
   assert.equal(researchPayload.savedLayouts.length, 30);
   assert.equal(researchPayload.showChartEvents, true);
   assert.equal(researchPayload.promptPrefs.horizonYears, 3);
   assert.equal(researchPayload.scenarioOverrides['TRENT:pe'].bullGrowthPct, 35);
+  assert.deepEqual(researchPayload.radarWeights, {
+    valuation: 15,
+    capital_return: 40,
+    margin_trend: 30,
+    guidance: 15,
+  });
 
   const hydratedResearch = hydrateUserResearchStateFromFirestore(
     researchPayload as unknown as Record<string, unknown>,
@@ -240,6 +255,7 @@ test('UserResearchState & UserStockThesis rules and payload sanitizers enforce b
   assert.ok(hydratedResearch);
   assert.equal(hydratedResearch.customMetrics.length, 30);
   assert.equal(hydratedResearch.promptPrefs.sectorOverride, 'pharma_healthcare');
+  assert.equal(hydratedResearch.radarWeights?.capital_return, 40);
 
   const thesisPayload = buildFirestoreUserStockThesisPayload('user_abc123', {
     ticker: 'M&M.NS',

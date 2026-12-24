@@ -1,10 +1,16 @@
-import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useMemo } from 'react';
 import type { CompanyPeerData } from '../types/financial.ts';
 import type { TimelineSlot, ZoomWindow } from '../utils/valuation.ts';
-import { clampZoomWindow, panZoomWindow } from '../utils/valuation.ts';
 import { formatShortDate } from '../utils/formatters.ts';
 import { useTheme } from '../context/ThemeContext.tsx';
 import { TimelineZoomControls } from './charts/TimelineZoomControls.tsx';
+import {
+  buildFocalSparklinePath,
+  computeNextZoomFromHandleKey,
+  findLastHistoricalIdx,
+  MIN_ZOOM_SPAN,
+} from './charts/timelineZoomHelpers.ts';
+import { useTimelineZoomDrag } from './charts/useTimelineZoomDrag.ts';
 
 interface TimelineZoomBarProps {
   timeline: TimelineSlot[];
@@ -14,9 +20,6 @@ interface TimelineZoomBarProps {
   onResetZoom: () => void;
 }
 
-const MIN_ZOOM_SPAN = 12;
-type DragMode = 'move' | 'left' | 'right' | null;
-
 export function TimelineZoomBar({
   timeline,
   zoomWindow,
@@ -25,21 +28,16 @@ export function TimelineZoomBar({
   onResetZoom,
 }: TimelineZoomBarProps) {
   const { isDark } = useTheme();
-  const trackRef = useRef<HTMLDivElement | null>(null);
-  const dragStateRef = useRef<{
-    mode: DragMode;
-    originClientX: number;
-    originWindow: ZoomWindow;
-  }>({
-    mode: null,
-    originClientX: 0,
-    originWindow: zoomWindow,
-  });
-
-  const [activeDrag, setActiveDrag] = useState<DragMode>(null);
-
   const total = timeline.length;
   const maxIdx = Math.max(1, total - 1);
+  const {
+    trackRef,
+    activeDrag,
+    startPointerDrag,
+    handlePointerMove,
+    endPointerDrag,
+    handleTrackClick,
+  } = useTimelineZoomDrag({ total, maxIdx, zoomWindow, onZoomChange });
   const startPct = (zoomWindow.start / maxIdx) * 100;
   const endPct = (zoomWindow.end / maxIdx) * 100;
   const widthPct = Math.max(2, endPct - startPct);
@@ -54,108 +52,16 @@ export function TimelineZoomBar({
   const canZoomOut = !isFullRange;
 
   // Detect whether forward guided weekly slots are appended after the latest historical slot
-  const lastHistoricalIdx = useMemo(() => {
-    for (let i = total - 1; i >= 0; i--) {
-      if (!timeline[i].isFuture) return i;
-    }
-    return total - 1;
-  }, [timeline, total]);
+  const lastHistoricalIdx = useMemo(() => findLastHistoricalIdx(timeline), [timeline]);
 
   const hasFutureGuidance = total > 1 && lastHistoricalIdx < total - 1;
   const historicalEndPct = (lastHistoricalIdx / maxIdx) * 100;
 
   // Subtle background overview sparkline of focal peer's price across historical timeline only
-  const sparklinePath = useMemo(() => {
-    if (!focalPeer || total < 2) return '';
-    const priceByDate = new Map(focalPeer.weeklyPrices.map((p) => [p.date, p.close]));
-    const pts: { x: number; y: number }[] = [];
-    let minVal = Infinity;
-    let maxVal = -Infinity;
-
-    for (let i = 0; i < total; i++) {
-      if (timeline[i].isFuture) continue;
-      const close = priceByDate.get(timeline[i].date);
-      if (typeof close === 'number' && Number.isFinite(close)) {
-        if (close < minVal) minVal = close;
-        if (close > maxVal) maxVal = close;
-        pts.push({ x: (i / maxIdx) * 1000, y: close });
-      }
-    }
-    if (pts.length < 2 || maxVal <= minVal) return '';
-
-    return pts
-      .map((pt, idx) => {
-        const yNorm = 30 - ((pt.y - minVal) / (maxVal - minVal)) * 24;
-        return `${idx === 0 ? 'M' : 'L'}${pt.x.toFixed(1)},${yNorm.toFixed(1)}`;
-      })
-      .join(' ');
-  }, [focalPeer, timeline, total, maxIdx]);
-
-  const startPointerDrag = (mode: DragMode, e: ReactPointerEvent<HTMLElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    dragStateRef.current = {
-      mode,
-      originClientX: e.clientX,
-      originWindow: { ...zoomWindow },
-    };
-    setActiveDrag(mode);
-    e.currentTarget.setPointerCapture(e.pointerId);
-  };
-
-  const handlePointerMove = (e: ReactPointerEvent<HTMLElement>) => {
-    const state = dragStateRef.current;
-    if (!state.mode || !trackRef.current || total <= 1) return;
-
-    const rect = trackRef.current.getBoundingClientRect();
-    if (rect.width <= 0) return;
-
-    const deltaPx = e.clientX - state.originClientX;
-    const deltaIdx = Math.round((deltaPx / rect.width) * maxIdx);
-
-    if (state.mode === 'move') {
-      onZoomChange(panZoomWindow(state.originWindow, total, deltaIdx));
-    } else if (state.mode === 'left') {
-      const nextStart = Math.min(
-        state.originWindow.end - MIN_ZOOM_SPAN,
-        state.originWindow.start + deltaIdx,
-      );
-      onZoomChange(
-        clampZoomWindow(nextStart, state.originWindow.end, total, MIN_ZOOM_SPAN),
-      );
-    } else if (state.mode === 'right') {
-      const nextEnd = Math.max(
-        state.originWindow.start + MIN_ZOOM_SPAN,
-        state.originWindow.end + deltaIdx,
-      );
-      onZoomChange(
-        clampZoomWindow(state.originWindow.start, nextEnd, total, MIN_ZOOM_SPAN),
-      );
-    }
-  };
-
-  const endPointerDrag = (e: ReactPointerEvent<HTMLElement>) => {
-    if (dragStateRef.current.mode) {
-      dragStateRef.current.mode = null;
-      setActiveDrag(null);
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-    }
-  };
-
-  const handleTrackClick = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (activeDrag || !trackRef.current || total <= 1) return;
-    if (e.target !== trackRef.current && (e.target as HTMLElement).dataset.trackBg !== 'true') {
-      return;
-    }
-    const rect = trackRef.current.getBoundingClientRect();
-    const clickRatio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const targetCenter = Math.round(clickRatio * maxIdx);
-    const halfSpan = Math.floor((zoomWindow.end - zoomWindow.start) / 2);
-    const delta = targetCenter - (zoomWindow.start + halfSpan);
-    onZoomChange(panZoomWindow(zoomWindow, total, delta));
-  };
+  const sparklinePath = useMemo(
+    () => buildFocalSparklinePath(focalPeer, timeline),
+    [focalPeer, timeline],
+  );
 
   const panStep = Math.max(6, Math.round((zoomWindow.end - zoomWindow.start) * 0.25));
 
@@ -270,24 +176,15 @@ export function TimelineZoomBar({
             onPointerUp={endPointerDrag}
             onPointerCancel={endPointerDrag}
             onKeyDown={(e) => {
-              if (e.key === 'ArrowLeft') {
+              const next = computeNextZoomFromHandleKey({
+                side: 'left',
+                key: e.key,
+                zoomWindow,
+                total,
+              });
+              if (next) {
                 e.preventDefault();
-                onZoomChange(
-                  clampZoomWindow(zoomWindow.start - 4, zoomWindow.end, total, MIN_ZOOM_SPAN),
-                );
-              } else if (e.key === 'ArrowRight') {
-                e.preventDefault();
-                onZoomChange(
-                  clampZoomWindow(zoomWindow.start + 4, zoomWindow.end, total, MIN_ZOOM_SPAN),
-                );
-              } else if (e.key === 'Home') {
-                e.preventDefault();
-                onZoomChange(clampZoomWindow(0, zoomWindow.end, total, MIN_ZOOM_SPAN));
-              } else if (e.key === 'End') {
-                e.preventDefault();
-                onZoomChange(
-                  clampZoomWindow(zoomWindow.end - MIN_ZOOM_SPAN, zoomWindow.end, total, MIN_ZOOM_SPAN),
-                );
+                onZoomChange(next);
               }
             }}
             className="absolute top-0 bottom-0 -left-1.5 w-3.5 bg-blue-700 dark:bg-blue-500 hover:bg-blue-800 dark:hover:bg-blue-400 rounded-l flex items-center justify-center cursor-ew-resize focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
@@ -309,24 +206,15 @@ export function TimelineZoomBar({
             onPointerUp={endPointerDrag}
             onPointerCancel={endPointerDrag}
             onKeyDown={(e) => {
-              if (e.key === 'ArrowLeft') {
+              const next = computeNextZoomFromHandleKey({
+                side: 'right',
+                key: e.key,
+                zoomWindow,
+                total,
+              });
+              if (next) {
                 e.preventDefault();
-                onZoomChange(
-                  clampZoomWindow(zoomWindow.start, zoomWindow.end - 4, total, MIN_ZOOM_SPAN),
-                );
-              } else if (e.key === 'ArrowRight') {
-                e.preventDefault();
-                onZoomChange(
-                  clampZoomWindow(zoomWindow.start, zoomWindow.end + 4, total, MIN_ZOOM_SPAN),
-                );
-              } else if (e.key === 'Home') {
-                e.preventDefault();
-                onZoomChange(
-                  clampZoomWindow(zoomWindow.start, zoomWindow.start + MIN_ZOOM_SPAN, total, MIN_ZOOM_SPAN),
-                );
-              } else if (e.key === 'End') {
-                e.preventDefault();
-                onZoomChange(clampZoomWindow(zoomWindow.start, total - 1, total, MIN_ZOOM_SPAN));
+                onZoomChange(next);
               }
             }}
             className="absolute top-0 bottom-0 -right-1.5 w-3.5 bg-blue-700 dark:bg-blue-500 hover:bg-blue-800 dark:hover:bg-blue-400 rounded-r flex items-center justify-center cursor-ew-resize focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"

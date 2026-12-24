@@ -1,26 +1,15 @@
 import { memo, useMemo, useState } from 'react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { ChevronDown, ChevronRight, Download, Info, TrendingUp } from 'lucide-react';
 import type { CompanyPeerData } from '../../types/financial.ts';
 import {
   computeEpsCagrComparison,
   generateEpsCagrCsv,
   sortEpsCagrEntries,
-  type EpsCagrPeerEntry,
   type EpsCagrSortMode,
 } from '../../utils/epsCagrComparison.ts';
 import { formatPercent } from '../../utils/formatters.ts';
-import { EpsCagrSummaryTable, EpsCagrTooltip } from './EpsCagrDetails.tsx';
+import { EpsCagrBarChart, type EpsCagrChartDatum } from './EpsCagrBarChart.tsx';
+import { EpsCagrSummaryTable } from './EpsCagrDetails.tsx';
 
 interface EpsCagrComparisonPaneProps {
   peers: CompanyPeerData[];
@@ -51,7 +40,7 @@ export const EpsCagrComparisonPane = memo(function EpsCagrComparisonPane({
     [comparison.entries, sortMode],
   );
 
-  const chartData = useMemo(
+  const chartData = useMemo<EpsCagrChartDatum[]>(
     () =>
       sortedEntries.map((entry) => ({
         ...entry,
@@ -103,7 +92,6 @@ export const EpsCagrComparisonPane = memo(function EpsCagrComparisonPane({
       data-testid="eps-cagr-comparison-pane"
       className="scroll-mt-20 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md overflow-hidden"
     >
-      {/* Header */}
       <div className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <button
@@ -112,7 +100,7 @@ export const EpsCagrComparisonPane = memo(function EpsCagrComparisonPane({
             aria-expanded={!isMinimized}
             data-testid="eps-cagr-minimize-btn"
             title={isMinimized ? 'Expand EPS CAGR pane' : 'Minimize EPS CAGR pane'}
-            className="p-1.5 sm:p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1.5 sm:p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer shrink-0"
           >
             {isMinimized ? (
               <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -153,7 +141,7 @@ export const EpsCagrComparisonPane = memo(function EpsCagrComparisonPane({
                   data-testid={`eps-cagr-sort-${opt.id}`}
                   aria-pressed={active}
                   onClick={() => setSortMode(opt.id)}
-                  className={`px-2.5 sm:px-2 py-1 text-[11px] font-semibold rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 transition-colors cursor-pointer ${
+                  className={`h-9 sm:h-auto px-2.5 sm:px-2 py-1 text-[11px] font-semibold rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 transition-colors cursor-pointer ${
                     active
                       ? 'bg-slate-900 text-white dark:bg-blue-600 dark:text-white'
                       : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -171,7 +159,7 @@ export const EpsCagrComparisonPane = memo(function EpsCagrComparisonPane({
             data-testid="eps-cagr-export-csv-btn"
             disabled={!comparison.hasAnyData}
             title="Export 3Y and 5Y EPS CAGR comparison as CSV"
-            className="inline-flex items-center gap-1 h-8 sm:h-7 px-2.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 h-9 sm:h-7 px-2.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded transition-colors cursor-pointer"
           >
             <Download className="w-3 h-3" aria-hidden="true" />
             <span>CSV</span>
@@ -181,7 +169,6 @@ export const EpsCagrComparisonPane = memo(function EpsCagrComparisonPane({
 
       {!isMinimized && (
         <>
-          {/* Summary Median Strip */}
           <div className="px-4 py-1.5 border-b border-slate-100 dark:border-slate-800 bg-amber-50/40 dark:bg-amber-950/15 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
             <div className="flex items-start gap-1.5 min-w-0">
               <Info className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
@@ -213,109 +200,20 @@ export const EpsCagrComparisonPane = memo(function EpsCagrComparisonPane({
             </div>
           ) : (
             <div className="p-4 space-y-3">
-              <div
-                className="h-[260px] md:h-[310px] w-full"
-                role="region"
-                aria-label="3-year and 5-year EPS CAGR bar chart"
-              >
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart
-                    data={chartData}
-                    margin={{ top: 10, right: 20, left: 4, bottom: chartData.length > 8 ? 28 : 8 }}
-                    barGap={4}
-                    onClick={(state) => {
-                      const clickedTicker = (state as { activeLabel?: string } | null)?.activeLabel;
-                      if (clickedTicker && onSelectFocalTicker) {
-                        onSelectFocalTicker(clickedTicker);
-                      }
-                    }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
-                    <XAxis
-                      dataKey="ticker"
-                      tick={{
-                        fontSize: 11,
-                        fill: tickFill,
-                        fontFamily: 'IBM Plex Mono',
-                      }}
-                      interval={0}
-                      angle={chartData.length > 8 ? -32 : 0}
-                      textAnchor={chartData.length > 8 ? 'end' : 'middle'}
-                      height={chartData.length > 8 ? 50 : 28}
-                      axisLine={{ stroke: isDark ? '#334155' : '#CBD5E1' }}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      width={52}
-                      tickFormatter={(v) => `${v}%`}
-                      tick={{
-                        fontSize: 11,
-                        fill: tickFill,
-                        fontFamily: 'IBM Plex Mono',
-                      }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <ReferenceLine y={0} stroke={isDark ? '#64748B' : '#94A3B8'} strokeWidth={1.2} />
-                    {comparison.median3yPct !== null && (
-                      <ReferenceLine
-                        y={comparison.median3yPct}
-                        stroke={bar3yColor}
-                        strokeDasharray="4 4"
-                        strokeOpacity={0.6}
-                      />
-                    )}
-                    {comparison.median5yPct !== null && (
-                      <ReferenceLine
-                        y={comparison.median5yPct}
-                        stroke={bar5yColor}
-                        strokeDasharray="4 4"
-                        strokeOpacity={0.6}
-                      />
-                    )}
-                    <Tooltip
-                      cursor={{ fill: isDark ? 'rgba(148,163,184,0.08)' : 'rgba(15,23,42,0.04)' }}
-                      content={({ active, payload }) => {
-                        if (!active || !payload || payload.length === 0) return null;
-                        const entry = payload[0].payload as EpsCagrPeerEntry;
-                        return (
-                          <EpsCagrTooltip
-                            entry={entry}
-                            bar3yColor={bar3yColor}
-                            bar5yColor={bar5yColor}
-                          />
-                        );
-                      }}
-                    />
-                    <Bar dataKey="cagr3yPlot" name="3Y EPS CAGR %" radius={[3, 3, 0, 0]} maxBarSize={28}>
-                      {chartData.map((entry) => {
-                        const isFocal = focalTicker === entry.ticker;
-                        return (
-                          <Cell
-                            key={`3y-${entry.ticker}`}
-                            fill={isFocal || !focalTicker ? bar3yColor : bar3yMuted}
-                            fillOpacity={isFocal || !focalTicker ? 1 : 0.72}
-                            cursor={onSelectFocalTicker ? 'pointer' : undefined}
-                          />
-                        );
-                      })}
-                    </Bar>
-                    <Bar dataKey="cagr5yPlot" name="5Y EPS CAGR %" radius={[3, 3, 0, 0]} maxBarSize={28}>
-                      {chartData.map((entry) => {
-                        const isFocal = focalTicker === entry.ticker;
-                        return (
-                          <Cell
-                            key={`5y-${entry.ticker}`}
-                            fill={isFocal || !focalTicker ? bar5yColor : bar5yMuted}
-                            fillOpacity={isFocal || !focalTicker ? 1 : 0.72}
-                            cursor={onSelectFocalTicker ? 'pointer' : undefined}
-                          />
-                        );
-                      })}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+              <EpsCagrBarChart
+                chartData={chartData}
+                median3yPct={comparison.median3yPct}
+                median5yPct={comparison.median5yPct}
+                focalTicker={focalTicker}
+                isDark={isDark}
+                bar3yColor={bar3yColor}
+                bar3yMuted={bar3yMuted}
+                bar5yColor={bar5yColor}
+                bar5yMuted={bar5yMuted}
+                gridStroke={gridStroke}
+                tickFill={tickFill}
+                onSelectFocalTicker={onSelectFocalTicker}
+              />
 
               <EpsCagrSummaryTable
                 entries={sortedEntries}

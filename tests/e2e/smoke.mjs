@@ -699,25 +699,222 @@ async function run() {
       radarFocalPressed,
     });
 
+    // TC-35: Multi-Axis Peer Radar Matrix tab (Grid, 7 Sub-Metrics, Overlay, Custom Weights, PDF button)
+    let radarMatrixCards = 0;
+    let radarMatrixOverlayOk = false;
+    let radarWeightsOk = false;
+    if (await dPage.isVisible('#peer-matrix-tab-radar-matrix')) {
+      await dPage.click('#peer-matrix-tab-radar-matrix');
+      await dPage.waitForSelector('[data-testid=radar-matrix-grid]', { timeout: 10000 });
+      await dPage.waitForSelector('[data-testid=radar-matrix-table-card]', { timeout: 10000 });
+      await dPage.waitForSelector('[data-testid=radar-matrix-weights-bar]', { timeout: 10000 });
+      await dPage.waitForSelector('[data-testid=export-radar-matrix-pdf-btn]', { timeout: 10000 });
+      radarMatrixCards = await dPage.locator('[data-testid^=radar-matrix-card-]').count();
+      if (radarMatrixCards < 1) {
+        throw new Error('Expected at least 1 radar matrix card in Side-by-Side Grid');
+      }
+
+      await dPage.click('[data-testid=radar-weight-preset-value_bias]');
+      const weightSummary = await dPage.textContent('[data-testid=radar-matrix-weight-summary]');
+      await dPage.click('[data-testid=radar-weight-sliders-toggle]');
+      const slidersVisible = await dPage.isVisible('[data-testid=radar-weight-sliders-panel]');
+      await dPage.click('[data-testid=radar-weight-reset-btn]');
+      const resetSummary = await dPage.textContent('[data-testid=radar-matrix-weight-summary]');
+      radarWeightsOk =
+        Boolean(weightSummary?.includes('Val 45%')) &&
+        slidersVisible &&
+        Boolean(resetSummary?.includes('Val 25%'));
+      if (!radarWeightsOk) {
+        throw new Error(`Expected custom weight presets & reset to update weights: ${weightSummary} -> ${resetSummary}`);
+      }
+
+      await dPage.click('[data-testid=radar-matrix-granularity-sub]');
+      await dPage.click('[data-testid=radar-matrix-layout-overlay]');
+      await dPage.waitForSelector('[data-testid=radar-matrix-overlay-panel]', { timeout: 10000 });
+      const subPressed = await dPage.getAttribute(
+        '[data-testid=radar-matrix-granularity-sub]',
+        'aria-pressed',
+      );
+      const overlayPressed = await dPage.getAttribute(
+        '[data-testid=radar-matrix-layout-overlay]',
+        'aria-pressed',
+      );
+      radarMatrixOverlayOk = subPressed === 'true' && overlayPressed === 'true';
+      if (!radarMatrixOverlayOk) {
+        throw new Error(
+          `Expected 7 Sub-Metrics & Overlay toggles active: sub=${subPressed}, overlay=${overlayPressed}`,
+        );
+      }
+
+      // v5.1: Verify custom Radar Matrix weights persist across page reload via localStorage
+      await dPage.click('[data-testid=radar-weight-preset-quality_moat]');
+      const savedStorageRaw = await dPage.evaluate(() =>
+        window.localStorage.getItem('equitypeerpace.radarWeights.v1'),
+      );
+      if (!savedStorageRaw || !savedStorageRaw.includes('"capital_return":40')) {
+        throw new Error(`Expected radarWeights persisted to localStorage, got: ${savedStorageRaw}`);
+      }
+      await dPage.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+      await dPage.waitForSelector('[data-testid=peer-study-launcher], #peer-matrix-tab-radar-matrix', {
+        timeout: 25000,
+      });
+      if (!(await dPage.isVisible('#peer-matrix-tab-radar-matrix'))) {
+        if (await dPage.isVisible('[data-testid=recent-study-open-0]')) {
+          await dPage.click('[data-testid=recent-study-open-0]');
+        } else {
+          const starterOpen = dPage
+            .locator('[data-testid^="starter-template-"] button:has-text("Open")')
+            .first();
+          await starterOpen.waitFor({ state: 'visible', timeout: 10000 });
+          await starterOpen.click();
+        }
+      }
+      await dPage.waitForSelector('#peer-matrix-tab-radar-matrix', { timeout: 25000 });
+      await dPage.click('#peer-matrix-tab-radar-matrix');
+      await dPage.waitForSelector('[data-testid=radar-matrix-weight-summary]', { timeout: 10000 });
+      const reloadedSummary = await dPage.textContent('[data-testid=radar-matrix-weight-summary]');
+      if (!reloadedSummary?.includes('RoCE 40%')) {
+        throw new Error(`Expected RoCE 40% radar weight to persist across reload, got: ${reloadedSummary}`);
+      }
+      await dPage.click('[data-testid=radar-weight-reset-btn]');
+    }
+    console.log('DESKTOP RADAR MATRIX (TC-35):', {
+      radarMatrixCards,
+      radarWeightsOk,
+      radarWeightsReloadOk: true,
+      radarMatrixOverlayOk,
+    });
+
+    // TC-36: Shareable URL Deep Links + Copy Link + Return Home clearing URL params
+    const syncedSearch = new URL(dPage.url()).search;
+    if (!syncedSearch.includes('tickers=') || !syncedSearch.includes('tab=radar_matrix')) {
+      throw new Error(`Expected live URL search sync with tickers & tab=radar_matrix, got: ${syncedSearch}`);
+    }
+    await dPage.waitForSelector('[data-testid=copy-study-link-btn]', { timeout: 10000 });
+    await dPage.click('[data-testid=copy-study-link-btn]');
+    await dPage.waitForFunction(
+      () => document.querySelector('[data-testid=copy-study-link-btn]')?.textContent?.includes('Copied'),
+      { timeout: 5000 },
+    );
+
+    const parsedSynced = new URLSearchParams(syncedSearch);
+    const activeTickersList = (parsedSynced.get('tickers') || '').split(',').filter(Boolean);
+    const secondaryFocal = activeTickersList[1] || activeTickersList[0];
+    const deepLinkTarget = `${BASE_URL}/?tickers=${encodeURIComponent(activeTickersList.join(',')).replace(/%2C/g, ',')}&tab=radar_matrix${secondaryFocal && secondaryFocal !== activeTickersList[0] ? `&focal=${encodeURIComponent(secondaryFocal)}` : ''}`;
+
+    const deepPage = await dCtx.newPage();
+    attach(deepPage, 'desktop-deeplink');
+    await deepPage.goto(deepLinkTarget, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await deepPage.waitForSelector('[data-testid=radar-matrix-grid]', { timeout: 25000 });
+    const deepRadarSelected = await deepPage.getAttribute('#peer-matrix-tab-radar-matrix', 'aria-selected');
+    const launcherVisibleAfterDeepLink = await deepPage.isVisible('[data-testid=peer-study-launcher]');
+    const deepFocalText = (
+      await deepPage.textContent('[data-testid=valuation-percentile-focal-ticker]')
+    )?.trim();
+    if (deepRadarSelected !== 'true' || launcherVisibleAfterDeepLink) {
+      throw new Error(
+        `Deep link failed to restore radar_matrix study: selected=${deepRadarSelected}, launcherVisible=${launcherVisibleAfterDeepLink}`,
+      );
+    }
+    if (secondaryFocal && deepFocalText !== secondaryFocal) {
+      throw new Error(`Expected deep link focal=${secondaryFocal}, got ${deepFocalText}`);
+    }
+
+    await deepPage.click('[data-testid=topbar-home-btn]');
+    await deepPage.waitForSelector('[data-testid=peer-study-launcher]', { timeout: 10000 });
+    const clearedSearch = new URL(deepPage.url()).search;
+    if (clearedSearch !== '') {
+      throw new Error(`Expected returning Home to clear URL query params, got: ${clearedSearch}`);
+    }
+
+    await deepPage.goto(`${BASE_URL}/?view=notes`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await deepPage.waitForSelector('[data-testid=global-notes-hub]', { timeout: 20000 });
+    await deepPage.close();
+
+    console.log('DESKTOP URL DEEP LINKS (TC-36):', {
+      syncedSearch,
+      deepRadarSelected,
+      deepFocalText,
+      clearedSearch,
+      viewNotesRestored: true,
+    });
+
     await dCtx.close();
 
-    // 2. Mobile flow (390x844)
+    // 2. Mobile flow (390x844) + touch-target & focus-visible accessibility audit
     const mCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const mPage = await mCtx.newPage();
     attach(mPage, 'mobile');
+
+    const auditMobileSurface = async (surfaceName, scopeSelector = 'body') => {
+      const result = await mPage.evaluate(({ name, sel }) => {
+        const overflow = document.documentElement.scrollWidth > window.innerWidth + 1;
+        const root = document.querySelector(sel) || document.body;
+        const nodes = root.querySelectorAll('button, select, input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="file"])');
+        const violations = [];
+        for (const el of nodes) {
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) continue;
+          const style = window.getComputedStyle(el);
+          if (style.display === 'none' || style.visibility === 'hidden') continue;
+          if (rect.height < 35.5) {
+            violations.push({
+              tag: el.tagName.toLowerCase(),
+              testId: el.getAttribute('data-testid') || '',
+              label: (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 40),
+              w: Math.round(rect.width),
+              h: Math.round(rect.height),
+            });
+          }
+        }
+        return { name, overflow, violations };
+      }, { name: surfaceName, sel: scopeSelector });
+      if (result.overflow) {
+        throw new Error(`Detected horizontal overflow on mobile surface: ${surfaceName}`);
+      }
+      if (result.violations.length > 0) {
+        throw new Error(
+          `Detected sub-36px mobile touch targets on ${surfaceName}: ${JSON.stringify(result.violations.slice(0, 5))}`,
+        );
+      }
+      return result;
+    };
+
     await mPage.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await mPage.waitForSelector('[data-testid=mobile-bottom-bar]', { timeout: 20000 });
     await mPage.waitForTimeout(2000);
+    await auditMobileSurface('home');
 
-    const overflowHome = await mPage.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth + 1,
-    );
+    // Keyboard Tab produces visible focus-visible ring
+    await mPage.keyboard.press('Tab');
+    const focusVisibleCheck = await mPage.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body) return { hasActive: false, hasRing: false };
+      const st = window.getComputedStyle(el);
+      const hasRing =
+        (st.boxShadow && st.boxShadow !== 'none') ||
+        (st.outlineStyle && st.outlineStyle !== 'none' && parseFloat(st.outlineWidth || '0') > 0);
+      return {
+        hasActive: true,
+        tag: el.tagName.toLowerCase(),
+        hasRing: Boolean(hasRing),
+      };
+    });
+    if (!focusVisibleCheck.hasActive || !focusVisibleCheck.hasRing) {
+      throw new Error(`Expected visible focus ring on Tab: ${JSON.stringify(focusVisibleCheck)}`);
+    }
+
+    // Open Feedback modal from mobile topbar trigger and verify touch targets
+    await mPage.click('[data-testid=topbar-feedback-btn]');
+    await mPage.waitForSelector('[data-testid=community-feedback-modal]', { timeout: 10000 });
+    await auditMobileSurface('feedback-modal', '[data-testid=community-feedback-modal]');
+    await mPage.keyboard.press('Escape');
+    await mPage.waitForSelector('[data-testid=community-feedback-modal]', { state: 'detached', timeout: 5000 });
 
     await mPage.click('[data-testid=mobile-nav-screener]');
     await mPage.waitForSelector('[data-testid=guidance-screener-hub]', { timeout: 15000 });
-    const overflowScreener = await mPage.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth + 1,
-    );
+    await auditMobileSurface('screener-guidance');
+
     await mPage.click('[data-testid=screener-mode-fundamentals]');
     await mPage.waitForSelector('[data-testid=fundamental-screener-view]', { timeout: 10000 });
     await mPage.click('[data-testid=fund-screener-custom-toggle]');
@@ -727,18 +924,15 @@ async function run() {
       await mobileCheckbox.check();
       await mPage.waitForSelector('[data-testid=fund-screener-selection-bar]', { timeout: 10000 });
     }
-    const overflowScreenerFund = await mPage.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth + 1,
-    );
+    await auditMobileSurface('screener-fundamentals');
 
     await mPage.click('[data-testid=mobile-nav-notes]');
     await mPage.waitForSelector('[data-testid=global-notes-hub]', { timeout: 15000 });
-    const overflowNotes = await mPage.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth + 1,
-    );
+    await auditMobileSurface('notes-hub');
 
     await mPage.click('[data-testid=notes-hub-add-stock-btn]');
     await mPage.waitForSelector('[data-testid=notes-hub-stock-picker]', { timeout: 10000 });
+    await auditMobileSurface('notes-hub-picker');
     await mPage
       .locator('[data-testid=notes-hub-stock-picker] button:has(span.font-mono)')
       .first()
@@ -747,31 +941,22 @@ async function run() {
     await mPage.locator('button:has-text("Study")').first().click();
     await mPage.waitForSelector('#comparison', { timeout: 25000 });
     await mPage.waitForTimeout(800);
+    await auditMobileSurface('study-workspace');
 
-    const overflowStudy = await mPage.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth + 1,
-    );
+    await mPage.click('#peer-matrix-tab-radar-matrix');
+    await mPage.waitForSelector('[data-testid=radar-matrix-grid]', { timeout: 10000 });
+    await mPage.waitForTimeout(350);
+    await auditMobileSurface('radar-matrix');
+
     await mPage.click('[data-testid=mobile-nav-notes]');
     await mPage.waitForTimeout(800);
     const thesisTabActive = await mPage.getAttribute('#peer-matrix-tab-thesis', 'aria-selected');
     console.log('MOBILE:', {
-      overflowHome,
-      overflowScreener,
-      overflowScreenerFund,
-      overflowNotes,
-      overflowStudy,
+      focusVisibleCheck,
+      allMobileSurfacesClean: true,
       thesisTabActive,
     });
 
-    if (
-      overflowHome ||
-      overflowScreener ||
-      overflowScreenerFund ||
-      overflowNotes ||
-      overflowStudy
-    ) {
-      throw new Error('Detected horizontal overflow on mobile viewport');
-    }
     if (thesisTabActive !== 'true') {
       throw new Error('Expected mobile Notes button inside study to select Thesis & Memo tab');
     }

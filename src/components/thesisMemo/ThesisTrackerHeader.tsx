@@ -88,7 +88,7 @@ export function ThesisTrackerHeader({
           type="button"
           onClick={onExportCsv}
           data-testid="export-thesis-csv-btn"
-          className="inline-flex items-center gap-1.5 h-8 sm:h-7 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          className="inline-flex items-center gap-1.5 h-9 sm:h-7 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
         >
           {csvExported ? (
             <>
@@ -117,14 +117,14 @@ export function ThesisTrackerHeader({
             data-testid="thesis-tracker-search"
             aria-label="Filter conviction tracker by ticker or note text"
             placeholder="Filter ticker or note text..."
-            className="w-full h-8 sm:h-7 pl-8 pr-7 text-[11px] bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="w-full h-9 sm:h-7 pl-8 pr-9 sm:pr-7 text-[11px] bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           />
           {trackerSearch && (
             <button
               type="button"
               onClick={() => onSearchChange('')}
               aria-label="Clear note filter"
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 sm:p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              className="absolute right-0.5 sm:right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1 sm:p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               <X className="w-3 h-3" aria-hidden="true" />
             </button>
@@ -141,7 +141,7 @@ export function ThesisTrackerHeader({
                 onClick={() => onFilterChange(opt.key)}
                 aria-pressed={active}
                 data-testid={`thesis-filter-${opt.key}`}
-                className={`h-8 sm:h-7 px-2 text-[10px] font-semibold rounded border whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                className={`h-9 sm:h-7 px-2.5 sm:px-2 text-[10px] font-semibold rounded border whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                   active
                     ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-300 dark:border-blue-700'
                     : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'

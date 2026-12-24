@@ -57,6 +57,13 @@ export const SNAPSHOT_BODY_HTML = `
           <div class="radar-leaders" id="radar-leaders"></div>
         </div>
       </div>
+      <div class="card" id="snap-radar-matrix-panel" data-testid="snap-radar-matrix-panel" style="margin-top:16px;">
+        <div style="padding:12px 16px; border-bottom:1px solid #F1F5F9; display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:8px;">
+          <h3 style="margin:0; font-size:14px; font-weight:700;">Multi-Axis Peer Radar Matrix</h3>
+          <span class="mono" style="font-size:11px; color:var(--text-muted);" id="radar-matrix-weights-note">Equal 25% weights across Valuation · Return on Capital · Margin Trends · Guidance Reliability</span>
+        </div>
+        <div class="table-scroll" id="radar-matrix-table-wrap"></div>
+      </div>
     </section>
 
     <!-- Section 3: Management Guidance (Read-Only) -->

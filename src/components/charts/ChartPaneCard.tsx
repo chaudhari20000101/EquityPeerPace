@@ -10,27 +10,15 @@ import type {
   PriceDataSource,
 } from '../../types/financial.ts';
 import {
-  computePeerAxisDomains,
   getMetricDefinition,
   getMetricDerivationNote,
   type AlignedChartRow,
 } from '../../utils/valuation.ts';
-import { computeValuationBandStats } from '../../utils/chartEnhancements.ts';
-import {
-  buildChartEventMarkers,
-  type ChartEventMarker,
-} from '../../utils/valuationScenarios.ts';
-import {
-  MIN_VERTICAL_SPAN,
-  applyVerticalWindowToDomain,
-  computeBaseSharedDomain,
-  getVerticalZoomLevel,
-  isDefaultVerticalWindow,
-  type VerticalWindow,
-} from '../../utils/chartVerticalZoom.ts';
+import type { VerticalWindow } from '../../utils/chartVerticalZoom.ts';
 import { ChartPaneHeader } from './ChartPaneHeader.tsx';
 import { ChartPaneBanners } from './ChartPaneSubParts.tsx';
 import { ChartPanePlotSurface } from './ChartPanePlotSurface.tsx';
+import { computeChartPaneDerived } from './chartPaneDerived.ts';
 
 interface ChartPaneCardProps {
   pane: ChartPaneConfig;
@@ -123,79 +111,42 @@ export const ChartPaneCard = memo(function ChartPaneCard({
   const paneHeightClass =
     pane.metric === 'stock_price' ? 'h-[300px] md:h-[420px]' : 'h-[270px] md:h-[405px]';
 
-  const bandAnchorTicker =
-    activeSoloTicker ??
-    (focalTicker && visibleTickers.includes(focalTicker)
-      ? focalTicker
-      : (visibleTickers[0] ?? null));
-  const valuationBandStats =
-    showValuationBands && !effectiveFairComparison && bandAnchorTicker
-      ? computeValuationBandStats(data, bandAnchorTicker, pane.metric)
-      : null;
-
-  const paneEventMarkers =
-    showEvents && data.length > 0
-      ? buildChartEventMarkers({
-          peers: visiblePeersWithIdx.map(({ peer }) => peer),
-          visibleDates: data,
-          guidanceByTicker,
-          reportingLagDays,
-          focalTicker: activeSoloTicker ?? focalTicker,
-          maxMarkers: 9,
-        })
-      : [];
-  const eventMarkersByDate: Record<string, ChartEventMarker> = {};
-  for (const em of paneEventMarkers) {
-    eventMarkersByDate[em.date] = em;
-  }
-
-  const hasAnyPlottedValue = data.some((row) =>
-    visibleTickers.some((t) => {
-      const v = row[t];
-      return typeof v === 'number' && Number.isFinite(v);
-    }),
-  );
-  const guidedTickerSet = new Set(guidedTickers);
-  const peerDomains = useMultiYAxis
-    ? computePeerAxisDomains(data, visibleTickers, hasGuidanceSeries ? guidedTickers : null)
-    : null;
-
-  const isYZoomed = !isDefaultVerticalWindow(verticalWindow);
-  const yZoomLevel = getVerticalZoomLevel(verticalWindow);
-  const canYZoomIn = verticalWindow.top - verticalWindow.bottom > MIN_VERTICAL_SPAN + 1e-3;
-  const canYPanUp = isYZoomed && verticalWindow.top < 1 - 1e-3;
-  const canYPanDown = isYZoomed && verticalWindow.bottom > 1e-3;
-
-  const baseSharedDomain = !useMultiYAxis
-    ? computeBaseSharedDomain(data, visibleTickers, hasGuidanceSeries ? guidedTickers : null)
-    : null;
-  const zoomedSharedDomain =
-    isYZoomed && baseSharedDomain
-      ? applyVerticalWindowToDomain(baseSharedDomain, verticalWindow)
-      : null;
-  const sharedDomainSpan = zoomedSharedDomain
-    ? zoomedSharedDomain[1] - zoomedSharedDomain[0]
-    : undefined;
-
-  const displayedAxisOrder: string[] = [];
-  if (useMultiYAxis) {
-    if (focalTicker && visibleTickers.includes(focalTicker)) {
-      displayedAxisOrder.push(focalTicker);
-    }
-    for (const ticker of visibleTickers) {
-      if (!displayedAxisOrder.includes(ticker) && displayedAxisOrder.length < 4) {
-        displayedAxisOrder.push(ticker);
-      }
-    }
-  }
-
-  const boundaryYAxisId = useMultiYAxis ? (displayedAxisOrder[0] ?? visibleTickers[0]) : undefined;
-
-  const showBoundaryRef =
-    hasGuidanceSeries &&
-    Boolean(forwardEndMs) &&
-    Boolean(lastHistoricalDate) &&
-    data.some((r) => r.date === lastHistoricalDate);
+  const {
+    valuationBandStats,
+    paneEventMarkers,
+    eventMarkersByDate,
+    hasAnyPlottedValue,
+    guidedTickerSet,
+    peerDomains,
+    isYZoomed,
+    yZoomLevel,
+    canYZoomIn,
+    canYPanUp,
+    canYPanDown,
+    zoomedSharedDomain,
+    sharedDomainSpan,
+    displayedAxisOrder,
+    boundaryYAxisId,
+    showBoundaryRef,
+  } = computeChartPaneDerived({
+    paneMetric: pane.metric,
+    data,
+    hasGuidanceSeries,
+    guidedTickers,
+    visiblePeersWithIdx,
+    visibleTickers,
+    focalTicker,
+    activeSoloTicker,
+    effectiveFairComparison,
+    useMultiYAxis,
+    showValuationBands,
+    showEvents,
+    guidanceByTicker,
+    reportingLagDays,
+    forwardEndMs,
+    lastHistoricalDate,
+    verticalWindow,
+  });
 
   return (
     <div

@@ -18,6 +18,7 @@ import type {
   NewGuidanceEntryInput,
 } from '../GuidanceSection.tsx';
 import type { StockThesisNote, ThesisNotesMap } from '../../utils/researchThesis.ts';
+import type { RadarMatrixPillarWeights } from '../../utils/peerRadarMatrix.ts';
 
 const MultiPaneCharts = lazy(() =>
   import('../MultiPaneCharts.tsx').then((m) => ({ default: m.MultiPaneCharts })),
@@ -84,7 +85,10 @@ interface ActiveStudyWorkspaceProps {
   notesSyncStatus: 'local' | 'syncing' | 'synced' | 'error';
   onUpdateThesisNote: (ticker: string, patch: Partial<StockThesisNote>) => void;
   onClearThesisNote: (ticker: string) => void;
+  radarWeights: RadarMatrixPillarWeights;
+  onChangeRadarWeights: (next: RadarMatrixPillarWeights) => void;
   requestedPeerMatrixTab: { tab: PeerMatrixTab; nonce: number } | null;
+  onActivePeerMatrixTabChange?: (tab: PeerMatrixTab) => void;
   onFetchGuidance: (peer: CompanyPeerData, refresh?: boolean) => void;
   onAddGuidanceEntry: (peer: CompanyPeerData, input: NewGuidanceEntryInput) => void;
   onDeleteGuidanceEntry: (ticker: string, entryId: string) => void;
@@ -146,7 +150,10 @@ export function ActiveStudyWorkspace({
   notesSyncStatus,
   onUpdateThesisNote,
   onClearThesisNote,
+  radarWeights,
+  onChangeRadarWeights,
   requestedPeerMatrixTab,
+  onActivePeerMatrixTabChange,
   onFetchGuidance,
   onAddGuidanceEntry,
   onDeleteGuidanceEntry,
@@ -223,7 +230,10 @@ export function ActiveStudyWorkspace({
             notesSyncStatus={notesSyncStatus}
             onUpdateThesisNote={onUpdateThesisNote}
             onClearThesisNote={onClearThesisNote}
+            radarWeights={radarWeights}
+            onChangeRadarWeights={onChangeRadarWeights}
             requestedTab={requestedPeerMatrixTab}
+            onActiveTabChange={onActivePeerMatrixTabChange}
             isCollapsed={Boolean(collapsedSections.comparison)}
             onToggleCollapse={() => onToggleSectionCollapse('comparison')}
           />

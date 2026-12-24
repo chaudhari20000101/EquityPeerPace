@@ -7,20 +7,14 @@ import type {
   PeerFetchProgressState,
   SavedPeerList,
 } from '../types/financial.ts';
-import {
-  saveActiveTickersToLocalDb,
-  savePeerListToLocalDb,
-  sortSavedPeerLists,
-} from '../utils/localWorkspaceDb.ts';
-import {
-  getSummaryOnlyTickers,
-  isFullCachedPeer,
-} from '../utils/stockSummaryHydration.ts';
+import { saveActiveTickersToLocalDb } from '../utils/localWorkspaceDb.ts';
 import {
   IDLE_PROGRESS_STATE,
   orderPeersByTickers,
   parseRawTickerInput,
 } from '../utils/appWorkspaceHelpers.ts';
+import { useBasketPeerListUpserts } from './useBasketPeerListUpserts.ts';
+import { useStudyListOpener } from './useStudyListOpener.ts';
 
 interface UseAppBasketActionsParams {
   tickers: string[];
@@ -196,92 +190,32 @@ export function useAppBasketActions({
     setFetchProgress(IDLE_PROGRESS_STATE);
   };
 
-  const handleOpenStudyList = (params: {
-    tickers: string[];
-    listId?: string | null;
-    label?: string | null;
-    mode: 'cached-only' | 'fetch-missing';
-  }) => {
-    const targetTickers = Array.from(new Set(params.tickers));
-    if (targetTickers.length === 0) return;
-
-    const matchedListName =
-      params.label ??
-      (params.listId
-        ? effectivePeerLists.find((l) => l.id === params.listId)?.name ??
-          publicPeerLists.find((l) => l.id === params.listId)?.name ??
-          null
-        : null);
-    handleRecordRecentStudy({
-      tickers: targetTickers,
-      label: matchedListName,
-      listId: params.listId ?? null,
-    });
-
-    setValidationError(null);
-    setPeerImportNotice(null);
-    setFetchErrors([]);
-    setHiddenTickers(new Set());
-    setSoloTicker(null);
-    setActiveListId(params.listId ?? null);
-    setTickers(targetTickers);
-    setIsNotesHubOpen(false);
-    setIsScreenerOpen(false);
-    setIsLauncherOpen(false);
-    void saveActiveTickersToLocalDb(targetTickers);
-
-    if (params.mode === 'cached-only') {
-      abortControllerRef.current?.abort();
-      const reqId = ++activeRequestIdRef.current;
-      setFetchProgress(IDLE_PROGRESS_STATE);
-
-      const summaryTickers = getSummaryOnlyTickers(targetTickers, localCacheByTickerRef.current);
-      if (summaryTickers.length === 0) {
-        setIsLoadingPeers(false);
-        const cachedPeers = orderPeersByTickers(
-          targetTickers
-            .map((t) => localCacheByTickerRef.current[t])
-            .filter((p): p is CompanyPeerData => isFullCachedPeer(p)),
-          targetTickers,
-        );
-        peersRef.current = cachedPeers;
-        setPeers(cachedPeers);
-        setFocalTicker(cachedPeers[0]?.ticker ?? targetTickers[0] ?? null);
-        void hydrateGuidanceForTickers(targetTickers);
-        return;
-      }
-
-      const controller = new AbortController();
-      abortControllerRef.current = controller;
-      setIsLoadingPeers(true);
-      void (async () => {
-        try {
-          await Promise.all([
-            hydrateFullStocksFromServer(summaryTickers, controller.signal),
-            hydrateGuidanceForTickers(targetTickers, controller.signal),
-          ]);
-          if (reqId !== activeRequestIdRef.current) return;
-          const hydratedPeers = orderPeersByTickers(
-            targetTickers
-              .map((t) => localCacheByTickerRef.current[t])
-              .filter((p): p is CompanyPeerData => isFullCachedPeer(p)),
-            targetTickers,
-          );
-          peersRef.current = hydratedPeers;
-          setPeers(hydratedPeers);
-          setFocalTicker(hydratedPeers[0]?.ticker ?? targetTickers[0] ?? null);
-        } finally {
-          if (reqId === activeRequestIdRef.current) {
-            setIsLoadingPeers(false);
-          }
-        }
-      })();
-      return;
-    }
-
-    setFocalTicker(targetTickers[0] ?? null);
-    void loadPeers(targetTickers);
-  };
+  const { handleOpenStudyList } = useStudyListOpener({
+    effectivePeerLists,
+    publicPeerLists,
+    activeRequestIdRef,
+    abortControllerRef,
+    peersRef,
+    localCacheByTickerRef,
+    setTickers,
+    setPeers,
+    setActiveListId,
+    setFocalTicker,
+    setSoloTicker,
+    setHiddenTickers,
+    setFetchErrors,
+    setValidationError,
+    setPeerImportNotice,
+    setIsLoadingPeers,
+    setFetchProgress,
+    setIsLauncherOpen,
+    setIsNotesHubOpen,
+    setIsScreenerOpen,
+    loadPeers,
+    hydrateFullStocksFromServer,
+    hydrateGuidanceForTickers,
+    handleRecordRecentStudy,
+  });
 
   const handleFetchMissingTickers = (missingTickers: string[]) => {
     if (missingTickers.length === 0) return;
@@ -289,83 +223,14 @@ export function useAppBasketActions({
     void loadPeers(tickers, { refresh: false, onlyTickers: missingTickers });
   };
 
-  const upsertLocalOnlyPeerList = (list: SavedPeerList, noticeMessage?: string): SavedPeerList => {
-    const normalized: SavedPeerList = {
-      ...list,
-      visibility: list.visibility ?? 'public',
-      source: 'local',
-    };
-    setSavedPeerLists((prev) => {
-      const next = sortSavedPeerLists([
-        ...prev.filter((item) => item.id !== normalized.id),
-        normalized,
-      ]);
-      setLocalCacheStatus((status) => ({
-        ...status,
-        savedListCount: next.length,
-        lastSavedAt: normalized.updatedAt,
-      }));
-      return next;
-    });
-    void savePeerListToLocalDb(normalized);
-    if (noticeMessage) {
-      setPeerImportNotice({ kind: 'success', message: noticeMessage });
-    }
-    return normalized;
-  };
-
-  const upsertAdminPeerList = (list: SavedPeerList, noticeMessage?: string): SavedPeerList => {
-    const normalized: SavedPeerList = {
-      ...list,
-      visibility: list.visibility ?? 'public',
-      ownerLabel: list.ownerLabel || 'Admin',
-      source: 'admin',
-    };
-    setSavedPeerLists((prev) => {
-      const next = sortSavedPeerLists([
-        ...prev.filter((item) => item.id !== normalized.id),
-        normalized,
-      ]);
-      setLocalCacheStatus((status) => ({
-        ...status,
-        savedListCount: next.length,
-        lastSavedAt: normalized.updatedAt,
-      }));
-      return next;
-    });
-
-    void resolveActiveAdminToken().then(async (token) => {
-      if (!token) {
-        setValidationError('Admin sign-in is required to save changes to Admin peer lists.');
-        return;
-      }
-      try {
-        const res = await fetch('/api/peer-lists', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify(normalized),
-        });
-        if (!res.ok) {
-          const data = (await res.json().catch(() => ({}))) as { error?: string };
-          setValidationError(
-            data.error || 'Admin authorization is required to modify shared Admin peer lists.',
-          );
-          return;
-        }
-        await refreshAdminStatusFromServer(token);
-      } catch {
-        setValidationError('Unable to reach server to save Admin peer list.');
-      }
-    });
-
-    if (noticeMessage) {
-      setPeerImportNotice({ kind: 'success', message: noticeMessage });
-    }
-    return normalized;
-  };
+  const { upsertLocalOnlyPeerList, upsertAdminPeerList } = useBasketPeerListUpserts({
+    setSavedPeerLists,
+    setLocalCacheStatus,
+    setPeerImportNotice,
+    setValidationError,
+    resolveActiveAdminToken,
+    refreshAdminStatusFromServer,
+  });
 
   const handleOpenTickerFromNotesHub = (ticker: string) => {
     setIsNotesHubOpen(false);

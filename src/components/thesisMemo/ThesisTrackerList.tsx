@@ -123,7 +123,7 @@ export const ThesisTrackerList = memo(function ThesisTrackerList({
                   <button
                     type="button"
                     onClick={onResetFilters}
-                    className="text-blue-700 dark:text-blue-400 font-semibold hover:underline cursor-pointer"
+                    className="inline-flex items-center min-h-[36px] sm:min-h-0 px-2 sm:px-0 text-blue-700 dark:text-blue-400 font-semibold hover:underline rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                   >
                     Show all
                   </button>
@@ -260,7 +260,7 @@ export const ThesisTrackerList = memo(function ThesisTrackerList({
                         disabled={exportingPdfTicker === peer.ticker}
                         aria-label={`Export ${peer.ticker} Research Memo PDF`}
                         title={`Export ${peer.ticker} Research Memo PDF`}
-                        className="inline-flex items-center gap-1 h-7 sm:h-6 px-2 text-[10px] font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-60 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                        className="inline-flex items-center gap-1 h-9 sm:h-6 px-2.5 sm:px-2 text-[10px] font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-60 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                       >
                         {exportingPdfTicker === peer.ticker ? (
                           <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />

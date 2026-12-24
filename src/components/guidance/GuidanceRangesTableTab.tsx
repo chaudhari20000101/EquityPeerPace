@@ -87,7 +87,7 @@ export const GuidanceRangesTableTab = memo(function GuidanceRangesTableTab({
                   data-testid={`basis-filter-${opt.key}`}
                   aria-pressed={basisFilter === opt.key}
                   onClick={() => onBasisFilterChange(opt.key)}
-                  className={`px-2.5 py-1 text-[11px] font-semibold rounded transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[36px] sm:min-h-0 px-2.5 py-1 text-[11px] font-semibold rounded transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                     basisFilter === opt.key
                       ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -271,7 +271,7 @@ export const GuidanceRangesTableTab = memo(function GuidanceRangesTableTab({
                             type="button"
                             data-testid={`open-trail-${entry.periodLabel}`}
                             onClick={() => onOpenGuidanceTrail(activePeer.ticker, entry.id)}
-                            className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/60 rounded transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 px-2.5 sm:px-2 py-1 text-xs font-semibold text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/60 rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                           >
                             <History className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>Trail</span>
@@ -280,7 +280,7 @@ export const GuidanceRangesTableTab = memo(function GuidanceRangesTableTab({
                             type="button"
                             onClick={() => onDeleteGuidanceEntry(activePeer.ticker, entry.id)}
                             aria-label={`Delete ${entry.periodLabel} ${entry.metric} guidance`}
-                            className="p-1 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 rounded transition-colors cursor-pointer"
+                            className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
                           >
                             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>

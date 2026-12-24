@@ -65,7 +65,7 @@ export function ScenarioTableRow({
           <button
             type="button"
             onClick={() => onFocusPeer(r.ticker)}
-            className="inline-flex items-center gap-1.5 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 rounded"
+            className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 rounded px-1 -mx-1"
           >
             <span
               className="w-2 h-2 rounded-xs shrink-0"
@@ -81,7 +81,7 @@ export function ScenarioTableRow({
               onClick={() => onResetPeer(r.ticker)}
               title={`Reset ${r.ticker} assumptions`}
               aria-label={`Reset ${r.ticker} assumptions`}
-              className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 rounded p-0.5"
+              className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 rounded p-0.5"
             >
               <RotateCcw className="w-3 h-3" aria-hidden="true" />
             </button>
@@ -138,7 +138,7 @@ export function ScenarioTableRow({
                 value={sc.growthPct}
                 onChange={(e) => onUpdateField(r.ticker, gField, e.target.value)}
                 title={`${tier} earnings growth %`}
-                className="w-[52px] h-7 sm:h-6 px-1 text-right font-mono text-[11px] tabular-nums bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="w-[52px] h-9 sm:h-6 px-1 text-right font-mono text-[11px] tabular-nums bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               />
               <span className="text-[10px] text-slate-400">%</span>
               <label className="sr-only" htmlFor={`${r.ticker}-${tier}-m`}>
@@ -152,7 +152,7 @@ export function ScenarioTableRow({
                 value={sc.targetMultiple}
                 onChange={(e) => onUpdateField(r.ticker, mField, e.target.value)}
                 title={`${tier} exit ${mode === 'pe' ? 'P/E' : 'EV/EBITDA'} multiple`}
-                className="w-[50px] h-7 sm:h-6 px-1 text-right font-mono text-[11px] tabular-nums bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="w-[50px] h-9 sm:h-6 px-1 text-right font-mono text-[11px] tabular-nums bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               />
               <span className="text-[10px] text-slate-400">x</span>
             </div>

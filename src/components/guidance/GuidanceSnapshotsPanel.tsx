@@ -68,7 +68,7 @@ export function GuidanceSnapshotsPanel({
                   type="button"
                   onClick={() => onRestoreSnapshot(ticker, snap.id)}
                   data-testid={`restore-snapshot-${snap.id}`}
-                  className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 rounded cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1 h-9 sm:h-7 px-2.5 text-[11px] font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 rounded cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                 >
                   <History className="w-3 h-3" aria-hidden="true" />
                   <span>{isAdmin ? 'Restore AI Snapshot' : 'Admin Restore'}</span>

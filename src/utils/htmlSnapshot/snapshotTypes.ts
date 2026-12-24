@@ -19,6 +19,10 @@ import type {
   ScreenerTopRatios,
   TimeframeRange,
 } from '../../types/financial.ts';
+import type {
+  PeerRadarMatrixResult,
+  RadarMatrixPillarWeights,
+} from '../peerRadarMatrix.ts';
 
 export interface ReadOnlySnapshotInput {
   peers: CompanyPeerData[];
@@ -33,6 +37,7 @@ export interface ReadOnlySnapshotInput {
   showGuidanceOverlay: boolean;
   guidanceByTicker: Record<string, ManagementGuidance>;
   customMetrics?: CustomFormulaMetric[];
+  radarWeights?: Partial<RadarMatrixPillarWeights> | null;
   exportedAt?: string;
 }
 
@@ -137,6 +142,7 @@ export interface ReadOnlySnapshotPayload {
   panes: SnapshotPanePayload[];
   peers: SnapshotPeerSummary[];
   radar: PeerRadarChartData;
+  radarMatrix: PeerRadarMatrixResult;
   guidanceByTicker: Record<string, SnapshotPeerGuidancePayload>;
   financialsByTicker: Record<string, SnapshotPeerFinancialsPayload>;
 }

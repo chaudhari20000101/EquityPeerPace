@@ -58,7 +58,7 @@ export function GuidanceAttributionFields({
             value={asOfQuarter}
             onChange={(e) => onAsOfQuarterChange(e.target.value)}
             placeholder="e.g. Q1 FY26"
-            className="w-full h-8 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="w-full h-9 sm:h-8 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
           />
         </div>
 
@@ -71,7 +71,7 @@ export function GuidanceAttributionFields({
             type="date"
             value={reportedDate}
             onChange={(e) => onReportedDateChange(e.target.value)}
-            className="w-full h-8 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="w-full h-9 sm:h-8 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
           />
         </div>
 
@@ -85,7 +85,7 @@ export function GuidanceAttributionFields({
             value={speakerName}
             onChange={(e) => onSpeakerNameChange(e.target.value)}
             placeholder="e.g. P. Venkatesalu"
-            className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="w-full h-9 sm:h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
           />
         </div>
 
@@ -99,7 +99,7 @@ export function GuidanceAttributionFields({
             value={speakerDesignation}
             onChange={(e) => onSpeakerDesignationChange(e.target.value)}
             placeholder="e.g. MD & CEO / CFO"
-            className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="w-full h-9 sm:h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
           />
         </div>
 
@@ -111,7 +111,7 @@ export function GuidanceAttributionFields({
             id="guid-src-type"
             value={sourceType}
             onChange={(e) => onSourceTypeChange(e.target.value as GuidanceSourceType)}
-            className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="w-full h-9 sm:h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
           >
             {SOURCE_TYPE_OPTIONS.map((st) => (
               <option key={st} value={st}>
@@ -131,7 +131,7 @@ export function GuidanceAttributionFields({
             value={sourceUrl}
             onChange={(e) => onSourceUrlChange(e.target.value)}
             placeholder="https://..."
-            className="w-full h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="w-full h-9 sm:h-8 px-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
           />
         </div>
       </div>
@@ -147,7 +147,7 @@ export function GuidanceAttributionFields({
             value={sourceTitle}
             onChange={(e) => onSourceTitleChange(e.target.value)}
             placeholder="e.g. Q1 FY26 Earnings Call Transcript / Annual Report"
-            className="w-full h-8 px-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="w-full h-9 sm:h-8 px-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
           />
         </div>
         <div>
@@ -160,7 +160,7 @@ export function GuidanceAttributionFields({
             value={quote}
             onChange={(e) => onQuoteChange(e.target.value)}
             placeholder="Exact statement from concall, presentation, report, or exchange filing..."
-            className="w-full h-8 px-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="w-full h-9 sm:h-8 px-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
           />
         </div>
       </div>
@@ -176,7 +176,7 @@ export function GuidanceAttributionFields({
               return (
                 <label
                   key={drv.id}
-                  className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 text-xs text-slate-700 dark:text-slate-300 cursor-pointer"
                 >
                   <input
                     type="checkbox"

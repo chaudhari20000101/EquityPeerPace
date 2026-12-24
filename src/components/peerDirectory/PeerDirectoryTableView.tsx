@@ -82,7 +82,7 @@ export function PeerDirectoryTableView({
                 type="button"
                 onClick={() => onTableColumnSort('name')}
                 data-testid="sort-col-name"
-                className={`inline-flex items-center gap-1 py-0.5 rounded hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                className={`inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 py-0.5 rounded hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                   getTableColumnSortDirection(sortBy, 'name')
                     ? 'text-blue-700 dark:text-blue-400'
                     : ''
@@ -97,7 +97,7 @@ export function PeerDirectoryTableView({
                 type="button"
                 onClick={() => onTableColumnSort('tickers')}
                 data-testid="sort-col-tickers"
-                className={`inline-flex items-center gap-1 py-0.5 rounded hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                className={`inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 py-0.5 rounded hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                   getTableColumnSortDirection(sortBy, 'tickers')
                     ? 'text-blue-700 dark:text-blue-400'
                     : ''
@@ -116,7 +116,7 @@ export function PeerDirectoryTableView({
                 type="button"
                 onClick={() => onTableColumnSort('cache')}
                 data-testid="sort-col-cache"
-                className={`inline-flex items-center justify-end gap-1 py-0.5 rounded hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                className={`inline-flex items-center justify-end gap-1 min-h-[36px] sm:min-h-0 py-0.5 rounded hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                   getTableColumnSortDirection(sortBy, 'cache')
                     ? 'text-blue-700 dark:text-blue-400'
                     : ''
@@ -135,7 +135,7 @@ export function PeerDirectoryTableView({
                 type="button"
                 onClick={() => onTableColumnSort('updated')}
                 data-testid="sort-col-updated"
-                className={`inline-flex items-center justify-end gap-1 py-0.5 rounded hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                className={`inline-flex items-center justify-end gap-1 min-h-[36px] sm:min-h-0 py-0.5 rounded hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                   getTableColumnSortDirection(sortBy, 'updated')
                     ? 'text-blue-700 dark:text-blue-400'
                     : ''

@@ -39,11 +39,11 @@ export function PeerDirectoryEmptyState({
             or save a starter template below.
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onOpenScreenerMarket}
-            className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 h-9 sm:h-8 px-3 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
           >
             <Compass className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Browse Screener Market</span>
@@ -52,7 +52,7 @@ export function PeerDirectoryEmptyState({
             <button
               type="button"
               onClick={onCreatePeerListClick}
-              className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 h-9 sm:h-8 px-3 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Create Manually</span>
@@ -81,7 +81,7 @@ export function PeerDirectoryEmptyState({
         <button
           type="button"
           onClick={onSignInWithGoogle}
-          className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md cursor-pointer shrink-0 whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 h-9 sm:h-8 px-3 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
         >
           <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Sign in to Publish</span>

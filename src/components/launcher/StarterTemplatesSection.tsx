@@ -85,7 +85,7 @@ export function StarterTemplatesSection({
                 </p>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {missingCount === 0 ? (
                   <button
                     type="button"
@@ -97,9 +97,9 @@ export function StarterTemplatesSection({
                         mode: 'cached-only',
                       })
                     }
-                    className="flex-1 inline-flex items-center justify-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 rounded cursor-pointer"
+                    className="flex-1 inline-flex items-center justify-center gap-1 min-h-[36px] sm:min-h-0 sm:h-7 px-2.5 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
                   >
-                    <Play className="w-3 h-3" />
+                    <Play className="w-3 h-3" aria-hidden="true" />
                     <span>Open</span>
                   </button>
                 ) : isAdminAuthenticated ? (
@@ -122,9 +122,9 @@ export function StarterTemplatesSection({
                         });
                       }
                     }}
-                    className="flex-1 inline-flex items-center justify-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 rounded cursor-pointer disabled:cursor-not-allowed"
+                    className="flex-1 inline-flex items-center justify-center gap-1 min-h-[36px] sm:min-h-0 sm:h-7 px-2.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 rounded cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
                   >
-                    <DownloadCloud className="w-3 h-3" />
+                    <DownloadCloud className="w-3 h-3" aria-hidden="true" />
                     <span>Fetch</span>
                   </button>
                 ) : cachedCount > 0 ? (
@@ -139,9 +139,9 @@ export function StarterTemplatesSection({
                           mode: 'cached-only',
                         })
                       }
-                      className="flex-1 inline-flex items-center justify-center gap-1 h-7 px-2 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded cursor-pointer"
+                      className="flex-1 inline-flex items-center justify-center gap-1 min-h-[36px] sm:min-h-0 sm:h-7 px-2 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
                     >
-                      <Play className="w-3 h-3" />
+                      <Play className="w-3 h-3" aria-hidden="true" />
                       <span>Open ({cachedCount})</span>
                     </button>
                     {onRequestStockFetch && (
@@ -152,9 +152,9 @@ export function StarterTemplatesSection({
                           onRequestStockFetch(firstMissing);
                         }}
                         title="Sign in to request Admin fetch for missing stocks in this template"
-                        className="inline-flex items-center justify-center gap-1 h-7 px-2 text-[11px] font-medium text-blue-800 dark:text-blue-200 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-950 rounded cursor-pointer"
+                        className="inline-flex items-center justify-center gap-1 min-h-[36px] sm:min-h-0 sm:h-7 px-2 text-[11px] font-medium text-blue-800 dark:text-blue-200 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-950 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
                       >
-                        <MessageSquarePlus className="w-3 h-3" />
+                        <MessageSquarePlus className="w-3 h-3" aria-hidden="true" />
                         <span>Request</span>
                       </button>
                     )}
@@ -175,9 +175,9 @@ export function StarterTemplatesSection({
                       }
                     }}
                     title="Request Admin to fetch these stocks (sign-in required)"
-                    className="flex-1 inline-flex items-center justify-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded cursor-pointer"
+                    className="flex-1 inline-flex items-center justify-center gap-1 min-h-[36px] sm:min-h-0 sm:h-7 px-2.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
                   >
-                    <MessageSquarePlus className="w-3 h-3" />
+                    <MessageSquarePlus className="w-3 h-3" aria-hidden="true" />
                     <span>Request Fetch</span>
                   </button>
                 )}
@@ -197,7 +197,7 @@ export function StarterTemplatesSection({
                       ? 'Already in your Saved Peer Lists'
                       : 'Save to your Peer Lists without fetching'
                   }
-                  className="h-7 px-2.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 rounded cursor-pointer disabled:cursor-not-allowed"
+                  className="min-h-[36px] sm:min-h-0 sm:h-7 px-2.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 rounded cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
                 >
                   {alreadySaved ? 'Saved' : 'Save List'}
                 </button>

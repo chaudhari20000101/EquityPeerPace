@@ -35,7 +35,7 @@ export const NotesHubRowsList = memo(function NotesHubRowsList({
           <button
             type="button"
             onClick={onResetFilters}
-            className="text-blue-700 dark:text-blue-400 font-semibold hover:underline cursor-pointer"
+            className="inline-flex items-center min-h-[36px] sm:min-h-0 px-2 sm:px-0 text-blue-700 dark:text-blue-400 font-semibold hover:underline rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             Reset filters
           </button>
@@ -54,7 +54,7 @@ export const NotesHubRowsList = memo(function NotesHubRowsList({
                   aria-pressed={isSelected}
                   onClick={() => onSelectRow(row.ticker)}
                   onKeyDown={(e) => handleRowKeyDown(e, row.ticker)}
-                  className={`p-3.5 space-y-2 cursor-pointer focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-600 ${
+                  className={`p-3.5 space-y-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 ${
                     isSelected
                       ? 'bg-blue-50/55 dark:bg-blue-950/35 border-l-2 border-l-blue-600'
                       : ''
@@ -163,7 +163,7 @@ export const NotesHubRowsList = memo(function NotesHubRowsList({
                       aria-selected={isSelected}
                       onClick={() => onSelectRow(row.ticker)}
                       onKeyDown={(e) => handleRowKeyDown(e, row.ticker)}
-                      className={`cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-600 ${
+                      className={`cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 ${
                         isSelected
                           ? 'bg-blue-50/55 dark:bg-blue-950/35'
                           : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'
@@ -274,7 +274,7 @@ export const NotesHubRowsList = memo(function NotesHubRowsList({
                           }}
                           title={`Open ${row.ticker} in full study workspace`}
                           aria-label={`Open ${row.ticker} in full study workspace`}
-                          className="inline-flex items-center gap-1 h-6 px-2 text-[10px] font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/60 rounded cursor-pointer"
+                          className="inline-flex items-center gap-1 h-7 sm:h-6 px-2 text-[10px] font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/60 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                         >
                           <ExternalLink className="w-3 h-3" aria-hidden="true" />
                           <span>Study</span>

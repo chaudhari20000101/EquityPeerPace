@@ -1,13 +1,14 @@
-import { type ChangeEvent, type FormEvent, type RefObject } from 'react';
-import { Database, Download, EyeOff, FolderOpen, Globe, Share2 } from 'lucide-react';
+import { useEffect, useRef, useState, type ChangeEvent, type RefObject } from 'react';
+import { Check, Database, Download, FolderOpen, Link2, Share2 } from 'lucide-react';
 import type {
   AdminAuthStatus,
   CompanyPeerData,
   LocalCacheStatusSummary,
-  PeerListVisibility,
   SavedPeerList,
 } from '../../types/financial.ts';
 import { formatLocalSaveTimestamp } from '../../utils/localWorkspaceDb.ts';
+
+export { SaveBasketListForm } from './SaveBasketListForm.tsx';
 
 interface BasketWorkspaceActionsProps {
   peers: CompanyPeerData[];
@@ -34,6 +35,53 @@ export function BasketWorkspaceActions({
   onLoadWorkspaceJson,
   onExportHtmlSnapshot,
 }: BasketWorkspaceActionsProps) {
+  const [copiedLink, setCopiedLink] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopyStudyLink = async () => {
+    const shareUrl = window.location.href;
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = shareUrl;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+      } catch {
+        copied = false;
+      }
+    }
+    setCopiedLink(true);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedLink(false);
+      copyTimerRef.current = null;
+    }, 2200);
+  };
+
   const handleWorkspaceFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -77,7 +125,7 @@ export function BasketWorkspaceActions({
           onClick={onSyncLocalToDb}
           data-testid="sync-local-to-db-btn"
           title="Copy existing browser-cached stocks & peer lists into the shared Turso/SQLite database without re-fetching from Screener"
-          className="inline-flex items-center gap-1 h-8 sm:h-7 px-2.5 text-xs font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-950 rounded-md whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600"
+          className="inline-flex items-center gap-1 h-9 sm:h-7 px-2.5 text-xs font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-950 rounded-md whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600"
         >
           <Database className="w-3 h-3" aria-hidden="true" />
           <span>Sync Local ({unsyncedLocalCount}) → DB</span>
@@ -94,7 +142,7 @@ export function BasketWorkspaceActions({
           }
           data-testid="save-workspace-json-btn"
           title="Save all locally cached stocks, saved peer lists, active basket, and guidance to a portable .json workspace file"
-          className="inline-flex items-center gap-1 h-8 sm:h-7 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
+          className="inline-flex items-center gap-1 h-9 sm:h-7 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
         >
           <Download className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Save JSON</span>
@@ -104,7 +152,7 @@ export function BasketWorkspaceActions({
           onClick={() => workspaceFileInputRef.current?.click()}
           data-testid="load-workspace-json-btn"
           title="Load a saved EquityPeerPace .json workspace file into local browser storage"
-          className="inline-flex items-center gap-1 h-8 sm:h-7 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
+          className="inline-flex items-center gap-1 h-9 sm:h-7 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
         >
           <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Load JSON</span>
@@ -120,113 +168,43 @@ export function BasketWorkspaceActions({
         />
       </div>
       {peers.length > 0 && (
-        <button
-          type="button"
-          onClick={onExportHtmlSnapshot}
-          data-testid="share-html-snapshot-btn"
-          title="Download a self-contained read-only interactive HTML report of the current basket, charts, guidance, and financials"
-          className="inline-flex items-center gap-1 h-8 sm:h-7 px-2.5 text-xs font-semibold text-blue-800 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/60 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-        >
-          <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Share HTML</span>
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={() => void handleCopyStudyLink()}
+            data-testid="copy-study-link-btn"
+            aria-label={copiedLink ? 'Study link copied to clipboard' : 'Copy shareable study link'}
+            title="Copy deep link to this peer basket, focused stock, and active Peer Matrix tab"
+            className={`inline-flex items-center gap-1 h-9 sm:h-7 px-2.5 text-xs font-semibold border rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 ${
+              copiedLink
+                ? 'text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700'
+                : 'text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+            }`}
+          >
+            {copiedLink ? (
+              <>
+                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Copy Link</span>
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onExportHtmlSnapshot}
+            data-testid="share-html-snapshot-btn"
+            title="Download a self-contained read-only interactive HTML report of the current basket, charts, guidance, and financials"
+            className="inline-flex items-center gap-1 h-9 sm:h-7 px-2.5 text-xs font-semibold text-blue-800 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/60 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          >
+            <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Share HTML</span>
+          </button>
+        </>
       )}
     </div>
-  );
-}
-
-interface SaveBasketListFormProps {
-  tickerCount: number;
-  name: string;
-  sector: string;
-  visibility: PeerListVisibility;
-  onNameChange: (val: string) => void;
-  onSectorChange: (val: string) => void;
-  onVisibilityChange: (val: PeerListVisibility) => void;
-  onSubmit: (e: FormEvent) => void;
-  onCancel: () => void;
-}
-
-export function SaveBasketListForm({
-  tickerCount,
-  name,
-  sector,
-  visibility,
-  onNameChange,
-  onSectorChange,
-  onVisibilityChange,
-  onSubmit,
-  onCancel,
-}: SaveBasketListFormProps) {
-  return (
-    <form
-      onSubmit={onSubmit}
-      className="flex flex-wrap items-center gap-2 px-3 py-2.5 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-md text-xs"
-    >
-      <span className="font-semibold text-slate-700 dark:text-slate-200">
-        Save {tickerCount} tickers as Peer List:
-      </span>
-      <input
-        type="text"
-        value={name}
-        onChange={(e) => onNameChange(e.target.value)}
-        placeholder="List name (e.g. Value Retail Core)"
-        required
-        className="h-9 sm:h-8 w-full sm:w-56 px-2.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
-      />
-      <input
-        type="text"
-        value={sector}
-        onChange={(e) => onSectorChange(e.target.value)}
-        placeholder="Optional sector tag"
-        className="h-9 sm:h-8 w-full sm:w-44 px-2.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
-      />
-      <div
-        className="inline-flex items-center rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden"
-        role="group"
-        aria-label="Peer list visibility"
-      >
-        <button
-          type="button"
-          aria-pressed={visibility === 'public'}
-          onClick={() => onVisibilityChange('public')}
-          className={`inline-flex items-center gap-1 h-9 sm:h-8 px-2.5 text-[11px] font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 ${
-            visibility === 'public'
-              ? 'bg-blue-700 text-white'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          <Globe className="w-3 h-3" aria-hidden="true" />
-          <span>Public</span>
-        </button>
-        <button
-          type="button"
-          aria-pressed={visibility === 'private'}
-          onClick={() => onVisibilityChange('private')}
-          className={`inline-flex items-center gap-1 h-9 sm:h-8 px-2.5 text-[11px] font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 ${
-            visibility === 'private'
-              ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          <EyeOff className="w-3 h-3" aria-hidden="true" />
-          <span>Private</span>
-        </button>
-      </div>
-      <button
-        type="submit"
-        disabled={!name.trim()}
-        className="h-9 sm:h-8 px-3 font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1"
-      >
-        Save to DB
-      </button>
-      <button
-        type="button"
-        onClick={onCancel}
-        className="h-9 sm:h-8 px-2 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-      >
-        Cancel
-      </button>
-    </form>
   );
 }

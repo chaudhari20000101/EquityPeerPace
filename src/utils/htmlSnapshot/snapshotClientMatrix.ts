@@ -174,6 +174,85 @@ export const SNAPSHOT_CLIENT_MATRIX_JS = `
         row.appendChild(valWrap);
         leaders.appendChild(row);
       });
+
+      renderRadarMatrixSnapshotSummary();
+    }
+
+    function renderRadarMatrixSnapshotSummary() {
+      var rmWrap = document.getElementById('radar-matrix-table-wrap');
+      if (!rmWrap) return;
+      clear(rmWrap);
+      var rm = DATA.radarMatrix;
+      var rmNote = document.getElementById('radar-matrix-weights-note');
+      if (rmNote && rm && rm.normalizedWeightShares) {
+        var ws = rm.normalizedWeightShares;
+        var isEqual = ws.valuation === 25 && ws.capital_return === 25 && ws.margin_trend === 25 && ws.guidance === 25;
+        rmNote.textContent = isEqual
+          ? 'Equal 25% weights across Valuation · Return on Capital · Margin Trends · Guidance Reliability'
+          : 'Composite weights: Val ' + ws.valuation + '% · RoCE ' + ws.capital_return + '% · Margin ' + ws.margin_trend + '% · Guid ' + ws.guidance + '%';
+      }
+      if (!rm || !Array.isArray(rm.rows) || rm.rows.length === 0) {
+        rmWrap.appendChild(el('div', { className: 'chart-empty' }, 'No multi-axis radar matrix summary available.'));
+        return;
+      }
+
+      var rows = rm.rows.slice().sort(function (a, b) {
+        if (a.compositeScore === null && b.compositeScore === null) return a.ticker.localeCompare(b.ticker);
+        if (a.compositeScore === null) return 1;
+        if (b.compositeScore === null) return -1;
+        return b.compositeScore - a.compositeScore;
+      });
+
+      var tbl = el('table', { className: 'data-table' });
+      var thead = el('thead');
+      var hr = el('tr');
+      ['Company', 'Composite', 'Valuation (P/E · EV/EB)', 'Return on Cap (RoCE / ROE)', 'Margin Trends (OPM · Δ YoY)', 'Guidance Reliability'].forEach(function (col) {
+        hr.appendChild(el('th', null, col));
+      });
+      thead.appendChild(hr);
+      tbl.appendChild(thead);
+
+      var tbody = el('tbody');
+      rows.forEach(function (r) {
+        var peerMeta = peerByTicker[r.ticker] || {};
+        var isF = state.focalTicker === r.ticker;
+        var tr = el('tr', {
+          className: 'clickable' + (isF ? ' is-focal' : ''),
+          onClick: function () {
+            state.focalTicker = r.ticker;
+            renderPeerMatrixAndRadar();
+            renderGuidanceSection();
+            renderFinancials();
+            renderAllPanes();
+          },
+        });
+
+        var tdName = el('td');
+        var nw = el('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } });
+        nw.appendChild(el('span', { className: 'swatch', style: { backgroundColor: peerMeta.color || '#2563EB' } }));
+        nw.appendChild(el('span', { className: 'mono', style: { fontWeight: '700', color: 'var(--text)' } }, r.ticker));
+        tdName.appendChild(nw);
+        tr.appendChild(tdName);
+
+        tr.appendChild(el('td', { className: 'mono', style: { fontWeight: '700', color: 'var(--text)' } },
+          (r.compositeScore !== null ? Math.round(r.compositeScore) + '/100' : '—') + ' (' + r.ratedPillarCount + '/4)'));
+        tr.appendChild(el('td', { className: 'mono' },
+          (r.valuationScore !== null ? Math.round(r.valuationScore) : '—') + ' · ' + fmtMult(r.stockPE) + ' / ' + fmtMult(r.trailingEvEbitda)));
+        tr.appendChild(el('td', { className: 'mono' },
+          (r.capitalReturnScore !== null ? Math.round(r.capitalReturnScore) : '—') + ' · ' + fmtPct(r.rocePct, 1, false) + ' / ' + fmtPct(r.roePct, 1, false)));
+
+        var ppTxt = r.opmDeltaYoYPp !== null ? ((r.opmDeltaYoYPp > 0 ? '+' : '') + Number(r.opmDeltaYoYPp).toFixed(1) + 'pp') : '—';
+        tr.appendChild(el('td', { className: 'mono' },
+          (r.marginTrendScore !== null ? Math.round(r.marginTrendScore) : '—') + ' · ' + fmtPct(r.ttmOpmPct, 1, false) + ' (' + ppTxt + ')'));
+
+        var guidTxt = r.evaluatedCount > 0
+          ? Math.round(r.hitRatePct) + '% (' + (r.beatCount + r.inRangeCount) + '/' + r.evaluatedCount + ' · ' + r.managementStyle + ')'
+          : 'Unrated';
+        tr.appendChild(el('td', { className: 'mono' }, guidTxt));
+        tbody.appendChild(tr);
+      });
+      tbl.appendChild(tbody);
+      rmWrap.appendChild(tbl);
     }
 
     function showRadarAxisTooltip(axis, clientX, clientY) {

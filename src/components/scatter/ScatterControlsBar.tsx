@@ -41,7 +41,7 @@ export function ScatterControlsBar({
             data-testid="scatter-x-select"
             value={xMetric}
             onChange={(e) => onChangeX(e.target.value as ScatterMetricId)}
-            className="h-8 sm:h-7 px-2 text-xs font-medium bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className="h-9 sm:h-7 px-2 text-xs font-medium bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             {SCATTER_METRIC_DEFS.map((m) => (
               <option key={m.id} value={m.id}>
@@ -63,7 +63,7 @@ export function ScatterControlsBar({
             data-testid="scatter-y-select"
             value={yMetric}
             onChange={(e) => onChangeY(e.target.value as ScatterMetricId)}
-            className="h-8 sm:h-7 px-2 text-xs font-medium bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className="h-9 sm:h-7 px-2 text-xs font-medium bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             {SCATTER_METRIC_DEFS.map((m) => (
               <option key={m.id} value={m.id}>
@@ -100,7 +100,7 @@ export function ScatterControlsBar({
         onClick={onExportCsv}
         disabled={!hasPoints}
         data-testid="export-scatter-csv-btn"
-        className="inline-flex items-center gap-1.5 h-8 sm:h-7 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
+        className="inline-flex items-center gap-1.5 h-9 sm:h-7 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
       >
         {exported ? (
           <>
@@ -139,7 +139,7 @@ export function ScatterMobilePresetStrip({
             type="button"
             aria-pressed={active}
             onClick={() => onApplyPreset(preset.xMetric, preset.yMetric)}
-            className={`h-8 sm:h-7 px-2.5 sm:px-2 text-[11px] font-medium rounded border transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 ${
+            className={`h-9 sm:h-7 px-2.5 sm:px-2 text-[11px] font-medium rounded border transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 ${
               active
                 ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-300 dark:border-blue-700'
                 : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'

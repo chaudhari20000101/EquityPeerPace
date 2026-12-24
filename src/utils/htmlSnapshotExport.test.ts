@@ -300,6 +300,9 @@ test('buildReadOnlySnapshotPayload preserves all 8 panes, guidance drift, radar,
   );
   assert.ok(payload.timeline.dates.length >= 5);
   assert.equal(payload.radar.axes.length, 4);
+  assert.equal(payload.radarMatrix.rows.length, 2);
+  assert.equal(payload.radarMatrix.pillarAxes.length, 4);
+  assert.ok(payload.radarMatrix.rows.every((r) => r.compositeScore !== null));
   assert.ok(payload.guidanceByTicker.ALPHA);
   assert.equal(payload.guidanceByTicker.ALPHA.drivers[0].sourceUrl, undefined);
   assert.equal(payload.guidanceByTicker.ALPHA.entries[0].revisions[1].sourceUrl, undefined);
@@ -336,6 +339,7 @@ test('generateReadOnlySnapshotHtml creates zero-CDN, zero-API, zero-mutation, XS
   // Valid HTML5 document structure & embedded JSON payload
   assert.ok(html.toLowerCase().startsWith('<!doctype html>'));
   assert.ok(html.includes('EquityPeerPace Snapshot'));
+  assert.ok(html.includes('snap-radar-matrix-panel'));
   assert.ok(html.includes('<script id="equitypeerpace-snapshot-data" type="application/json">'));
 
   // Zero external CDN stylesheets/fonts/scripts
@@ -375,4 +379,55 @@ test('generateReadOnlySnapshotHtml creates zero-CDN, zero-API, zero-mutation, XS
   assert.equal(html.includes('</script><script>window.__xss=1'), false);
   assert.equal(html.includes('javascript:alert'), false);
   assert.equal(html.includes('javascript:evil'), false);
+});
+
+test('buildReadOnlySnapshotPayload and HTML sync custom radarWeights into radarMatrix', () => {
+  const alpha = buildFixturePeer('ALPHA', 'Alpha Retail Ltd', 1000, 1);
+  const beta = buildFixturePeer('BETA', 'Beta Retail Ltd', 450, 2);
+  beta.screener.topRatios.stockPE = 18;
+  beta.screener.topRatios.rocePct = 36;
+  beta.screener.topRatios.roePct = 30;
+  const guidance = buildFixtureGuidance('ALPHA', 'Alpha Retail Ltd');
+  const customWeights = {
+    valuation: 15,
+    capital_return: 40,
+    margin_trend: 30,
+    guidance: 15,
+  };
+
+  const payload = buildReadOnlySnapshotPayload({
+    peers: [alpha, beta],
+    panes: EXPANDED_8_PANES,
+    timeframe: '3y',
+    fairComparison: false,
+    multiYAxis: false,
+    reportingLagDays: 45,
+    focalTicker: 'ALPHA',
+    soloTicker: null,
+    hiddenTickers: [],
+    showGuidanceOverlay: true,
+    guidanceByTicker: { ALPHA: guidance },
+    radarWeights: customWeights,
+    exportedAt: '2026-05-14T10:00:00.000Z',
+  });
+
+  assert.deepEqual(payload.radarMatrix.weights, customWeights);
+  assert.deepEqual(payload.radarMatrix.normalizedWeightShares, customWeights);
+
+  const html = generateReadOnlySnapshotHtml({
+    peers: [alpha, beta],
+    panes: EXPANDED_8_PANES,
+    timeframe: '3y',
+    fairComparison: false,
+    multiYAxis: false,
+    reportingLagDays: 45,
+    focalTicker: 'ALPHA',
+    soloTicker: null,
+    hiddenTickers: [],
+    showGuidanceOverlay: true,
+    guidanceByTicker: { ALPHA: guidance },
+    radarWeights: customWeights,
+    exportedAt: '2026-05-14T10:00:00.000Z',
+  });
+  assert.ok(html.includes('"normalizedWeightShares":{"valuation":15,"capital_return":40,"margin_trend":30,"guidance":15}'));
 });

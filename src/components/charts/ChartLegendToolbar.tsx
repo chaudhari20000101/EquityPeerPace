@@ -62,7 +62,7 @@ export function ChartLegendToolbar({
                   : `Switch Solo view to ${peer.ticker}`
                 : `Toggle ${peer.ticker} visibility on charts`
             }
-            className={`inline-flex items-center gap-1.5 text-xs font-medium transition-all duration-200 ease-out active:scale-[0.96] motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded px-1.5 py-0.5 whitespace-nowrap shrink-0 origin-center ${
+            className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 text-xs font-medium transition-all duration-200 ease-out active:scale-[0.96] motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded px-2 sm:px-1.5 py-1.5 sm:py-0.5 whitespace-nowrap shrink-0 origin-center ${
               isHidden
                 ? 'opacity-35 scale-[0.96] line-through text-slate-500 dark:text-slate-500'
                 : 'opacity-100 scale-100 text-slate-900 dark:text-slate-100 hover:bg-slate-100/80 dark:hover:bg-slate-800/80'
@@ -93,7 +93,7 @@ export function ChartLegendToolbar({
                 ? 'Disable Fair Comparison % mode to overlay Median and ±1 SD valuation bands'
                 : 'Show or hide historical Median and ±1 SD valuation bands for the focal/sole peer'
             }
-            className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold rounded-md border transition-all duration-150 ease-out active:scale-[0.97] motion-reduce:transition-none cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
+            className={`inline-flex items-center gap-1.5 h-9 sm:h-8 px-2.5 text-xs font-semibold rounded-md border transition-all duration-150 ease-out active:scale-[0.97] motion-reduce:transition-none cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
               showValuationBands && !effectiveFairComparison
                 ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-500 dark:border-amber-600 text-amber-900 dark:text-amber-200'
                 : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
@@ -110,7 +110,7 @@ export function ChartLegendToolbar({
           aria-pressed={showEvents}
           onClick={onToggleEvents}
           title="Show or hide inline earnings release & guidance revision event markers on all chart panes"
-          className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold rounded-md border transition-all duration-150 ease-out active:scale-[0.97] motion-reduce:transition-none cursor-pointer whitespace-nowrap ${
+          className={`inline-flex items-center gap-1.5 h-9 sm:h-8 px-2.5 text-xs font-semibold rounded-md border transition-all duration-150 ease-out active:scale-[0.97] motion-reduce:transition-none cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
             showEvents
               ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-400 dark:border-indigo-600 text-indigo-800 dark:text-indigo-200'
               : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
@@ -129,7 +129,7 @@ export function ChartLegendToolbar({
             title={`Show or hide Low/Mid/High guidance lines for ${visibleGuidedPeers
               .map(({ peer }) => peer.ticker)
               .join(', ')} on fundamental chart panes`}
-            className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold rounded-md border transition-all duration-150 ease-out active:scale-[0.97] motion-reduce:transition-none cursor-pointer whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 h-9 sm:h-8 px-2.5 text-xs font-semibold rounded-md border transition-all duration-150 ease-out active:scale-[0.97] motion-reduce:transition-none cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
               showGuidanceOverlay
                 ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-600 dark:border-blue-500 text-blue-900 dark:text-blue-200'
                 : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
@@ -165,7 +165,7 @@ export function ChartLegendToolbar({
               aria-label="Solo stock view"
               value={activeSoloTicker ?? ''}
               onChange={(e) => onSelectSolo(e.target.value || null)}
-              className={`h-8 pl-2.5 pr-7 text-xs font-mono font-semibold rounded-md border transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-600 whitespace-nowrap ${
+              className={`h-9 sm:h-8 pl-2.5 pr-7 text-xs font-mono font-semibold rounded-md border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 whitespace-nowrap ${
                 activeSoloTicker
                   ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-600 dark:border-blue-500 text-blue-900 dark:text-blue-200'
                   : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700'

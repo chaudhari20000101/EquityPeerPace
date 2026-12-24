@@ -125,7 +125,7 @@ export function useWorkspaceBootstrap({
         );
 
         const mergedPeers = mergeBootstrapPeersWithLocalCache(
-          localStored.peersByTicker,
+          { ...localStored.peersByTicker, ...localCacheByTickerRef.current },
           serverBoot.peersByTicker,
         );
         localCacheByTickerRef.current = mergedPeers;

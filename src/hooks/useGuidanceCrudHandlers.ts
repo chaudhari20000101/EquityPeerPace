@@ -1,8 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
 import type {
   CompanyPeerData,
-  GuidanceDriverReference,
-  GuidancePeriodEntry,
   GuidanceRevisionSnapshot,
   ManagementGuidance,
 } from '../types/financial.ts';
@@ -13,16 +11,20 @@ import type {
 import {
   createGuidanceExportJson,
   mergeManagementGuidance,
-  normalizeGuidanceRange,
-  recomputeRevisionDirections,
-  resolveGuidancePeriodDate,
   syncGuidanceSummaryFromEntries,
 } from '../utils/guidance.ts';
 import {
   parseExternalLlmGuidanceText,
   type ParsedExternalGuidanceResult,
 } from '../utils/guidancePrompt.ts';
-import { isHistoricalPeriodForPeer } from '../utils/appWorkspaceHelpers.ts';
+import {
+  EMPTY_GUIDANCE_TARGETS,
+  appendRevisionToEntry,
+  buildManualGuidanceDriver,
+  buildManualGuidanceEntry,
+  downloadGuidanceJsonFile,
+  tagIncomingDocumentGuidance,
+} from './guidanceCrudHelpers.ts';
 
 interface UseGuidanceCrudHandlersParams {
   peers: CompanyPeerData[];
@@ -55,50 +57,7 @@ export function useGuidanceCrudHandlers({
     peer: CompanyPeerData,
     input: NewGuidanceEntryInput,
   ) => {
-    const periodEndDate = resolveGuidancePeriodDate(input.periodLabel, input.frequency);
-    const isHistorical = isHistoricalPeriodForPeer(
-      peer,
-      input.metric,
-      periodEndDate,
-      input.frequency,
-    );
-    const range = normalizeGuidanceRange(input.low, input.high, input.mid, input.rawPhrase);
-
-    const initialSnapshot: GuidanceRevisionSnapshot = {
-      id: `rev-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      asOfQuarter: input.asOfQuarter,
-      reportedDate: input.reportedDate,
-      low: range.low,
-      mid: range.mid,
-      high: range.high,
-      ...(range.rawPhrase ? { rawPhrase: range.rawPhrase } : {}),
-      direction: 'initial',
-      guidanceBasis: input.guidanceBasis,
-      ...(input.derivationBasis ? { derivationBasis: input.derivationBasis } : {}),
-      speaker: input.speaker,
-      ...(input.speakerName ? { speakerName: input.speakerName } : {}),
-      ...(input.speakerDesignation ? { speakerDesignation: input.speakerDesignation } : {}),
-      sourceType: input.sourceType,
-      sourceTitle: input.sourceTitle,
-      ...(input.sourceUrl ? { sourceUrl: input.sourceUrl } : {}),
-      quote: input.quote,
-    };
-
-    const newEntry: GuidancePeriodEntry = {
-      id: `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      metric: input.metric,
-      frequency: input.frequency,
-      periodLabel: input.periodLabel,
-      periodEndDate,
-      valueType: input.valueType,
-      currentRange: range,
-      isHistorical,
-      guidanceBasis: input.guidanceBasis,
-      ...(input.derivationBasis ? { derivationBasis: input.derivationBasis } : {}),
-      derivedFromDriverIds: input.derivedFromDriverIds,
-      revisions: [initialSnapshot],
-      origin: 'manual',
-    };
+    const newEntry = buildManualGuidanceEntry(peer, input);
 
     setGuidanceByTicker((prev) => {
       const existing = prev[peer.ticker];
@@ -113,12 +72,7 @@ export function useGuidanceCrudHandlers({
             ticker: peer.ticker,
             companyName: peer.companyName,
             horizonLabel: input.periodLabel,
-            targets: {
-              salesGrowthPct: null,
-              opmPct: null,
-              netProfitGrowthPct: null,
-              epsTarget: null,
-            },
+            targets: { ...EMPTY_GUIDANCE_TARGETS },
             entries: [newEntry],
             drivers: [],
             statements: [],
@@ -130,10 +84,7 @@ export function useGuidanceCrudHandlers({
 
       const synced = syncGuidanceSummaryFromEntries(base);
       persistGuidanceToServer(peer.ticker, synced);
-      return {
-        ...prev,
-        [peer.ticker]: synced,
-      };
+      return { ...prev, [peer.ticker]: synced };
     });
   };
 
@@ -146,31 +97,9 @@ export function useGuidanceCrudHandlers({
       const existing = prev[ticker];
       if (!existing) return prev;
 
-      const updatedEntries = existing.entries.map((entry) => {
-        if (entry.id !== entryId) return entry;
-        const newSnap: GuidanceRevisionSnapshot = {
-          ...snapshotInput,
-          id: `rev-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          direction: 'initial',
-        };
-        const ordered = recomputeRevisionDirections([...entry.revisions, newSnap]);
-        const latest = ordered[ordered.length - 1];
-        const nextBasis = latest.guidanceBasis ?? entry.guidanceBasis ?? 'direct';
-        const nextDerivation = latest.derivationBasis || entry.derivationBasis;
-        return {
-          ...entry,
-          guidanceBasis: nextBasis,
-          ...(nextDerivation ? { derivationBasis: nextDerivation } : {}),
-          currentRange: normalizeGuidanceRange(
-            latest.low,
-            latest.high,
-            latest.mid,
-            latest.rawPhrase ?? entry.currentRange.rawPhrase,
-          ),
-          revisions: ordered,
-          origin: entry.origin === 'document' ? ('document' as const) : ('manual' as const),
-        };
-      });
+      const updatedEntries = existing.entries.map((entry) =>
+        entry.id === entryId ? appendRevisionToEntry(entry, snapshotInput) : entry,
+      );
 
       const synced = syncGuidanceSummaryFromEntries({
         ...existing,
@@ -179,10 +108,7 @@ export function useGuidanceCrudHandlers({
         isUserCustomized: true,
       });
       persistGuidanceToServer(ticker, synced);
-      return {
-        ...prev,
-        [ticker]: synced,
-      };
+      return { ...prev, [ticker]: synced };
     });
   };
 
@@ -198,16 +124,7 @@ export function useGuidanceCrudHandlers({
       const nextGuidance = syncGuidanceSummaryFromEntries({
         ...existing,
         entries: remaining,
-        ...(remaining.length === 0
-          ? {
-              targets: {
-                salesGrowthPct: null,
-                opmPct: null,
-                netProfitGrowthPct: null,
-                epsTarget: null,
-              },
-            }
-          : {}),
+        ...(remaining.length === 0 ? { targets: { ...EMPTY_GUIDANCE_TARGETS } } : {}),
       });
 
       persistGuidanceToServer(ticker, nextGuidance);
@@ -219,11 +136,7 @@ export function useGuidanceCrudHandlers({
     peer: CompanyPeerData,
     input: NewGuidanceDriverInput,
   ) => {
-    const newDriver: GuidanceDriverReference = {
-      id: `drv-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      ...input,
-      origin: 'manual',
-    };
+    const newDriver = buildManualGuidanceDriver(input);
 
     setGuidanceByTicker((prev) => {
       const existing = prev[peer.ticker];
@@ -238,12 +151,7 @@ export function useGuidanceCrudHandlers({
             ticker: peer.ticker,
             companyName: peer.companyName,
             horizonLabel: 'FY27E',
-            targets: {
-              salesGrowthPct: null,
-              opmPct: null,
-              netProfitGrowthPct: null,
-              epsTarget: null,
-            },
+            targets: { ...EMPTY_GUIDANCE_TARGETS },
             entries: [],
             drivers: [newDriver],
             statements: [],
@@ -255,10 +163,7 @@ export function useGuidanceCrudHandlers({
 
       const synced = syncGuidanceSummaryFromEntries(base);
       persistGuidanceToServer(peer.ticker, synced);
-      return {
-        ...prev,
-        [peer.ticker]: synced,
-      };
+      return { ...prev, [peer.ticker]: synced };
     });
   };
 
@@ -279,36 +184,22 @@ export function useGuidanceCrudHandlers({
         entries: nextEntries,
       });
       persistGuidanceToServer(ticker, synced);
-      return {
-        ...prev,
-        [ticker]: synced,
-      };
+      return { ...prev, [ticker]: synced };
     });
   };
 
   const handleExportGuidanceJson = () => {
-    const jsonText = createGuidanceExportJson(guidanceByTicker);
-    const blob = new Blob([jsonText], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `equitypeerpace-guidance-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    downloadGuidanceJsonFile(createGuidanceExportJson(guidanceByTicker));
   };
 
   const applyParsedGuidanceImport = (result: ParsedExternalGuidanceResult) => {
     setGuidanceByTicker((prev) => {
       const next = { ...prev };
       for (const [ticker, incoming] of Object.entries(result.guidanceByTicker)) {
-        const taggedIncoming: ManagementGuidance = {
-          ...incoming,
-          entries: incoming.entries.map((e) => ({ ...e, origin: e.origin ?? 'document' })),
-          drivers: incoming.drivers.map((d) => ({ ...d, origin: d.origin ?? 'document' })),
-        };
-        const merged = mergeManagementGuidance(prev[ticker], taggedIncoming);
+        const merged = mergeManagementGuidance(
+          prev[ticker],
+          tagIncomingDocumentGuidance(incoming),
+        );
         next[ticker] = merged;
         persistGuidanceToServer(ticker, merged);
       }
@@ -321,8 +212,9 @@ export function useGuidanceCrudHandlers({
       }
       return next;
     });
-    const tickersImported = Object.keys(result.guidanceByTicker);
-    const firstMatched = tickersImported.find((t) => peers.some((p) => p.ticker === t));
+    const firstMatched = Object.keys(result.guidanceByTicker).find((t) =>
+      peers.some((p) => p.ticker === t),
+    );
     if (firstMatched) {
       handleFocusPeer(firstMatched);
     }

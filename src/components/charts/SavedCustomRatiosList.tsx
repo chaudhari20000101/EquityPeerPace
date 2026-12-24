@@ -88,7 +88,7 @@ export function SavedCustomRatiosList({
                     onAddPaneWithMetric(m.key);
                     onClose();
                   }}
-                  className="h-8 sm:h-7 px-2.5 sm:px-2 text-[11px] font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer"
+                  className="h-9 sm:h-7 px-2.5 sm:px-2 text-[11px] font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer"
                 >
                   + Chart
                 </button>
@@ -97,7 +97,7 @@ export function SavedCustomRatiosList({
                 type="button"
                 onClick={() => onDeleteCustomMetric(m.key)}
                 aria-label={`Delete ${m.label}`}
-                className="p-2 sm:p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 cursor-pointer"
+                className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-2 sm:p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
               </button>

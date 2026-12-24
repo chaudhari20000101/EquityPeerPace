@@ -135,7 +135,7 @@ export function PriceCorrelationMatrix({
                     onClick={() => setOrderMode(opt.key)}
                     aria-pressed={isActive}
                     data-testid={`correlation-order-${opt.key}`}
-                    className={`h-8 sm:h-7 px-2.5 text-[11px] font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                    className={`h-9 sm:h-7 px-2.5 text-[11px] font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                       isActive
                         ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                         : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
@@ -166,7 +166,7 @@ export function PriceCorrelationMatrix({
                     onClick={() => setWindowKey(opt.key)}
                     aria-pressed={isActive}
                     data-testid={`correlation-window-${opt.key}`}
-                    className={`h-8 sm:h-7 px-2.5 text-[11px] font-semibold font-mono rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                    className={`h-9 sm:h-7 px-2.5 text-[11px] font-semibold font-mono rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                       isActive
                         ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                         : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'

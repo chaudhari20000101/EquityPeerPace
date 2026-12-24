@@ -135,7 +135,7 @@ export function ActiveBasketChips({
                     <button
                       type="button"
                       onClick={() => onFocalTickerChange(ticker)}
-                      className="inline-flex items-center gap-1.5 font-medium cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                      className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 font-medium cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                       title={
                         peer
                           ? `${peer.companyName} · Fundamentals: ${formatFetchDateShort(
@@ -199,7 +199,7 @@ export function ActiveBasketChips({
                       type="button"
                       onClick={() => onRemoveTicker(ticker)}
                       aria-label={`Remove ${ticker}`}
-                      className="p-1 sm:p-0.5 text-slate-400 dark:text-slate-500 hover:text-slate-800 dark:hover:text-slate-100 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                      className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1 sm:p-0.5 text-slate-400 dark:text-slate-500 hover:text-slate-800 dark:hover:text-slate-100 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                     >
                       <X className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
@@ -221,7 +221,7 @@ export function ActiveBasketChips({
                   setIsSaveListOpen((v) => !v);
                 }}
                 data-testid="save-basket-as-list-btn"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 dark:text-blue-400 hover:underline px-1.5 py-1 rounded cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                className="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 text-xs font-semibold text-blue-700 dark:text-blue-400 hover:underline px-2 sm:px-1.5 py-1 rounded cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
                 <BookmarkPlus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Save List</span>
@@ -229,7 +229,7 @@ export function ActiveBasketChips({
               <button
                 type="button"
                 onClick={onClearAll}
-                className="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-red-700 dark:hover:text-red-400 px-1.5 py-1 rounded transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+                className="inline-flex items-center min-h-[36px] sm:min-h-0 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-red-700 dark:hover:text-red-400 px-2 sm:px-1.5 py-1 rounded transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
               >
                 Clear All
               </button>

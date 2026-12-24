@@ -1,5 +1,4 @@
 import { useCallback, useMemo, useState, type FormEvent } from 'react';
-import { BookmarkPlus, Check, ExternalLink, X } from 'lucide-react';
 import type { CompanyPeerData, SavedPeerList } from '../types/financial.ts';
 import type { ThesisNotesMap } from '../utils/researchThesis.ts';
 import {
@@ -21,6 +20,7 @@ import {
 } from '../utils/fundamentalScreener.ts';
 import { FundamentalScreenerToolbar } from './fundamentalScreener/FundamentalScreenerToolbar.tsx';
 import { FundamentalScreenerResults } from './fundamentalScreener/FundamentalScreenerResults.tsx';
+import { FundamentalScreenerSelectionBar } from './fundamentalScreener/FundamentalScreenerSelectionBar.tsx';
 
 interface FundamentalScreenerViewProps {
   cachedPeersByTicker: Record<string, CompanyPeerData>;
@@ -239,122 +239,20 @@ export function FundamentalScreenerView({
         onResetAllFilters={handleResetAllFilters}
       />
 
-      {/* Multi-Select Custom Basket Action Bar */}
-      {selectedTickers.size > 0 && (
-        <div
-          data-testid="fund-screener-selection-bar"
-          className="bg-blue-50/90 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 rounded-md px-3.5 py-2.5 space-y-2.5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-xs font-semibold text-blue-950 dark:text-blue-100 font-mono tabular-nums">
-              {selectedTickers.size} selected
-              <span className="font-sans font-normal text-blue-800/80 dark:text-blue-300 ml-2 hidden sm:inline">
-                {selectedList.slice(0, 5).join(', ')}
-                {selectedList.length > 5 ? ` +${selectedList.length - 5} more` : ''}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                data-testid="fund-screener-open-selected-btn"
-                onClick={() => handleOpenSelected(selectedList)}
-                className="inline-flex items-center gap-1 h-7 px-2.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded cursor-pointer whitespace-nowrap"
-              >
-                <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                <span>Open Study ({selectedTickers.size})</span>
-              </button>
-              {onSavePeerList && (
-                <button
-                  type="button"
-                  data-testid="fund-screener-save-basket-btn"
-                  onClick={handleOpenSaveForm}
-                  className="inline-flex items-center gap-1 h-7 px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded cursor-pointer whitespace-nowrap"
-                >
-                  <BookmarkPlus className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
-                  <span>Save as Peer List</span>
-                </button>
-              )}
-              <button
-                type="button"
-                data-testid="fund-screener-clear-selected-btn"
-                onClick={handleClearSelection}
-                className="inline-flex items-center gap-1 h-7 px-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer whitespace-nowrap"
-              >
-                <X className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Clear</span>
-              </button>
-            </div>
-          </div>
-
-          {showSaveForm && onSavePeerList && (
-            <form
-              onSubmit={handleConfirmSave}
-              className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-blue-200/80 dark:border-blue-800/80"
-            >
-              <input
-                type="text"
-                value={basketName}
-                onChange={(e) => setBasketName(e.target.value)}
-                data-testid="fund-screener-basket-name"
-                aria-label="Custom peer list name"
-                placeholder="Peer list name..."
-                maxLength={140}
-                autoFocus
-                className="flex-1 min-w-0 h-8 px-2.5 text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-blue-300 dark:border-blue-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="submit"
-                  disabled={!basketName.trim()}
-                  data-testid="fund-screener-basket-confirm"
-                  className="inline-flex items-center gap-1 h-8 px-3 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded cursor-pointer whitespace-nowrap"
-                >
-                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Save</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowSaveForm(false)}
-                  className="h-8 px-2.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
-      )}
-
-      {savedNotice && (
-        <div
-          role="status"
-          aria-live="polite"
-          data-testid="fund-screener-saved-banner"
-          className="bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 rounded-md px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900 dark:text-emerald-200"
-        >
-          <span>
-            Saved peer list <strong>“{savedNotice.name}”</strong> ({savedNotice.tickers.length}{' '}
-            {savedNotice.tickers.length === 1 ? 'stock' : 'stocks'}).
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => handleOpenSelected(savedNotice.tickers)}
-              className="h-7 px-2.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded cursor-pointer"
-            >
-              Open Study
-            </button>
-            <button
-              type="button"
-              onClick={() => setSavedNotice(null)}
-              aria-label="Dismiss saved notice"
-              className="p-0.5 hover:opacity-75 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      )}
+      <FundamentalScreenerSelectionBar
+        selectedList={selectedList}
+        showSaveForm={showSaveForm}
+        basketName={basketName}
+        canSavePeerList={Boolean(onSavePeerList)}
+        savedNotice={savedNotice}
+        onBasketNameChange={setBasketName}
+        onOpenSelected={handleOpenSelected}
+        onToggleSaveForm={handleOpenSaveForm}
+        onCancelSaveForm={() => setShowSaveForm(false)}
+        onConfirmSave={handleConfirmSave}
+        onClearSelection={handleClearSelection}
+        onDismissSavedNotice={() => setSavedNotice(null)}
+      />
 
       <FundamentalScreenerResults
         allRowsLength={allRows.length}

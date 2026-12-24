@@ -69,7 +69,7 @@ export function ScorecardMatrixRow({
         <button
           type="button"
           onClick={() => onFocusPeer(row.ticker)}
-          className="inline-flex items-center gap-2 text-left cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          className="inline-flex items-center gap-2 min-h-[36px] sm:min-h-0 text-left cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
         >
           <span
             className="w-2.5 h-2.5 rounded-xs shrink-0"
@@ -163,7 +163,7 @@ export function ScorecardMatrixRow({
                   type="button"
                   onClick={() => onOpenGuidanceTrail(row.ticker, cell.latestEntryId!)}
                   title={`View forward ${m.label} guidance (${cell.latestPeriodLabel ?? ''})`}
-                  className="text-[10px] font-sans text-slate-500 dark:text-slate-400 hover:underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 text-[10px] font-sans text-slate-500 dark:text-slate-400 hover:underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                 >
                   Fwd
                 </button>
@@ -194,7 +194,7 @@ export function ScorecardMatrixRow({
                 }
               }}
               title={`${row.ticker} ${m.label}: ${cell.hits}/${cell.evaluated} met or beat (click for trail)`}
-              className={`inline-block px-1.5 py-0.5 font-mono tabular-nums text-[10.5px] font-semibold rounded border transition-opacity hover:opacity-85 cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${cellColor}`}
+              className={`inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 px-1.5 py-0.5 font-mono tabular-nums text-[10.5px] font-semibold rounded border transition-opacity hover:opacity-85 cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${cellColor}`}
             >
               {cell.hits}/{cell.evaluated}
             </button>
@@ -220,7 +220,7 @@ export function ScorecardMatrixRow({
                 title={`${row.ticker} ${q.quarterLabel}: ${st.label}${
                   q.evaluated > 0 ? ` (${q.hits}/${q.evaluated})` : ''
                 }`}
-                className={`px-1.5 py-0.5 rounded border text-[10px] leading-tight font-mono cursor-pointer hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${st.className}`}
+                className={`inline-flex items-center min-h-[36px] sm:min-h-0 px-1.5 py-0.5 rounded border text-[10px] leading-tight font-mono cursor-pointer hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${st.className}`}
               >
                 <span className="opacity-75 mr-0.5">{q.shortLabel.split(' ')[0]}</span>
                 <span className="font-semibold">{st.shortText}</span>

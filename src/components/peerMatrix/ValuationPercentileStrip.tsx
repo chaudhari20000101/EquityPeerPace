@@ -167,7 +167,7 @@ export const ValuationPercentileStrip = memo(function ValuationPercentileStrip({
                 data-testid={item.testId}
                 title={item.tooltip ? `${item.tooltip} — Click to open ${item.targetTab} view` : undefined}
                 onClick={() => onSelectTab(item.targetTab!)}
-                className={`${baseClass} cursor-pointer hover:brightness-95 dark:hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400`}
+                className={`${baseClass} min-h-[36px] sm:min-h-[26px] py-1 sm:py-0.5 cursor-pointer hover:brightness-95 dark:hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400`}
               >
                 {content}
               </button>

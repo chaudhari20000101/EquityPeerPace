@@ -10,40 +10,28 @@ import {
   type FirebaseIdTokenVerifier,
   type VerifiedFirebaseIdentity,
 } from './admin/adminTokenHelpers.ts';
+import {
+  extractRequestBearerToken,
+  issueAdminSessionToken,
+  verifyAdminSessionToken,
+  type AdminAuthMode,
+  type AuthenticatedUserIdentity,
+  type RequestAdminVerification,
+} from './admin/adminSessionTokens.ts';
 
 export {
   createDefaultFirebaseTokenVerifier,
   hashPasscode,
   verifyPasscodeHash,
+  type AdminAuthMode,
+  type AuthenticatedUserIdentity,
   type FirebaseIdTokenVerifier,
+  type RequestAdminVerification,
   type VerifiedFirebaseIdentity,
 };
 
 const ADMIN_CREDENTIAL_CONFIG_KEY = 'admin_credential_scrypt_v1';
-const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const MIN_PASSCODE_LENGTH = 6;
-
-export type AdminAuthMode = 'env_passcode' | 'claimed' | 'needs_bootstrap';
-
-export interface AuthenticatedUserIdentity {
-  kind: 'firebase' | 'admin';
-  uid: string;
-  email: string | null;
-  name: string | null;
-  emailVerified: boolean;
-}
-
-export interface RequestAdminVerification {
-  authenticated: boolean;
-  method: 'firebase_google' | 'passcode' | 'none';
-  email?: string;
-}
-
-interface AdminSessionPayload {
-  role: 'admin';
-  iat: number;
-  exp: number;
-}
 
 export class AdminAuthService {
   private readonly repo: WorkspaceRepository;
@@ -92,62 +80,20 @@ export class AdminAuthService {
   }
 
   issueSessionToken(nowMs = Date.now()): { token: string; expiresAt: string } {
-    const payload: AdminSessionPayload = {
-      role: 'admin',
-      iat: nowMs,
-      exp: nowMs + SESSION_TTL_MS,
-    };
-    const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-    const sig = crypto
-      .createHmac('sha256', this.signingSecret)
-      .update(encodedPayload)
-      .digest('base64url');
-
-    return {
-      token: `${encodedPayload}.${sig}`,
-      expiresAt: new Date(payload.exp).toISOString(),
-    };
+    return issueAdminSessionToken(this.signingSecret, nowMs);
   }
 
   verifySessionToken(token: string | null | undefined, nowMs = Date.now()): boolean {
-    if (!token || typeof token !== 'string') return false;
-    const parts = token.split('.');
-    if (parts.length !== 2) return false;
-    const [encodedPayload, providedSig] = parts;
-    if (!encodedPayload || !providedSig) return false;
-
-    const expectedSig = crypto
-      .createHmac('sha256', this.signingSecret)
-      .update(encodedPayload)
-      .digest('base64url');
-
-    if (!timingSafeStringEqual(providedSig, expectedSig)) return false;
-
-    try {
-      const payload = JSON.parse(
-        Buffer.from(encodedPayload, 'base64url').toString('utf8'),
-      ) as Partial<AdminSessionPayload>;
-      return (
-        payload.role === 'admin' &&
-        typeof payload.exp === 'number' &&
-        payload.exp > nowMs
-      );
-    } catch {
-      return false;
-    }
+    return verifyAdminSessionToken(this.signingSecret, token, nowMs);
   }
 
   extractBearerToken(req: Request): string | null {
-    const header = req.headers.authorization;
-    if (typeof header !== 'string') return null;
-    const match = header.match(/^Bearer\s+([^\s]+)$/i);
-    return match ? match[1] : null;
+    return extractRequestBearerToken(req);
   }
 
   /** Synchronous check for HMAC passcode tokens only (backward compatible helper). */
   isRequestAuthenticated(req: Request): boolean {
-    const token = this.extractBearerToken(req);
-    return this.verifySessionToken(token);
+    return this.verifySessionToken(this.extractBearerToken(req));
   }
 
   /**

@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { Database, Inbox, KeyRound, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { useAdminAccessForm } from '../hooks/useAdminAccessForm.ts';
 import { useAdminInbox } from '../hooks/useAdminInbox.ts';
 import type { AdminAuthStatus, CompanyPeerData } from '../types/financial.ts';
 import { AdminInboxTab } from './admin/AdminInboxTab.tsx';
@@ -36,10 +37,17 @@ export function AdminAccessModal({
 }: AdminAccessModalProps) {
   const { user, isSigningIn, signInWithGoogle, signOutUser, getFreshIdToken } = useAuth();
   const [activeTab, setActiveTab] = useState<'session' | 'inbox'>(initialTab);
-  const [passcode, setPasscode] = useState('');
-  const [confirmPasscode, setConfirmPasscode] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    passcode,
+    setPasscode,
+    confirmPasscode,
+    setConfirmPasscode,
+    submitting,
+    error,
+    isBootstrap,
+    handleGoogleAdminSignIn,
+    handleSubmit,
+  } = useAdminAccessForm({ adminStatus, signInWithGoogle, onAuthenticated });
 
   useEffect(() => {
     if (!open) return;
@@ -68,86 +76,10 @@ export function AdminAccessModal({
 
   if (!open) return null;
 
-  const isBootstrap = adminStatus.mode === 'needs_bootstrap' && !adminStatus.authenticated;
   const driverLabel =
     adminStatus.driver === 'turso' ? 'Turso Cloud (libSQL)' : 'Local SQLite (libSQL)';
   const isGoogleAdmin = adminStatus.authenticated && adminStatus.authMethod === 'firebase_google';
   const unreadCount = adminStatus.unreadInboxCount ?? 0;
-
-  const handleGoogleAdminSignIn = async () => {
-    setError(null);
-    const signedInUser = await signInWithGoogle();
-    if (!signedInUser) return;
-    try {
-      const idToken = await signedInUser.getIdToken(true);
-      const res = await fetch('/api/admin/status', {
-        headers: { Authorization: `Bearer ${idToken}` },
-      });
-      if (res.ok) {
-        const nextStatus = (await res.json()) as AdminAuthStatus;
-        if (nextStatus.authenticated) {
-          onAuthenticated(idToken, nextStatus);
-          return;
-        }
-      }
-      setError(
-        `Signed in as ${signedInUser.email || 'Google user'}, which is a standard member account. Only the workspace owner Google account or Admin password can trigger upstream refetches.`,
-      );
-    } catch {
-      setError('Signed in, but could not verify Admin privileges with the server.');
-    }
-  };
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    if (isBootstrap) {
-      if (passcode.trim().length < 6) {
-        setError('Admin password must be at least 6 characters.');
-        return;
-      }
-      if (passcode !== confirmPasscode) {
-        setError('Passwords do not match.');
-        return;
-      }
-    } else if (!passcode.trim()) {
-      setError('Enter the admin password.');
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const endpoint = isBootstrap ? '/api/admin/bootstrap' : '/api/admin/login';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode }),
-      });
-      const payload = (await res.json()) as {
-        token?: string;
-        adminStatus?: AdminAuthStatus;
-        error?: string;
-      };
-      if (!res.ok || !payload.token) {
-        throw new Error(payload.error || `Authentication failed (HTTP ${res.status}).`);
-      }
-
-      const nextStatus: AdminAuthStatus = payload.adminStatus ?? {
-        ...adminStatus,
-        authenticated: true,
-        authMethod: 'passcode',
-        mode: isBootstrap ? 'claimed' : adminStatus.mode,
-      };
-      setPasscode('');
-      setConfirmPasscode('');
-      onAuthenticated(payload.token, nextStatus);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to verify admin access.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   const handleTabKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
@@ -206,7 +138,7 @@ export function AdminAccessModal({
             type="button"
             onClick={onClose}
             aria-label="Close admin access dialog"
-            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -225,7 +157,7 @@ export function AdminAccessModal({
               aria-selected={activeTab === 'session'}
               data-testid="admin-tab-session"
               onClick={() => setActiveTab('session')}
-              className={`inline-flex items-center gap-1.5 pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-t ${
+              className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-t ${
                 activeTab === 'session'
                   ? 'border-blue-700 dark:border-blue-400 text-blue-700 dark:text-blue-400'
                   : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -240,7 +172,7 @@ export function AdminAccessModal({
               aria-selected={activeTab === 'inbox'}
               data-testid="admin-tab-inbox"
               onClick={() => setActiveTab('inbox')}
-              className={`inline-flex items-center gap-1.5 pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-t ${
+              className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-t ${
                 activeTab === 'inbox'
                   ? 'border-blue-700 dark:border-blue-400 text-blue-700 dark:text-blue-400'
                   : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'

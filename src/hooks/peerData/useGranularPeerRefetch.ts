@@ -7,17 +7,14 @@ import type {
   PeerFetchError,
   PeerFetchProgressState,
   RefetchScope,
-  StockRefetchResponse,
 } from '../../types/financial.ts';
-import { getLatestTtmBaseline } from '../../utils/valuation.ts';
 import { normalizeManagementGuidance } from '../../utils/guidance.ts';
+import { IDLE_PROGRESS_STATE } from '../../utils/appWorkspaceHelpers.ts';
 import {
-  extractRecentQuartersForApi,
-  getLatestFyLabel,
-  IDLE_PROGRESS_STATE,
-} from '../../utils/appWorkspaceHelpers.ts';
+  buildRefetchCompletionNotice,
+  refetchSingleTickerFromServer,
+} from './granularRefetchRequest.ts';
 import {
-  buildJsonAuthHeaders,
   createInitialProgressState,
   persistPeerToCacheAndDb,
   REFETCH_SCOPE_ACTION_LABELS,
@@ -134,35 +131,17 @@ export function useGranularPeerRefetch({
 
           try {
             const peerObj = peersRef.current.find((p) => p.ticker === ticker);
-            const bodyPayload: Record<string, unknown> = { scope, range: '5y' };
-            if (scope === 'guidance' && peerObj) {
-              const baseline = getLatestTtmBaseline(peerObj);
-              bodyPayload.companyName = peerObj.companyName;
-              bodyPayload.ttmSalesCr = baseline.sales;
-              bodyPayload.ttmOpmPct = baseline.opmPct;
-              bodyPayload.ttmNetProfitCr = baseline.netProfit;
-              bodyPayload.ttmEps = baseline.eps;
-              bodyPayload.latestPrice = peerObj.latestPrice;
-              bodyPayload.recentQuarters = extractRecentQuartersForApi(peerObj);
-              bodyPayload.latestFyLabel = getLatestFyLabel(peerObj);
-            }
-
-            const res = await fetch(`/api/stocks/${encodeURIComponent(ticker)}/refetch`, {
-              method: 'POST',
-              headers: buildJsonAuthHeaders(token),
+            const { status, ok, payload } = await refetchSingleTickerFromServer({
+              ticker,
+              scope,
+              token,
+              peerObj,
               signal: controller.signal,
-              body: JSON.stringify(bodyPayload),
             });
-
-            const payload = (await res.json()) as Partial<StockRefetchResponse> & {
-              error?: string;
-              rateLimited?: boolean;
-              requiresAdmin?: boolean;
-            };
 
             if (reqId !== activeRequestIdRef.current || controller.signal.aborted) return;
 
-            if (res.status === 401 && payload.requiresAdmin) {
+            if (status === 401 && payload.requiresAdmin) {
               setAdminTokenState(null);
               setAdminStatus((prev) => ({ ...prev, authenticated: false }));
               setAdminModal({
@@ -173,14 +152,14 @@ export function useGranularPeerRefetch({
               return;
             }
 
-            if (!res.ok) {
+            if (!ok) {
               const msg = payload.error || `Failed to refetch ${scope} for ${ticker}.`;
               if (scope === 'guidance') {
                 setGuidanceErrors((prev) => ({ ...prev, [ticker]: msg }));
               } else {
                 setFetchErrors((prev) => [
                   ...prev.filter((e) => e.ticker !== ticker),
-                  { ticker, message: msg, rateLimited: payload.rateLimited || res.status === 429 },
+                  { ticker, message: msg, rateLimited: payload.rateLimited || status === 429 },
                 ]);
               }
               setFetchProgress((prev) => ({
@@ -258,22 +237,14 @@ export function useGranularPeerRefetch({
         }
 
         if (reqId === activeRequestIdRef.current) {
-          if (warnings.length > 0) {
-            setPeerImportNotice({ kind: 'warning', message: warnings.join(' ') });
-          } else if (updatedCount > 0) {
-            const extra =
-              scope === 'guidance'
-                ? archivedCount > 0
-                  ? ` (${archivedCount} prior AI ${archivedCount === 1 ? 'snapshot' : 'snapshots'} archived; manual/document entries preserved)`
-                  : ' (manual/document entries preserved)'
-                : '';
-            setPeerImportNotice({
-              kind: 'success',
-              message: `Refetched ${REFETCH_SCOPE_LABELS[scope]} for ${updatedCount} ${
-                updatedCount === 1 ? 'stock' : 'stocks'
-              } and saved to shared DB${extra}.`,
-            });
-          }
+          const notice = buildRefetchCompletionNotice({
+            scope,
+            scopeLabel: REFETCH_SCOPE_LABELS[scope],
+            warnings,
+            updatedCount,
+            archivedCount,
+          });
+          if (notice) setPeerImportNotice(notice);
           void refreshAdminStatusFromServer(token);
         }
       } finally {

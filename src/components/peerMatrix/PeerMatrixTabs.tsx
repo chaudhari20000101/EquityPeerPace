@@ -13,6 +13,7 @@ const TAB_ITEMS: Array<{
   domSuffix: string;
 }> = [
   { id: 'metrics', label: 'Metrics & Radar', domSuffix: 'metrics' },
+  { id: 'radar_matrix', label: 'Radar Matrix', domSuffix: 'radar-matrix' },
   { id: 'scatter', label: 'Valuation vs Growth', domSuffix: 'scatter' },
   { id: 'scenarios', label: 'Bull / Base / Bear', domSuffix: 'scenarios' },
   { id: 'relative', label: 'Relative Ratio', domSuffix: 'relative' },
@@ -65,7 +66,7 @@ export const PeerMatrixTabs = memo(function PeerMatrixTabs({
             data-testid={`peer-matrix-tab-${item.domSuffix}`}
             onClick={() => onSelectTab(item.id)}
             onKeyDown={(e) => handleKeyDown(e, idx)}
-            className={`pb-2.5 text-xs font-semibold border-b-2 -mb-px transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 rounded-t-xs ${
+            className={`inline-flex items-center min-h-[36px] sm:min-h-0 pt-1 sm:pt-0 pb-2.5 text-xs font-semibold border-b-2 -mb-px transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 rounded-t-xs ${
               selected
                 ? 'border-blue-600 dark:border-blue-400 text-blue-700 dark:text-blue-400'
                 : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700'

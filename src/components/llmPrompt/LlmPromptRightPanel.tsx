@@ -59,7 +59,7 @@ export const LlmPromptRightPanel = memo(function LlmPromptRightPanel({
             type="button"
             data-testid="llm-upload-json-btn"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 h-9 sm:h-8 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             <Upload className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Upload .json</span>
@@ -79,7 +79,7 @@ export const LlmPromptRightPanel = memo(function LlmPromptRightPanel({
               type="button"
               data-testid="llm-clear-json-btn"
               onClick={onClearJson}
-              className="h-8 px-2.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[36px] sm:min-h-0 h-9 sm:h-8 px-2.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               Clear
             </button>
@@ -156,7 +156,7 @@ export const LlmPromptRightPanel = memo(function LlmPromptRightPanel({
                       type="button"
                       data-testid="llm-import-back-btn"
                       onClick={() => onJumpToTicker(lastImportFeedback.tickers[0])}
-                      className="h-7 px-2.5 text-[11px] font-semibold text-emerald-900 dark:text-emerald-200 bg-white dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/50 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                      className="min-h-[36px] sm:min-h-0 h-9 sm:h-7 px-2.5 text-[11px] font-semibold text-emerald-900 dark:text-emerald-200 bg-white dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/50 rounded-md transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                     >
                       Back to {lastImportFeedback.tickers[0]}
                     </button>
@@ -166,7 +166,7 @@ export const LlmPromptRightPanel = memo(function LlmPromptRightPanel({
                     type="button"
                     data-testid="llm-import-next-stock-btn"
                     onClick={() => onJumpToTicker(nextPeer.ticker)}
-                    className="h-7 px-3 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    className="min-h-[36px] sm:min-h-0 h-9 sm:h-7 px-3 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-1"
                   >
                     Next: {nextPeer.ticker}
                   </button>

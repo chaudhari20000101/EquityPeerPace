@@ -1,12 +1,9 @@
 import { memo } from 'react';
 import { Check, Copy, Download } from 'lucide-react';
 import type { CompanyPeerData, ManagementGuidance } from '../../types/financial.ts';
-import {
-  SECTOR_TEMPLATE_OPTIONS,
-  type PeerPromptContext,
-  type PromptSectorArchetype,
-} from '../../utils/guidancePrompt.ts';
+import { type PeerPromptContext } from '../../utils/guidancePrompt.ts';
 import type { SavedPromptPrefs } from './llmPromptPrefs.ts';
+import { LlmPromptCustomizer } from './LlmPromptCustomizer.tsx';
 
 interface LlmPromptLeftPanelProps {
   peers: CompanyPeerData[];
@@ -70,7 +67,7 @@ export const LlmPromptLeftPanel = memo(function LlmPromptLeftPanel({
             aria-selected={scope === 'single'}
             data-testid="prompt-scope-single-btn"
             onClick={() => onChangeScope('single')}
-            className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors whitespace-nowrap cursor-pointer ${
+            className={`min-h-[36px] sm:min-h-0 px-2.5 py-1 text-xs font-semibold rounded transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
               scope === 'single'
                 ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -85,7 +82,7 @@ export const LlmPromptLeftPanel = memo(function LlmPromptLeftPanel({
             disabled={peers.length < 2}
             data-testid="prompt-scope-batch-btn"
             onClick={() => onChangeScope('batch')}
-            className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+            className={`min-h-[36px] sm:min-h-0 px-2.5 py-1 text-xs font-semibold rounded transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
               scope === 'batch'
                 ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -111,7 +108,7 @@ export const LlmPromptLeftPanel = memo(function LlmPromptLeftPanel({
               data-testid="llm-prompt-stock-select"
               value={selectedPeer.ticker}
               onChange={(e) => onSelectTicker(e.target.value)}
-              className="h-8 px-2.5 text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="min-h-[36px] sm:min-h-0 sm:h-8 px-2.5 text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               {peers.map((p) => {
                 const importedHere = sessionImportedTickers.includes(p.ticker);
@@ -212,87 +209,10 @@ export const LlmPromptLeftPanel = memo(function LlmPromptLeftPanel({
         </div>
       )}
 
-      {/* Sector Template & Prompt Rule Customizer */}
-      <div className="p-2.5 bg-slate-50/90 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 rounded-md space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <label
-            htmlFor="llm-prompt-sector-select"
-            className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap"
-          >
-            Sector Template:
-          </label>
-          <select
-            id="llm-prompt-sector-select"
-            data-testid="llm-prompt-sector-select"
-            value={promptPrefs.sectorOverride}
-            onChange={(e) =>
-              onUpdatePromptPrefs({
-                sectorOverride: e.target.value as PromptSectorArchetype | 'auto',
-              })
-            }
-            className="h-7 px-2 text-[11px] font-medium bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-1 focus:ring-blue-600"
-          >
-            {SECTOR_TEMPLATE_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-
-          <div
-            className="inline-flex items-center p-0.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded ml-auto"
-            role="group"
-            aria-label="Guidance projection horizon"
-          >
-            {([2, 3] as const).map((yr) => (
-              <button
-                key={yr}
-                type="button"
-                aria-pressed={promptPrefs.horizonYears === yr}
-                onClick={() => onUpdatePromptPrefs({ horizonYears: yr })}
-                className={`px-2 py-0.5 text-[10px] font-mono font-semibold rounded cursor-pointer ${
-                  promptPrefs.horizonYears === yr
-                    ? 'bg-blue-700 text-white'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
-              >
-                {yr}Y
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-700 dark:text-slate-300">
-          <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={promptPrefs.includeSimpleMath}
-              onChange={(e) => onUpdatePromptPrefs({ includeSimpleMath: e.target.checked })}
-              className="rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600"
-            />
-            <span>Allow simple math (Sales × OPM)</span>
-          </label>
-          <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={promptPrefs.includePast4Q}
-              onChange={(e) => onUpdatePromptPrefs({ includePast4Q: e.target.checked })}
-              className="rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600"
-            />
-            <span>Include last 4Q Promise vs Delivery</span>
-          </label>
-        </div>
-
-        <input
-          type="text"
-          aria-label="Optional analyst focus note"
-          data-testid="llm-prompt-custom-focus"
-          value={promptPrefs.customFocus}
-          onChange={(e) => onUpdatePromptPrefs({ customFocus: e.target.value })}
-          placeholder="Optional analyst focus (e.g., store expansion payback, USFDA status, co-location racks)"
-          className="w-full h-7 px-2.5 text-[11px] bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-1 focus:ring-blue-600"
-        />
-      </div>
+      <LlmPromptCustomizer
+        promptPrefs={promptPrefs}
+        onUpdatePromptPrefs={onUpdatePromptPrefs}
+      />
 
       {/* Prompt Monospace Viewer */}
       <textarea
@@ -311,7 +231,7 @@ export const LlmPromptLeftPanel = memo(function LlmPromptLeftPanel({
             type="button"
             data-testid="copy-llm-prompt-btn"
             onClick={onCopyPrompt}
-            className={`inline-flex items-center gap-1.5 h-8 px-3.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 sm:h-8 px-3.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 ${
               copied
                 ? 'bg-emerald-700 dark:bg-emerald-600 text-white'
                 : 'bg-blue-700 dark:bg-blue-600 hover:bg-blue-800 dark:hover:bg-blue-500 text-white'
@@ -329,7 +249,7 @@ export const LlmPromptLeftPanel = memo(function LlmPromptLeftPanel({
             type="button"
             data-testid="download-llm-prompt-btn"
             onClick={onDownloadPromptTxt}
-            className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 sm:h-8 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Download .txt</span>

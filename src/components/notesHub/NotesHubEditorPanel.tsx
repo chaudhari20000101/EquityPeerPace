@@ -53,11 +53,11 @@ export const NotesHubEditorPanel = memo(function NotesHubEditorPanel({
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => onOpenTickerInStudy(activeTicker)}
-            className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded cursor-pointer"
+            className="inline-flex items-center gap-1 h-9 sm:h-7 px-2.5 sm:px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             <ExternalLink className="w-3 h-3" aria-hidden="true" />
             <span>Study</span>
@@ -68,7 +68,7 @@ export const NotesHubEditorPanel = memo(function NotesHubEditorPanel({
               disabled={exportingPdfTicker === activeTicker}
               onClick={() => onExportPdf(activeTicker)}
               title="Export one-page Research Memo PDF"
-              className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 rounded cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center gap-1 h-9 sm:h-7 px-2.5 sm:px-2 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 rounded cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900"
             >
               {exportingPdfTicker === activeTicker ? (
                 <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
@@ -80,21 +80,21 @@ export const NotesHubEditorPanel = memo(function NotesHubEditorPanel({
           )}
           {hasThesisContent(activeNote) &&
             (confirmClearTicker === activeTicker ? (
-              <div className="inline-flex items-center gap-1 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded px-1.5 h-7">
+              <div className="inline-flex items-center gap-1 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded px-1.5 min-h-[36px] sm:min-h-0 sm:h-7">
                 <span className="text-[10px] font-semibold text-red-700 dark:text-red-300">
                   Clear?
                 </span>
                 <button
                   type="button"
                   onClick={() => onConfirmClear(activeTicker)}
-                  className="px-1.5 py-0.5 text-[10px] font-bold text-white bg-red-600 hover:bg-red-700 rounded cursor-pointer"
+                  className="inline-flex items-center min-h-[36px] sm:min-h-0 px-2 sm:px-1.5 py-0.5 text-[10px] font-bold text-white bg-red-600 hover:bg-red-700 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
                 >
                   Yes
                 </button>
                 <button
                   type="button"
                   onClick={onCancelClear}
-                  className="px-1 py-0.5 text-[10px] text-slate-600 dark:text-slate-300 cursor-pointer"
+                  className="inline-flex items-center min-h-[36px] sm:min-h-0 px-2 sm:px-1 py-0.5 text-[10px] text-slate-600 dark:text-slate-300 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                 >
                   No
                 </button>
@@ -105,9 +105,9 @@ export const NotesHubEditorPanel = memo(function NotesHubEditorPanel({
                 onClick={() => onRequestClear(activeTicker)}
                 title={`Delete note for ${activeTicker}`}
                 aria-label={`Delete note for ${activeTicker}`}
-                className="inline-flex items-center h-7 px-2 text-slate-500 hover:text-red-700 dark:text-slate-400 dark:hover:text-red-400 border border-slate-200 dark:border-slate-700 rounded cursor-pointer"
+                className="inline-flex items-center justify-center min-w-[36px] h-9 sm:min-w-0 sm:h-7 px-2 text-slate-500 hover:text-red-700 dark:text-slate-400 dark:hover:text-red-400 border border-slate-200 dark:border-slate-700 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
-                <Trash2 className="w-3 h-3" aria-hidden="true" />
+                <Trash2 className="w-3.5 h-3.5 sm:w-3 sm:h-3" aria-hidden="true" />
               </button>
             ))}
         </div>
@@ -130,7 +130,7 @@ export const NotesHubEditorPanel = memo(function NotesHubEditorPanel({
                   conviction: e.target.value as ConvictionLevel,
                 })
               }
-              className="w-full h-8 px-2 text-xs font-medium bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full h-9 sm:h-8 px-2 text-xs font-medium bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               {CONVICTION_OPTIONS.map((c) => (
                 <option key={c} value={c}>
@@ -155,7 +155,7 @@ export const NotesHubEditorPanel = memo(function NotesHubEditorPanel({
                   stance: e.target.value as ResearchStance,
                 })
               }
-              className="w-full h-8 px-2 text-xs font-medium bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full h-9 sm:h-8 px-2 text-xs font-medium bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               {STANCE_OPTIONS.map((s) => (
                 <option key={s} value={s}>
@@ -185,7 +185,7 @@ export const NotesHubEditorPanel = memo(function NotesHubEditorPanel({
                 });
               }}
               placeholder="Target"
-              className="w-full h-8 px-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full h-9 sm:h-8 px-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             />
           </div>
 
@@ -209,7 +209,7 @@ export const NotesHubEditorPanel = memo(function NotesHubEditorPanel({
                 });
               }}
               placeholder="Target"
-              className="w-full h-8 px-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full h-9 sm:h-8 px-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             />
           </div>
         </div>

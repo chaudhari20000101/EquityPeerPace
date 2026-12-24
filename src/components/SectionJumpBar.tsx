@@ -145,7 +145,7 @@ export function SectionJumpBar({
               type="button"
               data-testid="expand-all-sections-btn"
               onClick={onExpandAll}
-              className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 rounded transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 sm:h-7 px-2.5 sm:px-2 text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 rounded transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
             >
               <ChevronsUpDown className="w-3 h-3" aria-hidden="true" />
               <span>Expand All</span>
@@ -156,7 +156,7 @@ export function SectionJumpBar({
               type="button"
               data-testid="collapse-all-sections-btn"
               onClick={onCollapseAll}
-              className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 sm:h-7 px-2.5 sm:px-2 text-[11px] font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
             >
               <ChevronsDownUp className="w-3 h-3" aria-hidden="true" />
               <span>Collapse All</span>

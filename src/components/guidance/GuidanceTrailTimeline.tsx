@@ -121,7 +121,7 @@ export function GuidanceTrailTimeline({
                     href={rev.sourceUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-0.5 text-blue-700 dark:text-blue-400 hover:underline ml-auto rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                    className="inline-flex items-center gap-0.5 min-h-[36px] sm:min-h-0 px-1.5 sm:px-0 text-blue-700 dark:text-blue-400 hover:underline ml-auto rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                   >
                     <span>Source</span>
                     <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -178,7 +178,7 @@ export function GuidanceTrailTimeline({
                       href={drv.sourceUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-0.5 text-blue-700 dark:text-blue-400 hover:underline ml-auto rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                      className="inline-flex items-center gap-0.5 min-h-[36px] sm:min-h-0 px-1.5 sm:px-0 text-blue-700 dark:text-blue-400 hover:underline ml-auto rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                     >
                       <span>Filing</span>
                       <ExternalLink className="w-3 h-3" aria-hidden="true" />

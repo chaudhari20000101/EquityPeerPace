@@ -3,18 +3,17 @@ import { buildDefaultChartPanes } from '../utils/valuation.ts';
 import { useThesisNotesSync } from './useThesisNotesSync.ts';
 import { useAppWorkspaceState } from './useAppWorkspaceState.ts';
 import { useAppBasketActions } from './useAppBasketActions.ts';
-import { useAppKeyboardShortcuts } from './useAppKeyboardShortcuts.ts';
 import { useAppNavigation } from './useAppNavigation.ts';
 import { useAppWorkspaceDerived } from './useAppWorkspaceDerived.ts';
 import { useWorkspaceAdminSession } from './useWorkspaceAdminSession.ts';
 import { useAppUiState } from './useAppUiState.ts';
 import { useRecentStudies } from './useRecentStudies.ts';
-import { useChartPaneActions } from './useChartPaneActions.ts';
-import { useGuidanceCrudHandlers } from './useGuidanceCrudHandlers.ts';
 import { useGuidanceFetchActions } from './useGuidanceFetchActions.ts';
 import { usePeerDataLoader } from './usePeerDataLoader.ts';
 import { usePeerListHandlers } from './usePeerListHandlers.ts';
 import { useWorkspacePersistence } from './useWorkspacePersistence.ts';
+import { useAppSecondaryActions } from './useAppSecondaryActions.ts';
+import { useStudyUrlSync } from './useStudyUrlSync.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 
 export const DEFAULT_PANES: ChartPaneConfig[] = buildDefaultChartPanes();
@@ -132,6 +131,7 @@ export function useAppController() {
     customMetrics: ws.customMetrics,
     savedLayouts: ws.savedLayouts,
     collapsedSections: ws.collapsedSections,
+    radarWeights: ws.radarWeights,
     savedPeerLists: ws.savedPeerLists,
     guidanceByTicker: ws.guidanceByTicker,
     adminStatus: admin.adminStatus,
@@ -158,6 +158,7 @@ export function useAppController() {
     setCustomMetrics: ws.setCustomMetrics,
     setSavedLayouts: ws.setSavedLayouts,
     setCollapsedSections: ws.setCollapsedSections,
+    setRadarWeights: ws.setRadarWeights,
     setHiddenTickers: ws.setHiddenTickers,
     setSoloTicker: ws.setSoloTicker,
     setFocalTicker: ws.setFocalTicker,
@@ -197,14 +198,6 @@ export function useAppController() {
     signOutUser: auth.signOutUser,
     setAdminTokenState: admin.setAdminTokenState,
     refreshAdminStatusFromServer: admin.refreshAdminStatusFromServer,
-  });
-
-  useAppKeyboardShortcuts({
-    peersRef: ws.peersRef,
-    isDocsOpen: ui.isDocsOpen,
-    isShortcutsOpen: ui.isShortcutsOpen,
-    setIsShortcutsOpen: ui.setIsShortcutsOpen,
-    handleNavigateToSection: nav.handleNavigateToSection,
   });
 
   const basket = useAppBasketActions({
@@ -265,82 +258,21 @@ export function useAppController() {
     handleOpenStudyList: basket.handleOpenStudyList,
   });
 
-  const chartActions = useChartPaneActions({
-    peers: ws.peers,
-    panes: ws.panes,
-    defaultPanesForBasket: derived.defaultPanesForBasket,
-    availableMetrics: derived.availableMetrics,
-    timeframe: ws.timeframe,
-    fairComparison: ws.fairComparison,
-    multiYAxis: ws.multiYAxis,
-    soloTicker: ws.soloTicker,
-    setFocalTicker: ws.setFocalTicker,
-    setSoloTicker: ws.setSoloTicker,
-    setFairComparison: ws.setFairComparison,
-    setMultiYAxis: ws.setMultiYAxis,
-    setHiddenTickers: ws.setHiddenTickers,
-    setPanes: ws.setPanes,
-    setHasCustomizedPanes: ws.setHasCustomizedPanes,
-    setCustomMetrics: ws.setCustomMetrics,
-    setSavedLayouts: ws.setSavedLayouts,
-    setTimeframe: ws.setTimeframe,
-    setCollapsedSections: ws.setCollapsedSections,
-  });
+  const secondary = useAppSecondaryActions({ ws, ui, derived, nav, basket });
 
-  const guidanceCrud = useGuidanceCrudHandlers({
-    peers: ws.peers,
+  useStudyUrlSync({
+    tickers: ws.tickers,
     focalTicker: ws.focalTicker,
-    guidanceByTicker: ws.guidanceByTicker,
-    activeTrailSelection: ui.activeTrailSelection,
-    setActiveTrailSelection: ui.setActiveTrailSelection,
-    setGuidanceByTicker: ws.setGuidanceByTicker,
-    setGuidanceErrors: ws.setGuidanceErrors,
-    setExternalImportNotice: ws.setExternalImportNotice,
-    persistGuidanceToServer: derived.persistGuidanceToServer,
-    handleFocusPeer: chartActions.handleFocusPeer,
+    isLauncherOpen: ui.isLauncherOpen,
+    isNotesHubOpen: ui.isNotesHubOpen,
+    isScreenerOpen: ui.isScreenerOpen,
+    activePeerMatrixTab: ui.activePeerMatrixTab,
+    setActivePeerMatrixTab: ui.setActivePeerMatrixTab,
+    setRequestedPeerMatrixTab: ui.setRequestedPeerMatrixTab,
+    handleOpenStudyList: basket.handleOpenStudyList,
+    handleOpenNotesHub: nav.handleOpenNotesHub,
+    handleOpenScreener: nav.handleOpenScreener,
   });
-
-  const isExtractingAny = Object.values(ws.guidanceLoading).some(Boolean);
-  const activeSoloTicker =
-    ws.soloTicker && ws.peers.length > 1 && ws.peers.some((p) => p.ticker === ws.soloTicker)
-      ? ws.soloTicker
-      : null;
-  const visiblePeerCount = activeSoloTicker
-    ? 1
-    : ws.peers.filter((p) => !ws.hiddenTickers.has(p.ticker)).length;
-  const isSingleVisible = visiblePeerCount === 1;
-  const activeGuidanceTicker = ws.focalTicker ?? ws.peers[0]?.ticker ?? '';
-  const showHubOrLauncher =
-    ui.isScreenerOpen ||
-    ui.isNotesHubOpen ||
-    (!ui.isLauncherOpen && ws.isLoadingPeers && ws.peers.length === 0) ||
-    ui.isLauncherOpen ||
-    ws.peers.length === 0;
-
-  const handleOpenFeedback = (tab: 'submit' | 'roadmap' = 'submit') =>
-    ui.setFeedbackModal({ open: true, tab, category: 'feature_request', ticker: null });
-  const handleRequestStockFetch = (requestedTicker?: string) =>
-    ui.setFeedbackModal({ open: true, tab: 'submit', category: 'stock_request', ticker: requestedTicker ?? null });
-  const handleOpenScreenerMarket = (initialTickers?: string[]) =>
-    ui.setMarketExplorerModal({ open: true, initialTickers });
-  const handleBackToStudy = () => {
-    ui.setIsScreenerOpen(false);
-    ui.setIsNotesHubOpen(false);
-    ui.setIsLauncherOpen(false);
-  };
-  const handleOpenTickersInStudy = (selectedTickers: string[]) => {
-    ui.setIsScreenerOpen(false);
-    ui.setIsLauncherOpen(false);
-    basket.handleOpenStudyList({ tickers: selectedTickers, listId: null, mode: 'cached-only' });
-  };
-  const handleMobileOpenNotes = () => {
-    if (!ui.isNotesHubOpen && !ui.isScreenerOpen && !ui.isLauncherOpen && ws.peers.length > 0) {
-      ui.setRequestedPeerMatrixTab({ tab: 'thesis', nonce: Date.now() });
-      nav.handleNavigateToSection('comparison');
-      return;
-    }
-    nav.handleOpenNotesHub(null);
-  };
 
   return {
     auth,
@@ -356,19 +288,7 @@ export function useAppController() {
     nav,
     basket,
     peerLists,
-    chartActions,
-    guidanceCrud,
     reportingLagDays,
-    isExtractingAny,
-    activeSoloTicker,
-    isSingleVisible,
-    activeGuidanceTicker,
-    showHubOrLauncher,
-    handleOpenFeedback,
-    handleRequestStockFetch,
-    handleOpenScreenerMarket,
-    handleBackToStudy,
-    handleOpenTickersInStudy,
-    handleMobileOpenNotes,
+    ...secondary,
   };
 }

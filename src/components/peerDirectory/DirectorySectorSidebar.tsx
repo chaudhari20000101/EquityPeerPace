@@ -41,14 +41,14 @@ export function DirectorySectorSidebar({
               onChange={(e) => onChangeSectorRailSearch(e.target.value)}
               aria-label="Filter sectors list"
               placeholder="Filter sectors…"
-              className="w-full h-7 pl-6.5 pr-6 text-[11px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-600"
+              className="w-full h-7 pl-6.5 pr-6 text-[11px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             />
             {sectorRailSearch && (
               <button
                 type="button"
                 onClick={() => onChangeSectorRailSearch('')}
                 aria-label="Clear sector filter"
-                className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 absolute right-1 top-1/2 -translate-y-1/2 cursor-pointer"
+                className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded absolute right-1 top-1/2 -translate-y-1/2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
                 <X className="w-3 h-3" aria-hidden="true" />
               </button>

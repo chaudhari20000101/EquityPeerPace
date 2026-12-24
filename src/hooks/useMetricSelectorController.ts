@@ -1,23 +1,11 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   CustomFormulaMetric,
   MetricDefinition,
   MetricKey,
 } from '../types/financial.ts';
 import { getMetricDefinition } from '../utils/valuation.ts';
-import {
-  filterMetricCategories,
-  getNextMetricOptionKey,
-  type MetricCategoryGroup,
-  type MetricNavDirection,
-} from '../utils/metricGuides.ts';
+import { filterMetricCategories, type MetricCategoryGroup } from '../utils/metricGuides.ts';
 import {
   calcDropdownCoords,
   calcHoverGuideCoords,
@@ -25,6 +13,7 @@ import {
   type PopupCoords,
 } from '../components/charts/metricSelectorPosition.ts';
 import { useMetricInfoPopover } from './useMetricInfoPopover.ts';
+import { useMetricSelectorKeyboard } from './useMetricSelectorKeyboard.ts';
 
 interface UseMetricSelectorControllerParams {
   value: MetricKey;
@@ -235,71 +224,19 @@ export function useMetricSelectorController({
     };
   }, [isOpen, closeDropdown]);
 
-  const navigateHighlighted = useCallback(
-    (direction: MetricNavDirection) => {
-      const nextKey = getNextMetricOptionKey(
-        flatFilteredOptions,
-        effectiveHighlightedKey,
-        direction,
-      );
-      if (!nextKey) return;
-      interactionModeRef.current = 'keyboard';
-      setHighlightedKey(nextKey);
-      window.requestAnimationFrame(() => {
-        scrollOptionIntoView(nextKey);
-        computeHoverGuidePosition(nextKey);
-      });
-    },
-    [flatFilteredOptions, effectiveHighlightedKey, scrollOptionIntoView, computeHoverGuidePosition],
-  );
-
-  const handleMenuKeyDown = (e: ReactKeyboardEvent) => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      closeDropdown(true);
-      return;
-    }
-    if (e.key === 'Tab') {
-      closeDropdown(false);
-      return;
-    }
-    if (flatFilteredOptions.length === 0) return;
-
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      navigateHighlighted('next');
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      navigateHighlighted('prev');
-    } else if (e.key === 'PageDown') {
-      e.preventDefault();
-      navigateHighlighted('pageDown');
-    } else if (e.key === 'PageUp') {
-      e.preventDefault();
-      navigateHighlighted('pageUp');
-    } else if (e.key === 'Home' && searchQuery.length === 0) {
-      e.preventDefault();
-      navigateHighlighted('first');
-    } else if (e.key === 'End' && searchQuery.length === 0) {
-      e.preventDefault();
-      navigateHighlighted('last');
-    } else if (e.key === 'Enter' && effectiveHighlightedKey) {
-      e.preventDefault();
-      handleSelectOption(effectiveHighlightedKey);
-    }
-  };
-
-  const handleTriggerKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (isOpen) return;
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      openDropdown();
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      openDropdown('last');
-    }
-  };
+  const { handleMenuKeyDown, handleTriggerKeyDown } = useMetricSelectorKeyboard({
+    isOpen,
+    searchQuery,
+    flatFilteredOptions,
+    effectiveHighlightedKey,
+    interactionModeRef,
+    setHighlightedKey,
+    scrollOptionIntoView,
+    computeHoverGuidePosition,
+    openDropdown,
+    closeDropdown,
+    handleSelectOption,
+  });
 
   return {
     isOpen,

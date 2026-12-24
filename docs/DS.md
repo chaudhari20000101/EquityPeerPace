@@ -1,7 +1,7 @@
 # EquityPeerPace — Design Specification (DS)
 
 **Document ID:** EPP-DS-001  
-**Version:** 4.5  
+**Version:** 5.2  
 **Product:** EquityPeerPace  
 **Stack:** React 19, TypeScript, Vite, Tailwind CSS v4, Recharts 3, D3.js 7, jsPDF, Express.js, Model Context Protocol (`@modelcontextprotocol/sdk`), Drizzle ORM + libSQL (SQLite / Turso), Firebase Auth & Firestore, Cheerio
 
@@ -18,38 +18,39 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 │  TopBar (Home · Notes+Badge · Screener) ──► Home / Notes / Screener        │
 │  MobileBottomBar (sticky <md: Home · Charts · Matrix · Notes / Screener)   │
 │  SectionJumpBar (sticky top-14, live counts, scroll-spy, expand/collapse)  │
-│  App.tsx (321) + hooks/ (useAppController · useMetricSelectorController ·  │
-│    useMultiPaneController 218 · useGuidanceEntryForm 215 ·                 │
-│    usePeerDirectoryController 213 · useWorkspaceImportExport 386 →         │
-│    importExportHelpers 111 + dynamic htmlSnapshotExport)                   │
+│  App.tsx (164) + AppWorkspaceMain (189) + WorkspaceTopChrome (181) +       │
+│    hooks/ (useAppController 294 · useStudyUrlSync 124 · useStudyListOpener │
+│    179 · useGuidanceSnapshotActions 117 · useChartLayoutActions 151 ·      │
+│    useWorkspaceImportExport + dynamic htmlSnapshotExport)                  │
 │             + AuthContext (firebaseConfig.ts env + public defaults)          │
-│             + AdminAccessModal (admin/* · Inbox/Session) + adminAuth 338   │
-│               → server/admin/adminTokenHelpers 132                         │
+│             + AdminAccessModal (admin/* · Inbox/Session) + adminAuth 284   │
+│               → server/admin/adminSessionTokens 87                         │
 │             + CommunityFeedbackModal (273 → feedback/* · Submit/Map/Queue)   │
 │             + ThemeContext + DocumentationModal (/docs/*.md via React AST) │
 │                                                                            │
-│  GlobalNotesHub (269 → notesHub/* · KPI · Filters · Editor · CSV · PDF)    │
-│  GuidanceScreenerHub (397 → screener/* · Lazy FundamentalScreenerView)     │
-│  PeerStudyLauncher (553 → launcher/*) ◄──► Cloud & Local Persistence Layer   │
+│  GlobalNotesHub (notesHub/* · KPI · Filters · Editor · CSV · PDF)          │
+│  GuidanceScreenerHub (272 → screener/* · Lazy FundamentalScreenerView)     │
+│  PeerStudyLauncher (launcher/LauncherHeroCard + gallery/templates)         │
 │  ├── PeerGroupDirectory (250+ lists · Table/Cards · Sector Rail · A–Z)     │
-│  └── PeerBasketBar (323 → peerBasket/* · Quick Switcher · 1+ Stock Tray)   │
+│  └── PeerBasketBar (234 → peerBasket/* · BasketWorkspaceActions · CopyLink)│
 │                         ├── Shared Server Hydration (/api/workspace/bootstrap)
 │                         ├── Firebase Auth + Firestore (6 Collections:        │
 │                         │   /users, /userSettings, /peerLists, /admins,      │
 │                         │   /userResearch/{uid}, .../theses/{tickerId})      │
 │                         ├── IndexedDB v2 (equitypeerpace-local-db)         │
-│                         ├── localStorage (guidance + 10 v1 mirror/pref keys) │
+│                         ├── localStorage (guidance + 11 v1 mirror/pref keys) │
 │                         ├── Portable Workspace .json (schemaVersion: 2)    │
-│                         ├── Read-Only HTML Snapshot (htmlSnapshot/*)         │
-│                         └── Vector PDF Reports (Charts/Guidance/Scenarios/Memo)
+│                         ├── Read-Only HTML Snapshot (htmlSnapshot/* + Radar) │
+│                         └── Vector PDF Reports (Charts/Guidance/Scen/Radar)  │
 │                                                                            │
 │  Analytical Views (Pure Derived Logic in src/utils/*.ts)                   │
-│   ├── utils/valuation.ts (45) → valuation/ (metricSpecs 994 ·              │
-│   │   tableHelpers 404 · timelineAndZoom 304 · valuationSeries 1,086)      │
-│   ├── utils/guidance.ts (64) → guidance/ (guidanceMeta 426 ·               │
-│   │   guidanceScoring 927 · guidanceProjection 560 ·                       │
-│   │   guidanceChartOverlays 723 · guidanceStorage 516)                     │
-│   ├── utils/htmlSnapshotExport.ts (22) → htmlSnapshot/ (7 modules)         │
+│   ├── utils/valuation.ts (45) → valuation/ (metricSpecs · tableHelpers ·   │
+│   │   timelineAndZoom · valuationSeries)                                   │
+│   ├── utils/peerRadarMatrix.ts (4) → peerRadar/ (types · marginTrend ·     │
+│   │   scoring · axes · exports · radarMatrixStorage) + radarMatrixPdfExport│
+│   ├── utils/guidance.ts (64) → guidance/ (guidanceMeta · guidanceScoring · │
+│   │   guidanceProjection · guidanceChartOverlays · guidanceStorage)        │
+│   ├── utils/htmlSnapshotExport.ts → htmlSnapshot/* (incl. radarMatrix)     │
 │   ├── utils/guidancePrompt.ts (28) → guidancePrompt/ (5 modules)           │
 │   ├── MultiPaneCharts (Bands · Custom Formulas · Layouts · Events · PDF)   │
 │   │   └── charts/ (PaneVerticalScrollbar · ChartTooltipContent ·           │
@@ -58,16 +59,17 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 │   │   useWorkspacePersistence · useChartPaneActions ·                      │
 │   │   useGuidanceCrudHandlers · usePeerListHandlers · useThesisNotesSync)  │
 │   ├── AppModals (8 lazy modals) · FundamentalScreenerView                  │
-│   ├── PeerComparisonMatrix (7 Tabs: Metrics|Scatter|Scenarios|Rel|Cash|Memo|r)
+│   ├── PeerComparisonMatrix (8 Tabs: Metrics|RadarMatrix|Scatter|Scen|Rel|) │
 │   │    ├── Metrics Table + Heatmap + Conviction Badges + 28-Col CSV Export │
 │   │    ├── PeerRadarChart (5-Axis Recharts: Focal vs. Peer Avg / All Peers)│
+│   │    ├── PeerRadarMatrixView (4 Pillars/7 Sub · Weights · Grid/Overlay · PDF)
 │   │    ├── ValuationGrowthScatter (15 Metrics · 5 Presets · Medians · CSV) │
 │   │    ├── ScenarioValuationTable (Bull/Base/Bear · Sync · P/E & EV · PDF) │
 │   │    ├── RelativeValuationChart (A÷B Ratio · ±1σ Bands · Swap · CSV)     │
 │   │    ├── CashConversionPanel (CFO/FCF/CCC Table + Bar + Trend + CSV)     │
 │   │    ├── ThesisMemoPanel (Lazy · Quick-Fill Targets · Filters · PDF)     │
 │   │    └── PriceCorrelationMatrix (D3 v7 + d3-transition · Clustering)     │
-│   ├── GuidanceSection (397 → guidance/* · Heatmap · Drift · LLM 510)       │
+│   ├── GuidanceSection (165 → guidance/GuidanceWorkbenchBody 240 + tabs)    │
 │   ├── ScreenerMarketExplorerModal (396 → screenerMarket/* · Range Filters) │
 │   └── ScreenerTables (405 → screener/* · Abs/YoY/QoQ · Std/Compact · CSV)  │
 └───────────────────────────────┬────────────────────────────────────────────┘
@@ -114,7 +116,7 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 | `/userSettings/{userId}` | Strictly Owner-only (`ownerId == userId == request.auth.uid`) | `{ ownerId, timeframe, fairComparison, multiYAxis, reportingLagEnabled, showGuidanceOverlay, paneMetrics (1..48), updatedAt }` |
 | `/peerLists/{listId}` | `public` readable by all; `private` strictly Owner/Admin; `cloneCount == 0` on create; owner edit OR public `+1 cloneCount` increment on update | `{ id, ownerId, ownerName, name (1..140), tickers (1+, no max cap), sectorTag? (0..100), notes? (0..400), sourceIndustryPath?, sourceIndustryName?, visibility ('public' \| 'private'), pinned, cloneCount, createdAt, updatedAt }` |
 | `/admins/{userId}` | Admin-managed (`create/delete: isAdmin()`, `list: false`, prevents self-escalation) | `{ uid, grantedAt }` |
-| `/userResearch/{userId}` | Strictly Owner-only (`list: false`; native Maps & Lists, zero `JSON.stringify` blobs) | `{ ownerId, customMetrics (≤30), savedLayouts (≤30), collapsedSections (≤8 keys), showChartEvents, promptPrefs, scenarioOverrides (≤200 keys), updatedAt }` |
+| `/userResearch/{userId}` | Strictly Owner-only (`list: false`; native Maps & Lists, zero `JSON.stringify` blobs) | `{ ownerId, customMetrics (≤30), savedLayouts (≤30), collapsedSections (≤8 keys), showChartEvents, promptPrefs, scenarioOverrides (≤200 keys), radarWeights (4 pillar floats 0..100), updatedAt }` |
 | `/userResearch/{userId}/theses/{tickerId}` | Strictly Owner-only (`list: isOwner(userId)`, zero `get()` reads; `sanitizeTickerDocId`) | `{ ownerId, tickerId, ticker, conviction, stance, targetBuyPrice, targetExitPrice, thesis (≤4000), catalysts (≤2000), risks (≤2000), updatedAt }` |
 
 ### 2.3 Browser IndexedDB Schema (`equitypeerpace-local-db`, Version 2)
@@ -138,6 +140,7 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
   - `equitypeerpace.promptPrefs.v1` — External LLM sector template archetype, horizon, derivation, and custom focus preferences (`ExternalLlmPromptModal.tsx`).
   - `equitypeerpace.llmAutoAdvance.v1` — Toggle preference (default `1` / ON) controlling auto-advance to the next unguided peer after single-stock JSON import (`ExternalLlmPromptModal.tsx`).
   - `equitypeerpace.statementDensity.v1` — Financial statement row density preference (`comfortable` / `Std` vs. `compact` / `Compact`, `ScreenerTables.tsx`).
+  - `equitypeerpace.radarWeights.v1` — Multi-Axis Peer Radar Matrix pillar weights (`valuation`, `capital_return`, `margin_trend`, `guidance`, normalized & persisted via `radarMatrixStorage.ts`).
   - `equitypeerpace.recentStudies.v1` — Local-only history of up to 8 recently opened studies (`recentStudies.ts`, `useRecentStudies.ts`, `RecentStudiesStrip.tsx`).
 - **Portable Workspace Snapshot (`schemaVersion: 2`):** `{ app: "EquityPeerPace", schemaVersion: 2, exportedAt, activeTickers, peers, guidanceByTicker, savedPeerLists }`, maintaining full backward compatibility with v1 and legacy `PeerPace` exports.
 
@@ -328,6 +331,33 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
   - Split 11 remaining 400–408 line modules into focused companions (trimmed to `224–355` lines): `server/db/repo/feedbackRepo.ts` (`252`) + `feedbackAdminRepo.ts` (`174`), `src/components/guidance/GuidanceRevisionForm.tsx` (`268`) + `GuidanceRevisionAttributionFields.tsx` (`208`), `src/hooks/useMetricSelectorController.ts` (`338`) + `useMetricInfoPopover.ts` (`98`), `src/utils/valuation/tableHelpers.ts` (`286`) + `peerBaselineHelpers.ts` (`129`), `server/mcp/readToolsStocks.ts` (`286`) + `readToolsMetrics.ts` (`138`), `server/mcp/registerMarketAndWorkspaceTools.ts` (`196`) + `registerWorkspaceTools.ts` (`222`), `src/utils/valuationScenarios/scatterQuadrant.ts` (`293`) + `scatterMetricValue.ts` (`117`), `src/hooks/useCommunityFeedbackData.ts` (`355`) + `communityFeedbackApi.ts` (`85`), `src/components/GuidanceTrailDrawer.tsx` (`235`) + `guidance/GuidanceTrailTimeline.tsx` (`195`), `src/components/thesisMemo/ThesisTrackerList.tsx` (`282`) + `ThesisTrackerHeader.tsx` (`159`), and `src/utils/guidancePdf/pdfExecutiveSections.ts` (`224`) + `pdfExecutiveBanner.ts` (`187`).
   - Hardened mobile touch targets (`h-9 sm:h-8`, `h-8 sm:h-7`, `h-7 sm:h-6`, `p-2 sm:p-1.5`), `aria-pressed` states, and `focus-visible` keyboard rings across `GuidanceRevisionForm`, `GuidanceTrailDrawer`, and `ThesisTrackerList`.
   - Added 3 unit test suites (`17` new tests): `src/utils/cachedStocksModel.test.ts`, `src/utils/guidanceMerge.test.ts`, and `src/utils/guidancePromptParser.test.ts`, bringing the suite to **70 files / 313 passing tests**.
+- **v4.6 Modular Splits, Modal/Table A11y Polish & Unit Test Expansion:**
+  - Split 11 remaining 386–399 line modules into focused companions (trimmed to `138–362` lines): `src/components/CustomFormulaModal.tsx` (`362`) + `charts/CustomFormulaOperandPicker.tsx` (`76`), `src/components/GuidanceScreenerHub.tsx` (`272`) + `screener/GuidanceScreenerToolbar.tsx` (`163`), `src/hooks/useAppBasketActions.ts` (`326`) + `useBasketPeerListUpserts.ts` (`102`), `src/components/ScreenerMarketExplorerModal.tsx` (`138`) + `hooks/useMarketExplorerState.ts` (`325`), `src/components/charts/FundamentalCagrComparisonPane.tsx` (`252`) + `FundamentalCagrHeader.tsx` (`200`), `src/components/MultiPaneCharts.tsx` (`329`) + `charts/MultiPaneSupplementalPanes.tsx` (`91`), `src/components/cachedStocks/CachedStocksHeaderRow.tsx` (`222`) + `CachedStocksFilterRow.tsx` (`197`), `src/utils/guidance/guidanceOverlayAnchors.ts` (`281`) + `guidanceForwardAnchors.ts` (`123`), `server/mcp/readToolsAnalytics.ts` (`199`) + `readToolsChartSeries.ts` (`204`), `src/components/AppModals.tsx` (`299`) + `AppAdminAndFeedbackModals.tsx` (`197`), and `src/hooks/workspacePersistence/useWorkspaceImportExport.ts` (`207`) + `workspaceSnapshotActions.ts` (`200`).
+  - Hardened mobile touch targets (`h-9 sm:h-8`, `h-8 sm:h-7`, `h-7 sm:h-6`, `p-2 sm:p-1`) and `focus-visible` keyboard rings across `CustomFormulaOperandPicker`, `GuidanceScreenerToolbar`, `GuidanceScreenerHub`, `FundamentalCagrHeader`, and `CachedStocksFilterRow`.
+  - Added 3 unit test suites (`9` new tests): `src/utils/promptEntryNormalizer.test.ts`, `src/utils/communityFeedbackApi.test.ts`, and `src/utils/scatterMetricValue.test.ts`, bringing the suite to **73 files / 322 passing tests**.
+- **v4.7 Modular Splits, Mobile Touch-Target/Focus Polish & Unit Test Expansion:**
+  - Split 11 remaining 372–385 line modules into focused companions (trimmed to `171–342` lines): `src/hooks/useExternalLlmPrompt.ts` (`342`) + `externalLlmPromptHelpers.ts` (`117`), `src/components/admin/AdminInboxTab.tsx` (`171`) + `AdminInboxItemCard.tsx` (`258`), `src/utils/priceCorrelationMatrix.ts` (`294`) + `correlationMatrixOrder.ts` (`99`), `src/utils/valuation/valuationSeries.ts` (`278`) + `customMetricSeries.ts` (`124`), `src/utils/guidancePrompt/promptEntryNormalizer.ts` (`237`) + `promptRevisionNormalizer.ts` (`280`), `src/components/charts/ChartPaneLines.tsx` (`194`) + `ChartPaneGuidanceLines.tsx` (`203`), `src/components/SharedCachedStocksTable.tsx` (`266`) + `cachedStocks/CachedStocksToolbar.tsx` (`153`), `src/components/FundamentalScreenerView.tsx` (`274`) + `fundamentalScreener/FundamentalScreenerSelectionBar.tsx` (`158`), `src/hooks/useAppController.ts` (`277`) + `useAppSecondaryActions.ts` (`130`), `src/components/ImportPriceCsvModal.tsx` (`242`) + `ImportPriceCsvDropzone.tsx` (`168`), and `src/components/charts/ChartTooltipContent.tsx` (`279`) + `chartTooltipHelpers.ts` (`110`).
+  - Hardened mobile touch targets (`min-h-[36px]–[40px] sm:min-h-0`, `min-w-[36px]–[38px] sm:min-w-0`) and `focus-visible` keyboard rings across `AdminInboxTab`, `AdminInboxItemCard`, `CachedStocksToolbar`, `SharedCachedStocksTable`, `FundamentalScreenerSelectionBar`, `ImportPriceCsvModal`, `ImportPriceCsvDropzone`, and `PeerDirectoryCardsView`.
+  - Added 4 unit test suites (`11` new tests): `src/utils/externalLlmPromptHelpers.test.ts`, `src/utils/chartTooltipHelpers.test.ts`, `src/utils/guidanceForwardAnchors.test.ts`, and `src/utils/adminModalUtils.test.ts`, bringing the suite to **77 files / 333 passing tests**.
+- **v4.8 Modular Splits, Lazy Doc Chunks, Mobile Polish & Unit Test Expansion:**
+  - Split 12 remaining 356–377 line modules into focused companions (`65–328` lines): `src/utils/valuation/coreMetricSpecs.ts` (`169`) + `yearlyAndTtmMetricSpecs.ts` (`214`), `src/utils/fundamentalScreener.ts` (`299`) + `fundamentalScreenerSelection.ts` (`97`), `src/utils/peerListCatalog.ts` (`254`) + `peerListCatalogStats.ts` (`139`), `src/components/CustomFormulaModal.tsx` (`269`) + `hooks/useCustomFormulaBuilder.ts` (`183`), `src/hooks/useGuidanceCrudHandlers.ts` (`253`) + `guidanceCrudHelpers.ts` (`140`), `src/components/ValuationGrowthScatter.tsx` (`328`) + `scatter/scatterDomainHelpers.ts` (`65`), `src/components/peerDirectory/PeerDirectoryCardsView.tsx` (`211`) + `PeerDirectoryCardHeader.tsx` (`203`), `src/components/peerDirectory/PeerDirectoryRowActions.tsx` (`250`) + `PeerDirectoryRowMetaButtons.tsx` (`154`), `src/components/screener/ScreenerDataTableCard.tsx` (`298`) + `screenerTableHelpers.ts` (`72`), `server/yahoo/priceNormalize.ts` (`110`) + `priceCsvParser.ts` (`259`), `server/stockService.ts` (`283`) + `stockServiceHelpers.ts` (`101`), and `src/components/llmPrompt/LlmPromptLeftPanel.tsx` (`276`) + `LlmPromptCustomizer.tsx` (`98`).
+  - Converted static `?raw` markdown imports in `src/components/docs/markdownParser.ts` into per-tab lazy dynamic `import()` loaders cached in memory by `DocumentationModal.tsx`, slashing `DocumentationModal-*.js` from **`243.41 kB` (`84.82 kB` gzip)** to **`21.69 kB` (`5.45 kB` gzip)** (**-91.1%**), splitting each doc into an on-demand chunk (`MCP` `9.03 kB`, `UM` `26.28 kB`, `FS` `38.56 kB`, `RS` `41.51 kB`, `TP` `46.38 kB`, `DS` `64.72 kB`), and trimming `index-*.js` to **`286.99 kB` (`72.52 kB` gzip)**.
+  - Hardened mobile touch targets (`min-h-[34px]–[36px] sm:min-h-0`, `min-w-[36px] sm:min-w-0`) and `focus-visible` keyboard rings across `CustomFormulaModal`, `PeerDirectoryCardHeader`, `PeerDirectoryRowActions`, `PeerDirectoryRowMetaButtons`, `ScreenerDataTableCard`, `LlmPromptLeftPanel`, `LlmPromptCustomizer`, and `DocumentationModal`.
+  - Added 6 unit test suites (`19` new tests): `server/stockServiceHelpers.test.ts`, `server/db/rowMappers.test.ts`, `src/utils/guidanceCrudHelpers.test.ts`, `src/utils/screenerTableHelpers.test.ts`, `src/utils/scatterDomainHelpers.test.ts`, and `src/utils/peerLoaderHelpers.test.ts`, bringing the suite to **83 files / 352 passing tests**.
+- **v4.9 Modular Splits, Lazy Sub-Panel Trimming, Mobile Polish & Unit Test Expansion:**
+  - Lazy-loaded conditional panels, charts, forms, and non-default tabs inside `GuidanceSection.tsx` (`149.79 kB` → **`86.91 kB`**, `17.58 kB` gzip, **`-42.0%`**) and `PeerStudyLauncher.tsx` (`178.39 kB` → **`123.84 kB`**, `21.32 kB` gzip, **`-30.6%`**); main entry bundle `index` stands at **`288.22 kB`** (`72.70 kB` gzip) built in `3.11s` with zero `>500 kB` warnings.
+  - Split 12 remaining 344–355 line modules into focused companions (`61–321` lines): `src/hooks/useCommunityFeedbackData.ts` (`284`) + `useStockRequestQueue.ts` (`148`), `src/components/peerMatrix/PeerMatrixMetricRow.tsx` (`321`) + `peerMatrixRowHelpers.ts` (`67`), `src/components/CashConversionPanel.tsx` (`298`) + `cashConversion/cashConversionHelpers.ts` (`81`), `src/components/TimelineZoomBar.tsx` (`302`) + `charts/timelineZoomHelpers.ts` (`111`), `src/components/relativeValuation/RelativeValuationParts.tsx` (`275`) + `RelativeValuationTooltip.tsx` (`80`), `src/components/ScenarioValuationTable.tsx` (`249`) + `scenarios/ScenarioControlsBar.tsx` (`143`), `src/components/TopBar.tsx` (`259`) + `topbar/TopBarNavLinks.tsx` (`132`), `src/components/guidance/GuidanceEntryForm.tsx` (`237`) + `GuidanceBasisAndValueFields.tsx` (`160`), `server/routes/peerAndStockRoutes.ts` (`243`) + `stockRefetchRoutes.ts` (`124`), `src/utils/chartFormulaParser.ts` (`287`) + `chartFormulaTemplates.ts` (`61`), `src/utils/peerMatrixHeatmap.ts` (`247`) + `peerMatrixHeatmapConfig.ts` (`116`), and `server/screener/screenerTableParser.ts` (`227`) + `screenerHtmlMeta.ts` (`138`).
+  - Hardened mobile touch targets (`min-h-[32px]–[36px] sm:min-h-0`, `min-w-[32px]–[36px] sm:min-w-0`) and `focus-visible` keyboard rings across `TopBar`, `TopBarNavLinks`, `PeerMatrixMetricRow`, `CashConversionPanel`, `ScenarioControlsBar`, `RelativeValuationParts`, `GuidanceEntryForm`, and `GuidanceBasisAndValueFields`.
+  - Added 6 unit test suites (`20` new tests): `server/priceCsvParser.test.ts`, `server/screenerTableParser.test.ts`, `src/utils/peerListHandlersHelpers.test.ts`, `src/utils/peerMatrixRowHelpers.test.ts`, `src/utils/cashConversionHelpers.test.ts`, and `src/utils/timelineZoomHelpers.test.ts`, bringing the suite to **89 files / 372 passing tests**.
+- **v5.0–v5.1 Persisted Radar Matrix Weights, HTML Snapshot Parity & Sub-300-Line Modularization:**
+  - Persisted Multi-Axis Peer Radar Matrix custom pillar weights (`equitypeerpace.radarWeights.v1` via `src/utils/peerRadar/radarMatrixStorage.ts`, `34` lines) alongside debounced cross-device Firestore `/userResearch/{uid}.radarWeights` sync (`firebaseResearchPayloads.ts`, `firestore.rules` `isValidRadarWeights`, `firebase-blueprint.json`, `useAppWorkspaceState.ts`, `useWorkspaceCloudSync.ts`) and active `radarWeights` propagation into standalone read-only **HTML Snapshots** (`snapshotPayload.ts` + `snapshotClientMatrix.ts` rendering `#radar-matrix-weights-note`).
+  - Hardened early post-reload study reopening (`usePeerHydration.ts`, `useAppBasketActions.ts`, `useWorkspaceBootstrap.ts`) so clicking **Reopen Study** before `/api/workspace/bootstrap` completes hydrates full stocks directly from `POST /api/stocks/batch` without overwriting full peers with bootstrap summaries.
+  - Split **all 16 remaining `335+`-line source files cleanly under 300 lines** (preserving backward-compatible barrel re-exports): `src/types/guidance.ts` (`2`) → `guidanceCore.ts` (`154`) + `guidanceAnalytics.ts` (`245`), `src/utils/focalPeerRadar.ts` (`174`) + `focalPeerRadarHelpers.ts` (`191`), `src/utils/guidance/guidanceProjection.ts` (`269`) + `guidanceProjectionValuation.ts` (`83`), `src/lib/firebasePayloads.ts` (`166`) + `firebasePeerListPayloads.ts` (`195`), `server/adminAuth.ts` (`284`) + `server/admin/adminSessionTokens.ts` (`87`), `src/components/correlation/useCorrelationMatrixD3.ts` (`227`) + `correlationD3Labels.ts` (`160`), `src/hooks/useExternalLlmPrompt.ts` (`288`) + `useExternalLlmPromptPrefsSync.ts` (`69`), `src/components/guidance/GuidanceHeaderBar.tsx` (`2`) → `GuidanceSectionHeader.tsx` (`95`) + `GuidanceCredibilityToolbar.tsx` (`248`), `src/utils/valuationScenarios/scenarioModels.ts` (`232`) + `scenarioStorageAndExport.ts` (`131`), `server/db/repo/stockAndMarketRepo.ts` (`230`) + `stockSummaryRepo.ts` (`116`), `src/utils/guidancePrompt/promptBuilder.ts` (`163`) + `promptSchemaTemplate.ts` (`188`), `src/components/thesisMemo/ThesisMemoEditor.tsx` (`281`) + `ThesisMemoEditorHeader.tsx` (`100`), `src/hooks/useMetricSelectorController.ts` (`275`) + `useMetricSelectorKeyboard.ts` (`119`), `src/components/screenerMarket/MarketCompaniesTable.tsx` (`240`) + `MarketCompanyRow.tsx` (`116`), `src/components/charts/EpsCagrComparisonPane.tsx` (`236`) + `EpsCagrBarChart.tsx` (`155`), and `server/mcp/writeToolsStocks.ts` (`243`) + `writeToolsStockImports.ts` (`111`). Zero non-test source files in `src/` or `server/` exceed 334 lines.
+  - Expanded unit coverage (`peerRadarMatrix.test.ts`, `htmlSnapshotExport.test.ts`, `firebasePayloads.test.ts`, `firestore.rules.test.ts`), bringing the suite to **90 files / 378 passing tests** across `58` node:test suites.
+- **v5.2 Shareable URL Deep Links & Complete Sub-300-Line Modularization:**
+  - Added **Shareable Study Deep Links** via pure URL serializer/parser `src/utils/studyUrlParams.ts` (`107` lines, `sanitizeUrlTicker`, `parseStudyUrlParams`, `buildStudyUrlSearch`, `buildShareableStudyUrl`), `src/hooks/useStudyUrlSync.ts` (`124` lines, live `window.history.replaceState` synchronization, React StrictMode-safe initial deep-link commit & abort guards, automatic `?` reset on **Home**), `src/hooks/useStudyListOpener.ts` (`179` lines, setting `preferredFocal` immediately before async `/api/stocks/batch` hydration), and a 1-click **Copy Link** (`copy-study-link-btn`) button inside `src/components/peerBasket/BasketWorkspaceActions.tsx` (`210` lines).
+  - Completed **100% sub-300-line codebase modularization** (`find src server -type f \( -name '*.ts' -o -name '*.tsx' \) ! -name '*.test.*'` returns **0 files exceeding 300 lines**), decomposing oversized modules into focused companions including `src/App.tsx` (`164`) + `src/components/workspace/AppWorkspaceMain.tsx` (`189`) + `WorkspaceTopChrome.tsx` (`181`), `src/components/PeerComparisonMatrix.tsx` (`212`) + `src/components/peerMatrix/PeerMatrixHeader.tsx` (`159`) + `PeerMatrixTabPanels.tsx` (`237`), `src/components/PeerBasketBar.tsx` (`234`) + `BasketWorkspaceActions.tsx` (`210`) + `SaveBasketListForm.tsx` (`99`), `src/components/charts/ChartPaneCard.tsx` (`267`) + `ChartPaneHeaderActions.tsx` (`204`) + `chartPaneDerived.ts` (`154`), `src/hooks/useGuidanceSnapshotActions.ts` (`117`), `src/hooks/useChartLayoutActions.ts` (`151`), `src/hooks/useRelativeValuationState.ts`, `src/hooks/workspacePersistence/useCloudResearchSync.ts` (`149`), and `server/mcp/registerPrompts.ts` (`100`).
+  - Added `src/utils/studyUrlParams.test.ts`, bringing automated unit verification to **91 test files / 386 passing tests across `61` node:test suites** alongside E2E **TC-36** (`tests/e2e/smoke.mjs`).
 
 ### 4.9 Research Thesis Memo & Screener Growth Engine (`src/utils/researchThesis.ts`)
 - **Thesis & Conviction Tracker (`ThesisMemoPanel.tsx`):** Manages `conviction`, `stance`, Buy Zone / Exit Target `%` distances to CMP, structured notes (`Core Thesis`, `Key Catalysts`, `Key Risks`), basket CSV export, one-page A4 `jsPDF` Research Memo export (`equitypeerpace-memo-<ticker>.pdf`), and per-ticker Firestore sync (`/userResearch/{uid}/theses/{tickerId}` via `sanitizeTickerDocId`).

@@ -80,7 +80,7 @@ export function ScorecardFilterBar({
               aria-pressed={metricFilter === opt.key}
               data-testid={`scorecard-metric-filter-${opt.key}`}
               onClick={() => onMetricFilterChange(opt.key)}
-              className={`px-2 py-1.5 sm:py-1 text-[11px] font-medium rounded-xs transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+              className={`min-h-[36px] sm:min-h-0 px-2 py-1.5 sm:py-1 text-[11px] font-medium rounded-xs transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                 metricFilter === opt.key
                   ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950 font-semibold'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -103,7 +103,7 @@ export function ScorecardFilterBar({
               aria-pressed={verdictFilter === opt.key}
               data-testid={`scorecard-verdict-filter-${opt.key}`}
               onClick={() => onVerdictFilterChange(opt.key)}
-              className={`px-2 py-1.5 sm:py-1 text-[11px] font-medium rounded-xs transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+              className={`min-h-[36px] sm:min-h-0 px-2 py-1.5 sm:py-1 text-[11px] font-medium rounded-xs transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                 verdictFilter === opt.key
                   ? 'bg-blue-600 text-white font-semibold'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -121,7 +121,7 @@ export function ScorecardFilterBar({
             data-testid="scorecard-sort-select"
             value={sortBy}
             onChange={(e) => onSortByChange(e.target.value as ScorecardSortBy)}
-            className="h-8 sm:h-7 px-2 text-[11px] font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 rounded focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
+            className="h-9 sm:h-7 px-2 text-[11px] font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 rounded focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
           >
             <option value="hit_rate">Sort: Hit Rate</option>
             <option value="evaluated">Sort: Evaluated Count</option>

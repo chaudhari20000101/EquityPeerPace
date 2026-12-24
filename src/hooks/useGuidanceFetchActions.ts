@@ -8,6 +8,7 @@ import type {
 import { getLatestTtmBaseline } from '../utils/valuation.ts';
 import { mergeManagementGuidance, normalizeManagementGuidance } from '../utils/guidance.ts';
 import { extractRecentQuartersForApi, getLatestFyLabel } from '../utils/appWorkspaceHelpers.ts';
+import { useGuidanceSnapshotActions } from './useGuidanceSnapshotActions.ts';
 
 interface UseGuidanceFetchActionsParams {
   peers: CompanyPeerData[];
@@ -59,26 +60,19 @@ export function useGuidanceFetchActions({
   requireAdminThen,
   refreshAdminStatusFromServer,
 }: UseGuidanceFetchActionsParams) {
-  const handleLoadGuidanceSnapshots = useCallback(
-    async (ticker: string): Promise<GuidanceArchiveSnapshot[] | null> => {
-      try {
-        const res = await fetch(`/api/stocks/${encodeURIComponent(ticker)}/guidance/snapshots`);
-        if (!res.ok) return null;
-        const data = (await res.json()) as { snapshots?: GuidanceArchiveSnapshot[] };
-        if (Array.isArray(data.snapshots)) {
-          setSnapshotsByTicker((prev) => ({
-            ...prev,
-            [ticker]: data.snapshots!,
-          }));
-          return data.snapshots;
-        }
-      } catch {
-        // Non-fatal
-      }
-      return null;
-    },
-    [setSnapshotsByTicker],
-  );
+  const {
+    handleLoadGuidanceSnapshots,
+    handleRestoreGuidanceSnapshot,
+    handleExportGuidancePdf,
+  } = useGuidanceSnapshotActions({
+    guidanceByTicker,
+    credibilityByTicker,
+    snapshotsByTicker,
+    setGuidanceByTicker,
+    setSnapshotsByTicker,
+    setExternalImportNotice,
+    requireAdminThen,
+  });
 
   const handleOpenExternalPrompt = useCallback(
     (ticker?: string, reason?: string, scope: 'single' | 'batch' = 'single') => {
@@ -197,49 +191,7 @@ export function useGuidanceFetchActions({
     ],
   );
 
-  const handleRestoreGuidanceSnapshot = useCallback(
-    (ticker: string, snapshotId: string) => {
-      requireAdminThen(
-        `Admin access is required to restore an archived AI guidance snapshot for ${ticker}.`,
-        (token) => {
-          void (async () => {
-            try {
-              const res = await fetch(
-                `/api/admin/stocks/${encodeURIComponent(ticker)}/guidance/restore/${encodeURIComponent(snapshotId)}`,
-                {
-                  method: 'POST',
-                  headers: { Authorization: `Bearer ${token}` },
-                },
-              );
-              const data = (await res.json()) as {
-                guidance?: ManagementGuidance;
-                error?: string;
-              };
-              if (!res.ok || !data.guidance) {
-                throw new Error(data.error || 'Failed to restore archived AI snapshot.');
-              }
-              setGuidanceByTicker((prev) => ({
-                ...prev,
-                [ticker]: normalizeManagementGuidance(data.guidance!),
-              }));
-              setExternalImportNotice({
-                kind: 'success',
-                message: `Restored archived AI guidance snapshot for ${ticker} (manual & document entries preserved).`,
-              });
-              void handleLoadGuidanceSnapshots(ticker);
-            } catch (err) {
-              setExternalImportNotice({
-                kind: 'error',
-                message:
-                  err instanceof Error ? err.message : 'Unable to restore guidance snapshot.',
-              });
-            }
-          })();
-        },
-      );
-    },
-    [requireAdminThen, handleLoadGuidanceSnapshots, setGuidanceByTicker, setExternalImportNotice],
-  );
+
 
   const handleExtractAllGuidance = useCallback(async () => {
     let firstFailure: { ticker: string; error: string } | null = null;
@@ -279,21 +231,7 @@ export function useGuidanceFetchActions({
     }
   }, [peers, handleFetchGuidance, setExternalPromptModal]);
 
-  const handleExportGuidancePdf = useCallback(
-    async (peer: CompanyPeerData): Promise<{ filename: string; snapshotCount: number }> => {
-      const freshSnapshots = await handleLoadGuidanceSnapshots(peer.ticker);
-      const archivedSnapshots = freshSnapshots ?? snapshotsByTicker[peer.ticker] ?? [];
-      const { exportGuidanceToPdf } = await import('../utils/guidancePdfExport.ts');
-      const filename = exportGuidanceToPdf({
-        peer,
-        guidance: guidanceByTicker[peer.ticker] ?? null,
-        credibility: credibilityByTicker[peer.ticker] ?? null,
-        archivedSnapshots,
-      });
-      return { filename, snapshotCount: archivedSnapshots.length };
-    },
-    [handleLoadGuidanceSnapshots, snapshotsByTicker, guidanceByTicker, credibilityByTicker],
-  );
+
 
   return {
     handleLoadGuidanceSnapshots,

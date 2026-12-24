@@ -15,6 +15,7 @@ import type {
   TimeframeRange,
   UserChartSettings,
 } from '../types/financial.ts';
+import type { RadarMatrixPillarWeights } from '../utils/peerRadarMatrix.ts';
 import type { SyncedUserResearchState } from '../lib/firebase.ts';
 import { createWorkspaceImportExportHandlers } from './workspacePersistence/useWorkspaceImportExport.ts';
 import { useWorkspaceCloudSync } from './workspacePersistence/useWorkspaceCloudSync.ts';
@@ -45,6 +46,7 @@ interface UseWorkspacePersistenceParams {
   customMetrics: CustomFormulaMetric[];
   savedLayouts: SavedChartLayout[];
   collapsedSections: Partial<Record<StudySectionId, boolean>>;
+  radarWeights: RadarMatrixPillarWeights;
   savedPeerLists: SavedPeerList[];
   guidanceByTicker: Record<string, ManagementGuidance>;
   adminStatus: AdminAuthStatus;
@@ -75,6 +77,7 @@ interface UseWorkspacePersistenceParams {
   setCustomMetrics: Dispatch<SetStateAction<CustomFormulaMetric[]>>;
   setSavedLayouts: Dispatch<SetStateAction<SavedChartLayout[]>>;
   setCollapsedSections: Dispatch<SetStateAction<Partial<Record<StudySectionId, boolean>>>>;
+  setRadarWeights: Dispatch<SetStateAction<RadarMatrixPillarWeights>>;
   setHiddenTickers: Dispatch<SetStateAction<Set<string>>>;
   setSoloTicker: Dispatch<SetStateAction<string | null>>;
   setFocalTicker: Dispatch<SetStateAction<string | null>>;
@@ -120,6 +123,7 @@ export function useWorkspacePersistence({
   customMetrics,
   savedLayouts,
   collapsedSections,
+  radarWeights,
   savedPeerLists,
   guidanceByTicker,
   adminStatus,
@@ -146,6 +150,7 @@ export function useWorkspacePersistence({
   setCustomMetrics,
   setSavedLayouts,
   setCollapsedSections,
+  setRadarWeights,
   setHiddenTickers,
   setSoloTicker,
   setFocalTicker,
@@ -184,6 +189,7 @@ export function useWorkspacePersistence({
     customMetrics,
     savedLayouts,
     collapsedSections,
+    radarWeights,
     guidanceByTicker,
     getFreshIdToken,
     saveUserChartSettingsInCloud,
@@ -198,6 +204,7 @@ export function useWorkspacePersistence({
     setCustomMetrics,
     setSavedLayouts,
     setCollapsedSections,
+    setRadarWeights,
     setAdminTokenState,
     refreshAdminStatusFromServer,
   });
@@ -238,6 +245,7 @@ export function useWorkspacePersistence({
     soloTicker,
     hiddenTickers,
     customMetrics,
+    radarWeights,
     savedPeerLists,
     guidanceByTicker,
     activeRequestIdRef,

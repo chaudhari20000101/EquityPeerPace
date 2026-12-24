@@ -116,7 +116,7 @@ export function MetricSelectorMenu({
               placeholder="Search metrics or category..."
               aria-label="Filter chart metrics"
               data-testid={`pane-metric-search-${paneNumber - 1}`}
-              className="w-full h-7 pl-8 pr-7 text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-200 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full h-9 sm:h-7 pl-8 pr-9 sm:pr-7 text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-200 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             />
             {searchQuery && (
               <button
@@ -124,7 +124,7 @@ export function MetricSelectorMenu({
                 tabIndex={-1}
                 onClick={onClearSearch}
                 aria-label="Clear metric search"
-                className="absolute right-1.5 p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                className="absolute right-0.5 sm:right-1.5 inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1 sm:p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
                 <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
@@ -192,7 +192,7 @@ export function MetricSelectorMenu({
                           }
                         }}
                         onClick={() => onSelect(opt.key)}
-                        className={`w-full pl-7 pr-3 py-1.5 text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                        className={`w-full min-h-[36px] sm:min-h-0 pl-7 pr-3 py-2 sm:py-1.5 text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 ${
                           isHighlighted
                             ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-900 dark:text-blue-200 font-medium'
                             : isSelected

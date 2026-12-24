@@ -51,7 +51,7 @@ export function LauncherGalleryBanners({
             aria-selected={activeGalleryTab === 'my'}
             onClick={() => onTabChange('my')}
             data-testid="tab-my-peer-lists"
-            className={`inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 text-xs font-semibold rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+            className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 sm:h-8 px-2.5 sm:px-3 text-xs font-semibold rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
               activeGalleryTab === 'my'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -74,7 +74,7 @@ export function LauncherGalleryBanners({
             aria-selected={activeGalleryTab === 'public'}
             onClick={() => onTabChange('public')}
             data-testid="tab-public-gallery"
-            className={`inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 text-xs font-semibold rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+            className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 sm:h-8 px-2.5 sm:px-3 text-xs font-semibold rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
               activeGalleryTab === 'public'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -109,7 +109,7 @@ export function LauncherGalleryBanners({
             onClick={onSignInWithGoogle}
             disabled={isSigningIn}
             data-testid="launcher-google-signin-btn"
-            className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md shrink-0 cursor-pointer disabled:opacity-60 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[36px] sm:min-h-0 sm:h-8 px-3 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md shrink-0 cursor-pointer disabled:opacity-60 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             {isSigningIn ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -133,7 +133,7 @@ export function LauncherGalleryBanners({
             onClick={onSyncLocalListsClick}
             disabled={syncingLocalLists}
             data-testid="sync-local-lists-cloud-btn"
-            className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md shrink-0 cursor-pointer disabled:opacity-60 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[36px] sm:min-h-0 sm:h-8 px-3 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md shrink-0 cursor-pointer disabled:opacity-60 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
           >
             {syncingLocalLists ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />

@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   collection,
   doc,
   getDoc,
-  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -17,21 +16,13 @@ import {
   buildFirestoreErrorInfo,
   buildFirestoreUserProfilePayload,
   db,
-  hydrateChartSettingsFromFirestore,
   hydratePeerListFromFirestore,
-  hydrateUserResearchStateFromFirestore,
-  hydrateUserStockThesisFromFirestore,
   isFirebaseConfigured,
   OperationType,
-  type SyncedUserResearchState,
 } from '../../lib/firebase.ts';
-import type { SavedPeerList, UserChartSettings } from '../../types/financial.ts';
+import type { SavedPeerList } from '../../types/financial.ts';
 import { sortSavedPeerLists } from '../../utils/localWorkspaceDb.ts';
-import {
-  DEFAULT_RESEARCH_STATE,
-  type HydratedCloudThesis,
-  type ResearchSyncStatus,
-} from './authTypes.ts';
+import { useResearchSubscriptions } from './useResearchSubscriptions.ts';
 
 export function useAuthSubscriptions() {
   const [user, setUser] = useState<User | null>(null);
@@ -42,13 +33,7 @@ export function useAuthSubscriptions() {
   const [publicPeerLists, setPublicPeerLists] = useState<SavedPeerList[]>([]);
   const [cloudListsLoaded, setCloudListsLoaded] = useState<boolean>(false);
   const [publicGalleryLoaded, setPublicGalleryLoaded] = useState<boolean>(false);
-  const [cloudChartSettings, setCloudChartSettings] = useState<UserChartSettings | null>(null);
-  const [cloudResearchState, setCloudResearchState] = useState<SyncedUserResearchState | null>(null);
-  const [cloudResearchLoaded, setCloudResearchLoaded] = useState<boolean>(false);
-  const [cloudThesisNotes, setCloudThesisNotes] = useState<Record<string, HydratedCloudThesis>>({});
-  const [cloudThesesLoaded, setCloudThesesLoaded] = useState<boolean>(false);
-  const [researchSyncStatus, setResearchSyncStatus] = useState<ResearchSyncStatus>('local');
-  const latestResearchStateRef = useRef<SyncedUserResearchState>(DEFAULT_RESEARCH_STATE);
+  const research = useResearchSubscriptions(authReady, user);
 
   // Listen to Firebase Auth state & upsert private user profile on sign-in
   useEffect(() => {
@@ -68,12 +53,6 @@ export function useAuthSubscriptions() {
         setIsAdminDocPresent(false);
         setMyPeerLists([]);
         setCloudListsLoaded(false);
-        setCloudChartSettings(null);
-        setCloudResearchState(null);
-        setCloudResearchLoaded(false);
-        setCloudThesisNotes({});
-        setCloudThesesLoaded(false);
-        setResearchSyncStatus('local');
         return;
       }
 
@@ -199,110 +178,6 @@ export function useAuthSubscriptions() {
     return () => unsubscribe();
   }, [authReady, user]);
 
-  // Real-time Per-User Chart Settings subscription (ONLY attached when authReady && user)
-  useEffect(() => {
-    if (!authReady || !user || !db) return;
-    const settingsRef = doc(db, 'userSettings', user.uid);
-
-    const unsubscribe = onSnapshot(
-      settingsRef,
-      (docSnap) => {
-        if (!docSnap.exists()) {
-          setCloudChartSettings(null);
-          return;
-        }
-        const hydrated = hydrateChartSettingsFromFirestore(
-          docSnap.data() as Record<string, unknown>,
-        );
-        setCloudChartSettings(hydrated);
-      },
-      (err) => {
-        const info = buildFirestoreErrorInfo(
-          err,
-          OperationType.GET,
-          `userSettings/${user.uid}`,
-        );
-        console.error('Firestore Chart Settings Error:', JSON.stringify(info));
-      },
-    );
-
-    return () => unsubscribe();
-  }, [authReady, user]);
-
-  // Real-time Per-User Research State subscription (/userResearch/{uid})
-  useEffect(() => {
-    if (!authReady || !user || !db) return;
-    const researchRef = doc(db, 'userResearch', user.uid);
-
-    const unsubscribe = onSnapshot(
-      researchRef,
-      (docSnap) => {
-        if (!docSnap.exists()) {
-          setCloudResearchState(null);
-          setCloudResearchLoaded(true);
-          return;
-        }
-        const hydrated = hydrateUserResearchStateFromFirestore(
-          docSnap.data() as Record<string, unknown>,
-        );
-        if (hydrated) {
-          latestResearchStateRef.current = hydrated;
-          setCloudResearchState(hydrated);
-          setResearchSyncStatus('synced');
-        }
-        setCloudResearchLoaded(true);
-      },
-      (err) => {
-        const info = buildFirestoreErrorInfo(
-          err,
-          OperationType.GET,
-          `userResearch/${user.uid}`,
-        );
-        console.error('Firestore Research State Error:', JSON.stringify(info));
-        setCloudResearchLoaded(true);
-        setResearchSyncStatus('error');
-      },
-    );
-
-    return () => unsubscribe();
-  }, [authReady, user]);
-
-  // Real-time Per-User Stock Theses subscription (/userResearch/{uid}/theses)
-  useEffect(() => {
-    if (!authReady || !user || !db) return;
-    const thesesQuery = query(
-      collection(db, 'userResearch', user.uid, 'theses'),
-      limit(200),
-    );
-
-    const unsubscribe = onSnapshot(
-      thesesQuery,
-      (snapshot) => {
-        const nextMap: Record<string, HydratedCloudThesis> = {};
-        for (const docSnap of snapshot.docs) {
-          const item = hydrateUserStockThesisFromFirestore(
-            docSnap.data() as Record<string, unknown>,
-          );
-          if (item) nextMap[item.ticker] = item;
-        }
-        setCloudThesisNotes(nextMap);
-        setCloudThesesLoaded(true);
-      },
-      (err) => {
-        const info = buildFirestoreErrorInfo(
-          err,
-          OperationType.LIST,
-          `userResearch/${user.uid}/theses`,
-        );
-        console.error('Firestore Theses Error:', JSON.stringify(info));
-        setCloudThesesLoaded(true);
-        setResearchSyncStatus('error');
-      },
-    );
-
-    return () => unsubscribe();
-  }, [authReady, user]);
-
   return {
     user,
     authReady,
@@ -311,13 +186,6 @@ export function useAuthSubscriptions() {
     publicPeerLists,
     cloudListsLoaded,
     publicGalleryLoaded,
-    cloudChartSettings,
-    cloudResearchState,
-    cloudResearchLoaded,
-    cloudThesisNotes,
-    cloudThesesLoaded,
-    researchSyncStatus,
-    setResearchSyncStatus,
-    latestResearchStateRef,
+    ...research,
   };
 }

@@ -9,6 +9,10 @@ import type {
 import type { SaveMarketPeerListPayload } from '../components/ScreenerMarketExplorerModal.tsx';
 import { canModifyPeerList, isAdminManagedPeerList } from '../utils/peerListPermissions.ts';
 import { buildNewPeerList, executeDeletePeerList } from './peerListHandlersHelpers.ts';
+import {
+  executeClonePublicPeerList,
+  executeSyncLocalListsToCloud,
+} from './peerListCloudSyncHelpers.ts';
 
 interface AuthUserLike {
   uid: string;
@@ -259,51 +263,22 @@ export function usePeerListHandlers({
     });
   };
 
-  const handleClonePublicPeerList = async (sourceList: SavedPeerList): Promise<void> => {
-    if (!user) {
-      const signedIn = await signInWithGoogle();
-      if (!signedIn) return;
-    }
-    try {
-      const cloned = await clonePublicPeerList(sourceList);
-      setPeerImportNotice({
-        kind: 'success',
-        message: `Cloned "${sourceList.name}" into My Peer Lists as "${cloned.name}".`,
-      });
-    } catch (err) {
-      setValidationError(
-        err instanceof Error ? err.message : 'Unable to clone public peer list right now.',
-      );
-    }
-  };
+  const handleClonePublicPeerList = (sourceList: SavedPeerList): Promise<void> =>
+    executeClonePublicPeerList(sourceList, {
+      user,
+      signInWithGoogle,
+      clonePublicPeerList,
+      setPeerImportNotice,
+      setValidationError,
+    });
 
-  const handleSyncLocalListsToCloud = async (): Promise<void> => {
-    if (!user || localOnlyLists.length === 0) return;
-    let syncedCount = 0;
-    for (const list of localOnlyLists) {
-      try {
-        await createPeerListInCloud({
-          name: list.name,
-          tickers: list.tickers,
-          sectorTag: list.sectorTag,
-          notes: list.notes,
-          sourceIndustryPath: list.sourceIndustryPath,
-          sourceIndustryName: list.sourceIndustryName,
-          visibility: list.visibility ?? 'public',
-          pinned: Boolean(list.pinned),
-        });
-        syncedCount++;
-      } catch {
-        // Continue syncing remaining lists
-      }
-    }
-    if (syncedCount > 0) {
-      setPeerImportNotice({
-        kind: 'success',
-        message: `Synced ${syncedCount} local peer ${syncedCount === 1 ? 'list' : 'lists'} to your Google cloud account.`,
-      });
-    }
-  };
+  const handleSyncLocalListsToCloud = (): Promise<void> =>
+    executeSyncLocalListsToCloud({
+      user,
+      localOnlyLists,
+      createPeerListInCloud,
+      setPeerImportNotice,
+    });
 
   return {
     handleCreatePeerList,

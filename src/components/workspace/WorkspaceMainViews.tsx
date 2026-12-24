@@ -118,7 +118,7 @@ export function WorkspaceStatusBanners({
           <button
             type="button"
             onClick={onClearAuthError}
-            className="text-xs font-semibold underline cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 rounded"
+            className="inline-flex items-center min-h-[36px] sm:min-h-0 px-2 sm:px-0 text-xs font-semibold underline cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 rounded"
           >
             Dismiss
           </button>

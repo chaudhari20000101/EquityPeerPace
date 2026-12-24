@@ -141,7 +141,7 @@ export function GuidanceScorecardMatrix({
                 setMetricFilter('all');
                 setVerdictFilter('all');
               }}
-              className="text-blue-700 dark:text-blue-400 font-semibold hover:underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              className="inline-flex items-center min-h-[36px] sm:min-h-0 px-2 sm:px-0 text-blue-700 dark:text-blue-400 font-semibold hover:underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               Reset filters
             </button>

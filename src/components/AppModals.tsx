@@ -15,8 +15,7 @@ import type {
 import type { FeedbackModalTab } from './CommunityFeedbackModal.tsx';
 import type { SaveMarketPeerListPayload } from './ScreenerMarketExplorerModal.tsx';
 import type { ParsedExternalGuidanceResult } from '../utils/guidancePrompt.ts';
-import { orderPeersByTickers } from '../utils/appWorkspaceHelpers.ts';
-import { savePeersToLocalDb } from '../utils/localWorkspaceDb.ts';
+import { AppAdminAndFeedbackModals } from './AppAdminAndFeedbackModals.tsx';
 
 const ScreenerMarketExplorerModal = lazy(() =>
   import('./ScreenerMarketExplorerModal.tsx').then((m) => ({
@@ -46,16 +45,6 @@ const ExternalLlmPromptModal = lazy(() =>
 const DocumentationModal = lazy(() =>
   import('./DocumentationModal.tsx').then((m) => ({
     default: m.DocumentationModal,
-  })),
-);
-const AdminAccessModal = lazy(() =>
-  import('./AdminAccessModal.tsx').then((m) => ({
-    default: m.AdminAccessModal,
-  })),
-);
-const CommunityFeedbackModal = lazy(() =>
-  import('./CommunityFeedbackModal.tsx').then((m) => ({
-    default: m.CommunityFeedbackModal,
   })),
 );
 const KeyboardShortcutsModal = lazy(() =>
@@ -268,105 +257,28 @@ export function AppModals({
         />
       )}
 
-      {adminModal.open && (
-        <AdminAccessModal
-          open={adminModal.open}
-          adminStatus={adminStatus}
-          adminToken={adminToken}
-          reason={adminModal.reason}
-          onClose={() => setAdminModal({ open: false, reason: null, pendingAction: null })}
-          onAuthenticated={(token, nextStatus) => {
-            setAdminTokenState(token);
-            setAdminStatus(nextStatus);
-            const pending = adminModal.pendingAction;
-            setAdminModal({ open: false, reason: null, pendingAction: null });
-            if (pending) {
-              pending(token);
-            }
-          }}
-          onLogout={() => {
-            setAdminTokenState(null);
-            setAdminStatus((prev) => ({
-              ...prev,
-              authenticated: false,
-              unreadInboxCount: undefined,
-              pendingStockRequestCount: undefined,
-            }));
-            void refreshAdminStatusFromServer(null);
-            onGoHome();
-          }}
-          onInboxCountsChange={(counts) => {
-            setAdminStatus((prev) => ({
-              ...prev,
-              unreadInboxCount: counts.unreadInboxCount,
-              pendingStockRequestCount: counts.pendingStockRequestCount,
-            }));
-          }}
-          onStockFetchedFromInbox={(fetchedPeer) => {
-            const nextCache = {
-              ...localCacheByTickerRef.current,
-              [fetchedPeer.ticker]: fetchedPeer,
-            };
-            localCacheByTickerRef.current = nextCache;
-            setCachedPeersByTicker(nextCache);
-            void savePeersToLocalDb([fetchedPeer]);
-            setLocalCacheStatus((prev) => ({
-              ...prev,
-              cachedPeerCount: Object.keys(nextCache).length,
-              lastSavedAt: fetchedPeer.fetchedAt,
-            }));
-            if (tickers.includes(fetchedPeer.ticker)) {
-              const nextList = orderPeersByTickers(
-                [...peersRef.current.filter((p) => p.ticker !== fetchedPeer.ticker), fetchedPeer],
-                tickers,
-              );
-              peersRef.current = nextList;
-              setPeers(nextList);
-            }
-          }}
-        />
-      )}
-
-      {feedbackModal.open && (
-        <CommunityFeedbackModal
-          isOpen={feedbackModal.open}
-          initialTab={feedbackModal.tab}
-          initialCategory={feedbackModal.category}
-          initialTicker={feedbackModal.ticker}
-          activeTickers={tickers}
-          focalTicker={focalTicker}
-          peerCount={peers.length}
-          cachedPeersByTicker={cachedPeersByTicker}
-          isAdminAuthenticated={adminStatus.authenticated}
-          adminToken={adminToken}
-          onOpenAdminLogin={() => {
-            setFeedbackModal((prev) => ({ ...prev, open: false }));
-            setAdminModal({
-              open: true,
-              reason: 'Sign in with Google or unlock Admin to submit requests or fetch missing stocks.',
-              pendingAction: null,
-            });
-          }}
-          onGoHome={onGoHome}
-          onClose={() => setFeedbackModal((prev) => ({ ...prev, open: false }))}
-          onOpenTickerInStudy={(selectedTicker) => {
-            const nextTickers = [
-              selectedTicker,
-              ...tickers.filter((t) => t !== selectedTicker),
-            ];
-            onOpenStudyList({
-              tickers: nextTickers,
-              listId: null,
-              mode: 'cached-only',
-            });
-          }}
-          onFeedbackSubmitted={() => {
-            if (adminStatus.authenticated) {
-              void refreshAdminStatusFromServer();
-            }
-          }}
-        />
-      )}
+      <AppAdminAndFeedbackModals
+        peers={peers}
+        tickers={tickers}
+        focalTicker={focalTicker}
+        cachedPeersByTicker={cachedPeersByTicker}
+        adminToken={adminToken}
+        adminStatus={adminStatus}
+        setAdminStatus={setAdminStatus}
+        setAdminTokenState={setAdminTokenState}
+        adminModal={adminModal}
+        setAdminModal={setAdminModal}
+        refreshAdminStatusFromServer={refreshAdminStatusFromServer}
+        localCacheByTickerRef={localCacheByTickerRef}
+        peersRef={peersRef}
+        setCachedPeersByTicker={setCachedPeersByTicker}
+        setLocalCacheStatus={setLocalCacheStatus}
+        setPeers={setPeers}
+        onGoHome={onGoHome}
+        feedbackModal={feedbackModal}
+        setFeedbackModal={setFeedbackModal}
+        onOpenStudyList={onOpenStudyList}
+      />
 
       {isDocsOpen && (
         <DocumentationModal

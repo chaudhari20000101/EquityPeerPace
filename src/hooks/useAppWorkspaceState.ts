@@ -20,6 +20,10 @@ import {
   loadSavedChartLayoutsFromStorage,
 } from '../utils/chartEnhancements.ts';
 import { loadStoredGuidanceMap } from '../utils/guidance.ts';
+import {
+  loadStoredRadarWeights,
+  type RadarMatrixPillarWeights,
+} from '../utils/peerRadarMatrix.ts';
 import { IDLE_PROGRESS_STATE } from '../utils/appWorkspaceHelpers.ts';
 
 /**
@@ -55,6 +59,9 @@ export function useAppWorkspaceState(defaultPanes: ChartPaneConfig[]) {
   const [collapsedSections, setCollapsedSections] = useState<
     Partial<Record<StudySectionId, boolean>>
   >(() => loadCollapsedSectionsFromStorage());
+  const [radarWeights, setRadarWeights] = useState<RadarMatrixPillarWeights>(() =>
+    loadStoredRadarWeights(),
+  );
   const [hiddenTickers, setHiddenTickers] = useState<Set<string>>(() => new Set());
   const [soloTicker, setSoloTicker] = useState<string | null>(null);
 
@@ -136,6 +143,8 @@ export function useAppWorkspaceState(defaultPanes: ChartPaneConfig[]) {
     setSavedLayouts,
     collapsedSections,
     setCollapsedSections,
+    radarWeights,
+    setRadarWeights,
     hiddenTickers,
     setHiddenTickers,
     soloTicker,

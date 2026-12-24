@@ -58,7 +58,7 @@ export const FeedbackRoadmapTab = memo(function FeedbackRoadmapTab({
             type="button"
             aria-pressed={statusFilter === 'all'}
             onClick={() => onChangeStatusFilter('all')}
-            className={`h-7 px-2.5 rounded-md text-[11px] font-semibold border cursor-pointer ${
+            className={`min-h-[36px] sm:min-h-0 h-9 sm:h-7 px-2.5 rounded-md text-[11px] font-semibold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
               statusFilter === 'all'
                 ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950 border-slate-900 dark:border-slate-100'
                 : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
@@ -72,7 +72,7 @@ export const FeedbackRoadmapTab = memo(function FeedbackRoadmapTab({
               type="button"
               aria-pressed={statusFilter === status}
               onClick={() => onChangeStatusFilter(status)}
-              className={`h-7 px-2.5 rounded-md text-[11px] font-semibold border cursor-pointer ${
+              className={`min-h-[36px] sm:min-h-0 h-9 sm:h-7 px-2.5 rounded-md text-[11px] font-semibold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                 statusFilter === status
                   ? 'bg-blue-700 dark:bg-blue-600 text-white border-blue-700 dark:border-blue-600'
                   : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
@@ -88,7 +88,7 @@ export const FeedbackRoadmapTab = memo(function FeedbackRoadmapTab({
             aria-label="Sort roadmap items"
             value={sortMode}
             onChange={(e) => onChangeSortMode(e.target.value === 'newest' ? 'newest' : 'top')}
-            className="h-7 px-2 text-[11px] font-medium bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-200"
+            className="min-h-[36px] sm:min-h-0 h-9 sm:h-7 px-2 text-[11px] font-medium bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             <option value="top">Most Upvoted</option>
             <option value="newest">Newest First</option>
@@ -96,7 +96,7 @@ export const FeedbackRoadmapTab = memo(function FeedbackRoadmapTab({
           <button
             type="button"
             onClick={onSuggestFeature}
-            className="inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md cursor-pointer"
+            className="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 h-9 sm:h-7 px-2.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1"
           >
             <Plus className="w-3 h-3" aria-hidden="true" />
             <span>Suggest Feature</span>
@@ -119,7 +119,7 @@ export const FeedbackRoadmapTab = memo(function FeedbackRoadmapTab({
             type="button"
             onClick={onSignInWithGoogle}
             disabled={isSigningIn}
-            className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 h-9 sm:h-7 px-2.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1"
           >
             <LogIn className="w-3 h-3" aria-hidden="true" />
             <span>{isSigningIn ? 'Signing in…' : 'Sign in with Google'}</span>
@@ -151,7 +151,7 @@ export const FeedbackRoadmapTab = memo(function FeedbackRoadmapTab({
           <button
             type="button"
             onClick={onSuggestFeature}
-            className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 h-9 sm:h-8 px-3 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Suggest Feature</span>
@@ -171,7 +171,7 @@ export const FeedbackRoadmapTab = memo(function FeedbackRoadmapTab({
                 aria-pressed={item.hasUpvoted}
                 aria-label={`${item.hasUpvoted ? 'Remove upvote from' : 'Upvote'} ${item.title} (${item.upvoteCount} votes)`}
                 data-testid={`roadmap-upvote-${item.id}`}
-                className={`w-12 py-1.5 rounded-md border flex flex-col items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                className={`w-12 min-h-[44px] py-1.5 rounded-md border flex flex-col items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                   item.hasUpvoted
                     ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300'
                     : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'

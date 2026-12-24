@@ -1,75 +1,22 @@
 import type {
   CompanyPeerData,
   GuidanceArchiveSnapshot,
-  GuidanceBasis,
   GuidanceCredibilitySummary,
   GuidanceDriverReference,
-  GuidanceDriverSector,
-  GuidanceFrequency,
-  GuidanceMetric,
-  GuidanceSourceType,
-  GuidanceValueType,
   ManagementGuidance,
 } from '../types/financial.ts';
 import { useTheme } from '../context/ThemeContext.tsx';
 import { useGuidanceSectionState } from '../hooks/useGuidanceSectionState.ts';
-import { GuidanceReliabilityHeatmap } from './GuidanceReliabilityHeatmap.tsx';
 import { GuidanceScorecardMatrix } from './GuidanceScorecardMatrix.tsx';
-import { GuidanceDriftChart } from './GuidanceDriftChart.tsx';
-import { GuidanceSnapshotsPanel } from './guidance/GuidanceSnapshotsPanel.tsx';
-import { GuidanceEntryForm } from './guidance/GuidanceEntryForm.tsx';
-import { GuidanceDriverForm } from './guidance/GuidanceDriverForm.tsx';
-import { GuidanceRevisionMatrixTab } from './guidance/GuidanceRevisionMatrixTab.tsx';
-import {
-  GuidanceCredibilityToolbar,
-  GuidanceSectionHeader,
-} from './guidance/GuidanceHeaderBar.tsx';
-import { GuidanceRangesTableTab } from './guidance/GuidanceRangesTableTab.tsx';
-import { GuidanceDriversTab } from './guidance/GuidanceDriversTab.tsx';
-import { GuidanceCommentaryFooter } from './guidance/GuidanceCommentaryFooter.tsx';
-import {
-  GuidanceAlerts,
-  GuidanceCardsGrid,
-  GuidanceWorkbenchTabBar,
-} from './guidance/GuidanceWorkbenchChrome.tsx';
+import { GuidanceSectionHeader } from './guidance/GuidanceHeaderBar.tsx';
+import { GuidanceCardsGrid } from './guidance/GuidanceWorkbenchChrome.tsx';
+import { GuidanceWorkbenchBody } from './guidance/GuidanceWorkbenchBody.tsx';
+import type {
+  NewGuidanceDriverInput,
+  NewGuidanceEntryInput,
+} from './guidance/guidanceInputTypes.ts';
 
-export interface NewGuidanceEntryInput {
-  metric: GuidanceMetric;
-  frequency: GuidanceFrequency;
-  periodLabel: string;
-  valueType: GuidanceValueType;
-  guidanceBasis: GuidanceBasis;
-  derivationBasis?: string;
-  low: number;
-  mid: number;
-  high: number;
-  rawPhrase?: string;
-  asOfQuarter: string;
-  reportedDate: string;
-  speaker: string;
-  speakerName?: string;
-  speakerDesignation?: string;
-  sourceType: GuidanceSourceType;
-  sourceTitle: string;
-  sourceUrl?: string;
-  quote: string;
-  derivedFromDriverIds: string[];
-}
-
-export interface NewGuidanceDriverInput {
-  sectorType: GuidanceDriverSector;
-  driverName: string;
-  guidedRangeText: string;
-  targetMetrics: GuidanceMetric[];
-  derivationNote: string;
-  speaker: string;
-  speakerName?: string;
-  speakerDesignation?: string;
-  sourceType: GuidanceSourceType;
-  sourceDate: string;
-  sourceTitle: string;
-  sourceUrl?: string;
-}
+export type { NewGuidanceDriverInput, NewGuidanceEntryInput };
 
 interface GuidanceSectionProps {
   peers: CompanyPeerData[];
@@ -190,124 +137,27 @@ export function GuidanceSection({
             />
           )}
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md overflow-hidden">
-            <GuidanceCredibilityToolbar
-              activePeer={activePeer}
-              activeGuidance={activeGuidance}
-              activeCredibility={activeCredibility}
-              isFetching={isFetching}
-              errorMsg={errorMsg}
-              showSnapshotsPanel={state.showSnapshotsPanel}
-              archivedSnapshotCount={archivedSnapshots.length}
-              hasLoadSnapshots={Boolean(onLoadSnapshots)}
-              exportingPdf={state.exportingPdf}
-              fileInputRef={state.fileInputRef}
-              onFetchGuidance={onFetchGuidance}
-              onToggleSnapshotsPanel={state.handleToggleSnapshotsPanel}
-              onOpenExternalPrompt={onOpenExternalPrompt}
-              onToggleAddRangeForm={state.handleToggleAddRangeForm}
-              onToggleAddDriverForm={state.handleToggleAddDriverForm}
-              onExportPdf={state.handleExportPdf}
-              onExportGuidanceJson={onExportGuidanceJson}
-              onFileImport={state.handleFileImport}
-            />
-
-            {state.showSnapshotsPanel && (
-              <GuidanceSnapshotsPanel
-                ticker={activePeer.ticker}
-                archivedSnapshots={archivedSnapshots}
-                isAdmin={isAdmin}
-                onRestoreSnapshot={onRestoreSnapshot}
-              />
-            )}
-
-            {state.activeHeatmap && (
-              <GuidanceReliabilityHeatmap
-                ticker={activePeer.ticker}
-                heatmap={state.activeHeatmap}
-                onOpenTrail={(entryId) => onOpenGuidanceTrail(activePeer.ticker, entryId)}
-                onLogQuarterCell={state.handleLogQuarterCell}
-              />
-            )}
-
-            {state.activeDrift && (
-              <GuidanceDriftChart
-                ticker={activePeer.ticker}
-                drift={state.activeDrift}
-                onLogQuarterCell={state.handleLogQuarterCell}
-              />
-            )}
-
-            <GuidanceAlerts
-              ticker={activePeer.ticker}
-              errorMsg={errorMsg}
-              activeNotice={activeNotice}
-              onOpenExternalPrompt={onOpenExternalPrompt}
-              onDismissNotice={() => {
-                state.setImportNotice(null);
-                onDismissExternalNotice?.();
-              }}
-            />
-
-            {state.showAddRangeForm && (
-              <GuidanceEntryForm
-                activePeer={activePeer}
-                drivers={drivers}
-                periodSuggestions={state.periodSuggestions}
-                prefill={state.rangePrefill}
-                onSubmit={state.handleRangeSubmit}
-                onClose={() => {
-                  state.setShowAddRangeForm(false);
-                  state.setRangePrefill(null);
-                }}
-              />
-            )}
-
-            {state.showAddDriverForm && (
-              <GuidanceDriverForm
-                activePeer={activePeer}
-                onSubmit={state.handleDriverSubmit}
-                onClose={() => state.setShowAddDriverForm(false)}
-              />
-            )}
-
-            <GuidanceWorkbenchTabBar
-              activeTab={state.activeTab}
-              entriesCount={state.entries.length}
-              driversCount={drivers.length}
-              onSelectTab={state.setActiveTab}
-            />
-
-            {state.activeTab === 'ranges' && (
-              <GuidanceRangesTableTab
-                activePeer={activePeer}
-                entries={state.entries}
-                basisFilter={state.basisFilter}
-                onBasisFilterChange={state.setBasisFilter}
-                onOpenGuidanceTrail={onOpenGuidanceTrail}
-                onDeleteGuidanceEntry={onDeleteGuidanceEntry}
-              />
-            )}
-
-            {state.activeTab === 'drivers' && (
-              <GuidanceDriversTab
-                ticker={activePeer.ticker}
-                drivers={drivers}
-                onDeleteGuidanceDriver={onDeleteGuidanceDriver}
-              />
-            )}
-
-            {state.activeTab === 'revisions' && (
-              <GuidanceRevisionMatrixTab
-                ticker={activePeer.ticker}
-                entries={state.entries}
-                revisionMatrixColumns={state.revisionMatrixColumns}
-                onOpenGuidanceTrail={onOpenGuidanceTrail}
-              />
-            )}
-
-            {activeGuidance && <GuidanceCommentaryFooter guidance={activeGuidance} />}
-          </div>
+          <GuidanceWorkbenchBody
+            activePeer={activePeer}
+            activeGuidance={activeGuidance}
+            activeCredibility={activeCredibility}
+            drivers={drivers}
+            isFetching={isFetching}
+            errorMsg={errorMsg}
+            activeNotice={activeNotice}
+            archivedSnapshots={archivedSnapshots}
+            isAdmin={isAdmin}
+            state={state}
+            onFetchGuidance={onFetchGuidance}
+            onDeleteGuidanceEntry={onDeleteGuidanceEntry}
+            onDeleteGuidanceDriver={onDeleteGuidanceDriver}
+            onOpenGuidanceTrail={onOpenGuidanceTrail}
+            onExportGuidanceJson={onExportGuidanceJson}
+            onOpenExternalPrompt={onOpenExternalPrompt}
+            onDismissExternalNotice={onDismissExternalNotice}
+            onLoadSnapshots={onLoadSnapshots}
+            onRestoreSnapshot={onRestoreSnapshot}
+          />
         </>
       )}
     </section>

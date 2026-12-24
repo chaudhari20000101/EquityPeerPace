@@ -4,15 +4,12 @@ import type {
   CustomFormulaMetric,
   MetricKey,
 } from '../../types/financial.ts';
+import { isCustomMetricKey } from '../chartEnhancements.ts';
+import { METRIC_SPEC_BY_KEY } from './metricSpecs.ts';
 import {
-  evaluateFormulaExpression,
-  extractFormulaDependencies,
-  isCustomMetricKey,
-} from '../chartEnhancements.ts';
-import {
-  BUILTIN_METRIC_KEYS,
-  METRIC_SPEC_BY_KEY,
-} from './metricSpecs.ts';
+  applyFairComparisonNormalization,
+  buildCustomMetricPaneRows,
+} from './customMetricSeries.ts';
 import {
   buildStepSeriesFromTable,
   interpolateSeriesAtTimestamp,
@@ -95,94 +92,25 @@ export function buildAlignedPaneData(params: {
     : timeline;
 
   if (isCustomMetricKey(metric)) {
-    const customDef = customMetrics.find((m) => m.key === metric);
-    const deps: BuiltInMetricKey[] = customDef
-      ? extractFormulaDependencies(customDef.formula, BUILTIN_METRIC_KEYS)
-      : [];
-
-    const rows: AlignedChartRow[] = visibleTimeline.map((slot) => {
-      const row: AlignedChartRow = {
-        date: slot.date,
-        timestamp: slot.timestamp,
-        ...(slot.isFuture ? { isFuture: true } : {}),
-      };
-      for (const peer of peers) {
-        row[peer.ticker] = null;
-      }
-      return row;
+    return buildCustomMetricPaneRows({
+      peers,
+      timeline,
+      visibleTimeline,
+      zoomWindow,
+      metric,
+      fairComparison,
+      reportingLagDays,
+      customMetrics,
+      buildDependencyRows: (dep) =>
+        buildAlignedPaneData({
+          peers,
+          timeline,
+          zoomWindow,
+          metric: dep,
+          fairComparison: false,
+          reportingLagDays,
+        }),
     });
-
-    if (customDef && deps.length > 0 && rows.length > 0) {
-      const depRowsByKey = new Map<BuiltInMetricKey, AlignedChartRow[]>();
-      for (const dep of deps) {
-        depRowsByKey.set(
-          dep,
-          buildAlignedPaneData({
-            peers,
-            timeline,
-            zoomWindow,
-            metric: dep,
-            fairComparison: false,
-            reportingLagDays,
-          }),
-        );
-      }
-
-      for (let i = 0; i < rows.length; i++) {
-        const row = rows[i];
-        if (row.isFuture) continue;
-
-        let rowActualDots: Record<string, string> | undefined;
-        for (const peer of peers) {
-          const inputs: Record<string, number | null> = {};
-          for (const dep of deps) {
-            const depRow = depRowsByKey.get(dep)?.[i];
-            const val = depRow?.[peer.ticker];
-            inputs[dep] = typeof val === 'number' && Number.isFinite(val) ? val : null;
-            if (!rowActualDots?.[peer.ticker] && depRow?.actualDots?.[peer.ticker]) {
-              if (!rowActualDots) rowActualDots = {};
-              rowActualDots[peer.ticker] = depRow.actualDots[peer.ticker];
-            }
-          }
-          row[peer.ticker] = evaluateFormulaExpression(customDef.formula, inputs);
-        }
-        if (rowActualDots) {
-          row.actualDots = rowActualDots;
-        }
-      }
-    }
-
-    if (fairComparison) {
-      const baseByTicker = new Map<string, number>();
-      for (const peer of peers) {
-        for (const row of rows) {
-          const v = row[peer.ticker];
-          if (typeof v === 'number' && Number.isFinite(v) && v !== 0) {
-            baseByTicker.set(peer.ticker, v);
-            break;
-          }
-        }
-      }
-      for (const row of rows) {
-        let rowRaw: Record<string, number> | undefined;
-        for (const peer of peers) {
-          const v = row[peer.ticker];
-          const base = baseByTicker.get(peer.ticker);
-          if (typeof v === 'number' && Number.isFinite(v)) {
-            if (!rowRaw) rowRaw = {};
-            rowRaw[peer.ticker] = v;
-            if (base !== undefined && base !== 0) {
-              row[peer.ticker] = Math.round(((v - base) / Math.abs(base)) * 10000) / 100;
-            }
-          }
-        }
-        if (rowRaw) {
-          row.rawValues = rowRaw;
-        }
-      }
-    }
-
-    return rows;
   }
 
   const historicalTimeline = timeline.filter((slot) => !slot.isFuture);
@@ -259,36 +187,8 @@ export function buildAlignedPaneData(params: {
     return row;
   });
 
-  // Track first non-null base value per peer across the visible zoomed window
-  const baseByTicker = new Map<string, number>();
   if (fairComparison) {
-    for (const peer of peers) {
-      for (const row of rows) {
-        const v = row[peer.ticker];
-        if (typeof v === 'number' && Number.isFinite(v) && v !== 0) {
-          baseByTicker.set(peer.ticker, v);
-          break;
-        }
-      }
-    }
-
-    for (const row of rows) {
-      let rowRaw: Record<string, number> | undefined;
-      for (const peer of peers) {
-        const v = row[peer.ticker];
-        const base = baseByTicker.get(peer.ticker);
-        if (typeof v === 'number' && Number.isFinite(v)) {
-          if (!rowRaw) rowRaw = {};
-          rowRaw[peer.ticker] = v;
-          if (base !== undefined && base !== 0) {
-            row[peer.ticker] = Math.round(((v - base) / Math.abs(base)) * 10000) / 100;
-          }
-        }
-      }
-      if (rowRaw) {
-        row.rawValues = rowRaw;
-      }
-    }
+    applyFairComparisonNormalization(rows, peers);
   }
 
   return rows;

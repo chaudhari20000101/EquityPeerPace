@@ -124,7 +124,7 @@ export function AdminSessionTab({
                 type="button"
                 onClick={onSignOutGoogle}
                 data-testid="admin-google-signout-btn"
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 hover:bg-red-100 dark:hover:bg-red-950/70 rounded-md cursor-pointer"
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 hover:bg-red-100 dark:hover:bg-red-950/70 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
               >
                 <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Sign Out of Google</span>
@@ -134,7 +134,7 @@ export function AdminSessionTab({
                 type="button"
                 onClick={onLockSession}
                 data-testid="admin-lock-session-btn"
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 hover:bg-red-100 dark:hover:bg-red-950/70 rounded-md cursor-pointer"
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 hover:bg-red-100 dark:hover:bg-red-950/70 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
               >
                 <Lock className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Lock Admin Session</span>
@@ -143,7 +143,7 @@ export function AdminSessionTab({
             <button
               type="button"
               onClick={onClose}
-              className="h-9 px-4 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-950 rounded-md cursor-pointer"
+              className="h-9 px-4 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-950 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               Done
             </button>
@@ -158,7 +158,7 @@ export function AdminSessionTab({
               onClick={onGoogleAdminSignIn}
               disabled={isSigningIn}
               data-testid="admin-google-signin-btn"
-              className="w-full inline-flex items-center justify-center gap-2 h-9 px-4 text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-600 rounded-md transition-colors cursor-pointer disabled:opacity-60"
+              className="w-full inline-flex items-center justify-center gap-2 h-9 px-4 text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-600 rounded-md transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               {isSigningIn ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-700 dark:text-blue-400" aria-hidden="true" />
@@ -248,7 +248,7 @@ export function AdminSessionTab({
               <button
                 type="button"
                 onClick={onClose}
-                className="h-9 px-3 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md cursor-pointer"
+                className="h-9 px-3 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
                 Cancel
               </button>
@@ -256,7 +256,7 @@ export function AdminSessionTab({
                 type="submit"
                 disabled={submitting}
                 data-testid="admin-submit-btn"
-                className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 rounded-md cursor-pointer"
+                className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1"
               >
                 <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>

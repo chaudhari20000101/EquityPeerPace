@@ -1,29 +1,14 @@
 import { memo, useMemo, useState } from 'react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Line,
-  LineChart,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { Activity, ChevronDown, ChevronRight, Download } from 'lucide-react';
 import type { CompanyPeerData } from '../../types/financial.ts';
-import { getPeerColor } from '../../utils/formatters.ts';
 import {
   buildCapitalReturnTrendSeries,
   computeCapitalReturnComparison,
   generateCapitalReturnCsv,
   type CapitalReturnMetric,
 } from '../../utils/capitalReturnTrend.ts';
-import {
-  CapitalReturnSummaryTable,
-  CapitalReturnTooltip,
-} from './CapitalReturnDetails.tsx';
+import { CapitalReturnSummaryTable } from './CapitalReturnDetails.tsx';
+import { CapitalReturnChartViews } from './CapitalReturnChartViews.tsx';
 
 interface CapitalReturnTrendPaneProps {
   peers: CompanyPeerData[];
@@ -77,12 +62,6 @@ export const CapitalReturnTrendPane = memo(function CapitalReturnTrendPane({
 
   if (peers.length === 0) return null;
 
-  const gridStroke = isDark ? '#1E293B' : '#E2E8F0';
-  const tickFill = isDark ? '#94A3B8' : '#64748B';
-  const roceBarFill = isDark ? '#38BDF8' : '#0284C7';
-  const roeBarFill = isDark ? '#A78BFA' : '#7C3AED';
-  const medianStroke = isDark ? '#FBBF24' : '#D97706';
-
   return (
     <article
       id="chart-pane-capital-return"
@@ -100,7 +79,7 @@ export const CapitalReturnTrendPane = memo(function CapitalReturnTrendPane({
                 : 'Collapse ROE and ROCE trend pane'
             }
             onClick={() => setIsMinimized((v) => !v)}
-            className="p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded hover:bg-slate-200/70 dark:hover:bg-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded hover:bg-slate-200/70 dark:hover:bg-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             {isMinimized ? (
               <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -143,7 +122,7 @@ export const CapitalReturnTrendPane = memo(function CapitalReturnTrendPane({
               data-testid="capital-return-mode-trend"
               aria-pressed={viewMode === 'trend'}
               onClick={() => setViewMode('trend')}
-              className={`h-8 sm:h-6 px-2.5 text-[11px] font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+              className={`h-9 sm:h-6 px-2.5 text-[11px] font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                 viewMode === 'trend'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -156,7 +135,7 @@ export const CapitalReturnTrendPane = memo(function CapitalReturnTrendPane({
               data-testid="capital-return-mode-compare"
               aria-pressed={viewMode === 'compare'}
               onClick={() => setViewMode('compare')}
-              className={`h-8 sm:h-6 px-2.5 text-[11px] font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+              className={`h-9 sm:h-6 px-2.5 text-[11px] font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                 viewMode === 'compare'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -177,7 +156,7 @@ export const CapitalReturnTrendPane = memo(function CapitalReturnTrendPane({
                 data-testid="capital-return-metric-roce"
                 aria-pressed={metric === 'roce'}
                 onClick={() => setMetric('roce')}
-                className={`h-8 sm:h-6 px-2 text-[11px] font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                className={`h-9 sm:h-6 px-2.5 sm:px-2 text-[11px] font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                   metric === 'roce'
                     ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -190,7 +169,7 @@ export const CapitalReturnTrendPane = memo(function CapitalReturnTrendPane({
                 data-testid="capital-return-metric-roe"
                 aria-pressed={metric === 'roe'}
                 onClick={() => setMetric('roe')}
-                className={`h-8 sm:h-6 px-2 text-[11px] font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                className={`h-9 sm:h-6 px-2.5 sm:px-2 text-[11px] font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                   metric === 'roe'
                     ? 'bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300 shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -206,7 +185,7 @@ export const CapitalReturnTrendPane = memo(function CapitalReturnTrendPane({
             data-testid="capital-return-export-csv-btn"
             onClick={handleExportCsv}
             disabled={!comparison.hasAnyData}
-            className="inline-flex items-center gap-1 h-8 sm:h-7 px-2.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className="inline-flex items-center gap-1 h-9 sm:h-7 px-2.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             <Download className="w-3 h-3" aria-hidden="true" />
             <span>CSV</span>
@@ -221,102 +200,16 @@ export const CapitalReturnTrendPane = memo(function CapitalReturnTrendPane({
               Annual ROCE % and ROE % ratio data is not available for the active peer basket.
             </div>
           ) : (
-            <div className="p-4">
-              {viewMode === 'trend' ? (
-                <div className="h-[260px] w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={trendSeries} margin={{ top: 10, right: 20, left: 4, bottom: 4 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                      <XAxis
-                        dataKey="periodLabel"
-                        tick={{ fontSize: 11, fill: tickFill }}
-                        stroke={gridStroke}
-                      />
-                      <YAxis
-                        tickFormatter={(v: number) => `${v}%`}
-                        tick={{ fontSize: 11, fill: tickFill }}
-                        stroke={gridStroke}
-                        width={46}
-                      />
-                      <Tooltip content={<CapitalReturnTooltip />} />
-                      {activeMedian !== null && (
-                        <ReferenceLine
-                          y={activeMedian}
-                          stroke={medianStroke}
-                          strokeDasharray="4 4"
-                          label={{
-                            value: `Med ${activeMedian.toFixed(1)}%`,
-                            position: 'insideTopRight',
-                            fill: medianStroke,
-                            fontSize: 10,
-                          }}
-                        />
-                      )}
-                      {comparison.summaries.map((s, idx) => {
-                        const isFocal = s.ticker === focalTicker;
-                        return (
-                          <Line
-                            key={s.ticker}
-                            type="monotone"
-                            dataKey={s.ticker}
-                            name={s.ticker}
-                            stroke={getPeerColor(idx, isDark)}
-                            strokeWidth={isFocal ? 2.5 : 1.75}
-                            dot={{ r: isFocal ? 3.5 : 2.5 }}
-                            connectNulls
-                            isAnimationActive={false}
-                          />
-                        );
-                      })}
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              ) : (
-                <div className="h-[260px] w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={compareSeries} margin={{ top: 10, right: 20, left: 4, bottom: 4 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                      <XAxis
-                        dataKey="ticker"
-                        tick={{ fontSize: 11, fill: tickFill }}
-                        stroke={gridStroke}
-                      />
-                      <YAxis
-                        tickFormatter={(v: number) => `${v}%`}
-                        tick={{ fontSize: 11, fill: tickFill }}
-                        stroke={gridStroke}
-                        width={46}
-                      />
-                      <Tooltip content={<CapitalReturnTooltip />} />
-                      <Bar
-                        dataKey="ROCE"
-                        name="ROCE %"
-                        fill={roceBarFill}
-                        radius={[3, 3, 0, 0]}
-                        maxBarSize={36}
-                        isAnimationActive={false}
-                        onClick={(barData) => {
-                          const ticker = (barData?.payload as { ticker?: string } | undefined)?.ticker;
-                          if (ticker) onSelectFocalTicker?.(ticker);
-                        }}
-                      />
-                      <Bar
-                        dataKey="ROE"
-                        name="ROE %"
-                        fill={roeBarFill}
-                        radius={[3, 3, 0, 0]}
-                        maxBarSize={36}
-                        isAnimationActive={false}
-                        onClick={(barData) => {
-                          const ticker = (barData?.payload as { ticker?: string } | undefined)?.ticker;
-                          if (ticker) onSelectFocalTicker?.(ticker);
-                        }}
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-            </div>
+            <CapitalReturnChartViews
+              viewMode={viewMode}
+              summaries={comparison.summaries}
+              trendSeries={trendSeries}
+              compareSeries={compareSeries}
+              activeMedian={activeMedian}
+              focalTicker={focalTicker}
+              isDark={isDark}
+              onSelectFocalTicker={onSelectFocalTicker}
+            />
           )}
 
           {comparison.hasAnyData && (

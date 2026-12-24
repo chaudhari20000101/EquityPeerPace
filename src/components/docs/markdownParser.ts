@@ -1,10 +1,3 @@
-import rsMarkdown from '../../../docs/RS.md?raw';
-import fsMarkdown from '../../../docs/FS.md?raw';
-import dsMarkdown from '../../../docs/DS.md?raw';
-import umMarkdown from '../../../docs/UM.md?raw';
-import tpMarkdown from '../../../docs/TP.md?raw';
-import mcpMarkdown from '../../../docs/MCP.md?raw';
-
 export type DocTabKey = 'RS' | 'FS' | 'DS' | 'UM' | 'TP' | 'MCP';
 
 export interface DocDefinition {
@@ -13,7 +6,7 @@ export interface DocDefinition {
   tabLabel: string;
   title: string;
   fileName: string;
-  content: string;
+  loadContent: () => Promise<string>;
 }
 
 export const DOCS: DocDefinition[] = [
@@ -23,7 +16,7 @@ export const DOCS: DocDefinition[] = [
     tabLabel: 'Requirements',
     title: 'Requirements Specification',
     fileName: 'RS.md',
-    content: rsMarkdown,
+    loadContent: () => import('../../../docs/RS.md?raw').then((m) => m.default),
   },
   {
     key: 'FS',
@@ -31,7 +24,7 @@ export const DOCS: DocDefinition[] = [
     tabLabel: 'Functional',
     title: 'Functional Specification',
     fileName: 'FS.md',
-    content: fsMarkdown,
+    loadContent: () => import('../../../docs/FS.md?raw').then((m) => m.default),
   },
   {
     key: 'DS',
@@ -39,7 +32,7 @@ export const DOCS: DocDefinition[] = [
     tabLabel: 'Design',
     title: 'Design Specification',
     fileName: 'DS.md',
-    content: dsMarkdown,
+    loadContent: () => import('../../../docs/DS.md?raw').then((m) => m.default),
   },
   {
     key: 'UM',
@@ -47,7 +40,7 @@ export const DOCS: DocDefinition[] = [
     tabLabel: 'User Manual',
     title: 'User Manual',
     fileName: 'UM.md',
-    content: umMarkdown,
+    loadContent: () => import('../../../docs/UM.md?raw').then((m) => m.default),
   },
   {
     key: 'TP',
@@ -55,7 +48,7 @@ export const DOCS: DocDefinition[] = [
     tabLabel: 'Test Plan',
     title: 'Test Plan',
     fileName: 'TP.md',
-    content: tpMarkdown,
+    loadContent: () => import('../../../docs/TP.md?raw').then((m) => m.default),
   },
   {
     key: 'MCP',
@@ -63,7 +56,7 @@ export const DOCS: DocDefinition[] = [
     tabLabel: 'AI / MCP',
     title: 'MCP Server Integration Guide',
     fileName: 'MCP.md',
-    content: mcpMarkdown,
+    loadContent: () => import('../../../docs/MCP.md?raw').then((m) => m.default),
   },
 ];
 

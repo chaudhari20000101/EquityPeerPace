@@ -54,7 +54,7 @@ export function GuidanceRevisionAttributionFields({
               type="button"
               aria-pressed={revBasis === 'direct'}
               onClick={() => onChangeBasis('direct')}
-              className={`flex-1 h-8 sm:h-7 text-[11px] font-semibold rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+              className={`flex-1 h-9 sm:h-7 text-[11px] font-semibold rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                 revBasis === 'direct'
                   ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950'
                   : 'text-slate-600 dark:text-slate-400'
@@ -66,7 +66,7 @@ export function GuidanceRevisionAttributionFields({
               type="button"
               aria-pressed={revBasis === 'estimated'}
               onClick={() => onChangeBasis('estimated')}
-              className={`flex-1 h-8 sm:h-7 text-[11px] font-semibold rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+              className={`flex-1 h-9 sm:h-7 text-[11px] font-semibold rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                 revBasis === 'estimated'
                   ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950'
                   : 'text-slate-600 dark:text-slate-400'

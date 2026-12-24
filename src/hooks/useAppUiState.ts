@@ -8,6 +8,7 @@ export function useAppUiState() {
   const [isNotesHubOpen, setIsNotesHubOpen] = useState<boolean>(false);
   const [isScreenerOpen, setIsScreenerOpen] = useState<boolean>(false);
   const [notesHubInitialTicker, setNotesHubInitialTicker] = useState<string | null>(null);
+  const [activePeerMatrixTab, setActivePeerMatrixTab] = useState<PeerMatrixTab>('metrics');
   const [requestedPeerMatrixTab, setRequestedPeerMatrixTab] = useState<{
     tab: PeerMatrixTab;
     nonce: number;
@@ -91,6 +92,8 @@ export function useAppUiState() {
     setIsScreenerOpen,
     notesHubInitialTicker,
     setNotesHubInitialTicker,
+    activePeerMatrixTab,
+    setActivePeerMatrixTab,
     requestedPeerMatrixTab,
     setRequestedPeerMatrixTab,
     marketExplorerModal,

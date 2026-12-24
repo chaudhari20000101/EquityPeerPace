@@ -43,7 +43,7 @@ export function PeerDirectoryPagination({
               onClick={() => onChangePageSize(size)}
               aria-pressed={pageSize === size}
               data-testid={`page-size-${size}`}
-              className={`px-2 h-6 font-mono tabular-nums cursor-pointer transition-colors ${
+              className={`min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 px-2 sm:h-6 font-mono tabular-nums cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 ${
                 pageSize === size
                   ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950 font-semibold'
                   : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -65,7 +65,7 @@ export function PeerDirectoryPagination({
               type="button"
               data-testid="directory-load-more-btn"
               onClick={onLoadMore}
-              className="h-8 sm:h-7 px-3 mr-1 inline-flex items-center gap-1 rounded border border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 cursor-pointer text-xs sm:text-[11px] font-semibold whitespace-nowrap"
+              className="h-9 sm:h-7 px-3 mr-1 inline-flex items-center gap-1 rounded border border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 cursor-pointer text-xs sm:text-[11px] font-semibold whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
             >
               <span>Load more ({Math.min(DEFAULT_PAGE_SIZE, filteredCount - endIndex)})</span>
             </button>
@@ -77,7 +77,7 @@ export function PeerDirectoryPagination({
             aria-label="First page"
             title="Jump to first page (Page 1)"
             data-testid="pagination-first"
-            className="hidden sm:inline-flex h-7 px-2 mr-1 items-center justify-center gap-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed text-[11px]"
+            className="hidden sm:inline-flex h-7 px-2 mr-1 items-center justify-center gap-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
           >
             <ChevronsLeft className="w-3.5 h-3.5" aria-hidden="true" />
             <span>First</span>
@@ -89,7 +89,7 @@ export function PeerDirectoryPagination({
             aria-label="Previous page"
             title="Previous page (-1)"
             data-testid="pagination-prev"
-            className="h-8 sm:h-7 px-2.5 inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed text-xs sm:text-[11px] font-medium"
+            className="h-9 sm:h-7 px-2.5 inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed text-xs sm:text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
           >
             <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Prev</span>
@@ -107,7 +107,7 @@ export function PeerDirectoryPagination({
             aria-label="Next page"
             title="Next page (+1)"
             data-testid="pagination-next"
-            className="h-8 sm:h-7 px-2.5 inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed text-xs sm:text-[11px] font-medium"
+            className="h-9 sm:h-7 px-2.5 inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed text-xs sm:text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
           >
             <span>Next</span>
             <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -119,7 +119,7 @@ export function PeerDirectoryPagination({
             aria-label="Last page"
             title={`Jump to last page (Page ${totalPages})`}
             data-testid="pagination-last"
-            className="hidden sm:inline-flex h-7 px-2 ml-1 items-center justify-center gap-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed text-[11px]"
+            className="hidden sm:inline-flex h-7 px-2 ml-1 items-center justify-center gap-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
           >
             <span>Last</span>
             <ChevronsRight className="w-3.5 h-3.5" aria-hidden="true" />

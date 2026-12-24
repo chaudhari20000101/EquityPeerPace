@@ -77,7 +77,7 @@ export const CachedStocksPagination = memo(function CachedStocksPagination({
             onChange={(e) => onPageSizeChange(Number(e.target.value))}
             aria-label="Cached stocks rows per page"
             data-testid="cached-stocks-page-size"
-            className="h-7 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-600 cursor-pointer"
+            className="h-9 sm:h-7 px-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer"
           >
             {PAGE_SIZE_OPTIONS.map((size) => (
               <option key={size} value={size}>
@@ -95,7 +95,7 @@ export const CachedStocksPagination = memo(function CachedStocksPagination({
             aria-label="First page of cached stocks"
             title="Jump to first page (Page 1)"
             data-testid="cached-page-first"
-            className="hidden sm:inline-flex items-center justify-center gap-1 h-7 px-2 mr-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            className="hidden sm:inline-flex items-center justify-center gap-1 h-7 px-2 mr-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
           >
             <ChevronsLeft className="w-3.5 h-3.5" aria-hidden="true" />
             <span>First</span>
@@ -107,7 +107,7 @@ export const CachedStocksPagination = memo(function CachedStocksPagination({
             aria-label="Previous page of cached stocks"
             title="Previous page (-1)"
             data-testid="cached-page-prev"
-            className="inline-flex items-center justify-center gap-1 h-8 sm:h-7 px-2.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-xs sm:text-[11px] font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            className="inline-flex items-center justify-center gap-1 h-9 sm:h-7 px-2.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-xs sm:text-[11px] font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
           >
             <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Prev</span>
@@ -124,7 +124,7 @@ export const CachedStocksPagination = memo(function CachedStocksPagination({
               onBlur={commitJump}
               aria-label="Jump to page number"
               data-testid="cached-page-jump-input"
-              className="h-7 w-12 px-1.5 text-center text-xs font-mono tabular-nums bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-600"
+              className="h-9 sm:h-7 w-12 px-1.5 text-center text-xs font-mono tabular-nums bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             />
             <span className="text-[11px] font-mono tabular-nums" data-testid="cached-page-total">
               of {totalPages}
@@ -138,7 +138,7 @@ export const CachedStocksPagination = memo(function CachedStocksPagination({
             aria-label="Next page of cached stocks"
             title="Next page (+1)"
             data-testid="cached-page-next"
-            className="inline-flex items-center justify-center gap-1 h-8 sm:h-7 px-2.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-xs sm:text-[11px] font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            className="inline-flex items-center justify-center gap-1 h-9 sm:h-7 px-2.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-xs sm:text-[11px] font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
           >
             <span>Next</span>
             <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -150,7 +150,7 @@ export const CachedStocksPagination = memo(function CachedStocksPagination({
             aria-label="Last page of cached stocks"
             title={`Jump to last page (Page ${totalPages})`}
             data-testid="cached-page-last"
-            className="hidden sm:inline-flex items-center justify-center gap-1 h-7 px-2 ml-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            className="hidden sm:inline-flex items-center justify-center gap-1 h-7 px-2 ml-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
           >
             <span>Last</span>
             <ChevronsRight className="w-3.5 h-3.5" aria-hidden="true" />

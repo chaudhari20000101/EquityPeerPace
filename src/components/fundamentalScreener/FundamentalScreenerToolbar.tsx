@@ -7,6 +7,10 @@ import {
   type FundamentalScreenerFilter,
   type FundamentalScreenerSort,
 } from '../../utils/fundamentalScreener.ts';
+import {
+  FundamentalScreenerCustomRanges,
+  FundamentalScreenerKpiStrip,
+} from './ScreenerKpiAndRanges.tsx';
 
 const FILTER_OPTIONS: Array<{ key: FundamentalScreenerFilter; label: string }> = [
   { key: 'all', label: 'All stocks' },
@@ -84,53 +88,7 @@ export const FundamentalScreenerToolbar = memo(function FundamentalScreenerToolb
 }: FundamentalScreenerToolbarProps) {
   return (
     <>
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md px-3.5 py-3">
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Cached Universe
-          </div>
-          <div
-            data-testid="fund-screener-kpi-total"
-            className="font-mono tabular-nums text-xl font-bold text-slate-900 dark:text-slate-100 mt-0.5"
-          >
-            {summary.totalStocks.toLocaleString('en-IN')}
-          </div>
-        </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md px-3.5 py-3">
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            RoCE ≥{HIGH_ROCE_THRESHOLD}%
-          </div>
-          <div
-            data-testid="fund-screener-kpi-roce"
-            className="font-mono tabular-nums text-xl font-bold text-emerald-700 dark:text-emerald-400 mt-0.5"
-          >
-            {summary.highRoceCount.toLocaleString('en-IN')}
-          </div>
-        </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md px-3.5 py-3">
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            P/E ≤{LOW_PE_THRESHOLD}x
-          </div>
-          <div
-            data-testid="fund-screener-kpi-pe"
-            className="font-mono tabular-nums text-xl font-bold text-blue-700 dark:text-blue-400 mt-0.5"
-          >
-            {summary.lowPeCount.toLocaleString('en-IN')}
-          </div>
-        </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md px-3.5 py-3">
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            With Guidance
-          </div>
-          <div
-            data-testid="fund-screener-kpi-guided"
-            className="font-mono tabular-nums text-xl font-bold text-slate-900 dark:text-slate-100 mt-0.5"
-          >
-            {summary.withGuidanceCount.toLocaleString('en-IN')}
-          </div>
-        </div>
-      </div>
+      <FundamentalScreenerKpiStrip summary={summary} />
 
       {/* Filters & Sort */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-3 space-y-2.5">
@@ -148,14 +106,14 @@ export const FundamentalScreenerToolbar = memo(function FundamentalScreenerToolb
                 data-testid="fund-screener-search"
                 aria-label="Search ticker, company, or industry"
                 placeholder="Search ticker, company, industry..."
-                className="w-full h-8 pl-8 pr-7 text-xs bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="w-full h-9 sm:h-8 pl-8 pr-8 text-xs bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               />
               {search && (
                 <button
                   type="button"
                   onClick={() => onSearchChange('')}
                   aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                  className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 absolute right-0 sm:right-1.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                 >
                   <X className="w-3 h-3" aria-hidden="true" />
                 </button>
@@ -172,7 +130,7 @@ export const FundamentalScreenerToolbar = memo(function FundamentalScreenerToolb
                     onClick={() => onFilterChange(opt.key)}
                     aria-pressed={active}
                     data-testid={`fund-screener-filter-${opt.key}`}
-                    className={`h-7 px-2.5 text-[11px] font-semibold rounded border whitespace-nowrap cursor-pointer transition-colors ${
+                    className={`min-h-[36px] sm:min-h-0 h-9 sm:h-7 px-2.5 text-[11px] font-semibold rounded border whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                       active
                         ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-300 dark:border-blue-700'
                         : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -191,7 +149,7 @@ export const FundamentalScreenerToolbar = memo(function FundamentalScreenerToolb
               onChange={(e) => onIndustryChange(e.target.value)}
               aria-label="Filter by sector or industry"
               data-testid="fund-screener-industry"
-              className="h-8 px-2 text-xs font-medium bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600 max-w-[190px]"
+              className="min-h-[36px] sm:min-h-0 h-9 sm:h-8 px-2 text-xs font-medium bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 max-w-[190px]"
             >
               <option value="">All sectors ({industryOptions.length})</option>
               {industryOptions.map((opt) => (
@@ -206,7 +164,7 @@ export const FundamentalScreenerToolbar = memo(function FundamentalScreenerToolb
               onClick={onToggleCustomFilters}
               aria-expanded={showCustomFilters}
               data-testid="fund-screener-custom-toggle"
-              className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold rounded border whitespace-nowrap cursor-pointer transition-colors ${
+              className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 h-9 sm:h-8 px-2.5 text-xs font-semibold rounded border whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                 showCustomFilters || activeCustomCount > 0
                   ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-300 dark:border-blue-700'
                   : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
@@ -227,7 +185,7 @@ export const FundamentalScreenerToolbar = memo(function FundamentalScreenerToolb
                 value={sort}
                 onChange={(e) => onSortChange(e.target.value as FundamentalScreenerSort)}
                 data-testid="fund-screener-sort"
-                className="h-8 px-2 text-xs font-medium bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="min-h-[36px] sm:min-h-0 h-9 sm:h-8 px-2 text-xs font-medium bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
                 {SORT_OPTIONS.map((opt) => (
                   <option key={opt.key} value={opt.key}>
@@ -240,81 +198,18 @@ export const FundamentalScreenerToolbar = memo(function FundamentalScreenerToolb
         </div>
 
         {showCustomFilters && (
-          <div
-            data-testid="fund-screener-custom-panel"
-            className="pt-2.5 border-t border-slate-200 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2 items-end"
-          >
-            <label className="space-y-1">
-              <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
-                Min RoCE (%)
-              </span>
-              <input
-                type="number"
-                step="0.5"
-                value={minRoceInput}
-                onChange={(e) => onMinRoceChange(e.target.value)}
-                placeholder="e.g. 20"
-                data-testid="fund-screener-min-roce"
-                className="w-full h-8 px-2 text-xs font-mono tabular-nums bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
-                Min ROE (%)
-              </span>
-              <input
-                type="number"
-                step="0.5"
-                value={minRoeInput}
-                onChange={(e) => onMinRoeChange(e.target.value)}
-                placeholder="e.g. 15"
-                data-testid="fund-screener-min-roe"
-                className="w-full h-8 px-2 text-xs font-mono tabular-nums bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
-                Max P/E (x)
-              </span>
-              <input
-                type="number"
-                step="1"
-                min="0"
-                value={maxPeInput}
-                onChange={(e) => onMaxPeChange(e.target.value)}
-                placeholder="e.g. 30"
-                data-testid="fund-screener-max-pe"
-                className="w-full h-8 px-2 text-xs font-mono tabular-nums bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
-                Min MCap (₹ Cr)
-              </span>
-              <input
-                type="number"
-                step="100"
-                min="0"
-                value={minMcapInput}
-                onChange={(e) => onMinMcapChange(e.target.value)}
-                placeholder="e.g. 5000"
-                data-testid="fund-screener-min-mcap"
-                className="w-full h-8 px-2 text-xs font-mono tabular-nums bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-            </label>
-            <div className="col-span-2 sm:col-span-4 lg:col-span-1 flex lg:justify-end">
-              <button
-                type="button"
-                disabled={!hasAnyFilter}
-                onClick={onResetAllFilters}
-                data-testid="fund-screener-clear-filters"
-                className="inline-flex items-center justify-center gap-1 h-8 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed rounded cursor-pointer whitespace-nowrap"
-              >
-                <X className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Clear filters</span>
-              </button>
-            </div>
-          </div>
+          <FundamentalScreenerCustomRanges
+            hasAnyFilter={hasAnyFilter}
+            minRoceInput={minRoceInput}
+            minRoeInput={minRoeInput}
+            maxPeInput={maxPeInput}
+            minMcapInput={minMcapInput}
+            onMinRoceChange={onMinRoceChange}
+            onMinRoeChange={onMinRoeChange}
+            onMaxPeChange={onMaxPeChange}
+            onMinMcapChange={onMinMcapChange}
+            onResetAllFilters={onResetAllFilters}
+          />
         )}
       </div>
     </>

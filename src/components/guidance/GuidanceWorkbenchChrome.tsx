@@ -112,7 +112,7 @@ export function GuidanceAlerts({
             type="button"
             onClick={onDismissNotice}
             aria-label="Dismiss message"
-            className="p-1.5 sm:p-0.5 hover:opacity-75 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer"
+            className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1.5 sm:p-0.5 hover:opacity-75 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer shrink-0"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
@@ -166,7 +166,7 @@ export function GuidanceWorkbenchTabBar({
             data-testid={`guidance-tab-${tab.key}`}
             aria-selected={isSelected}
             onClick={() => onSelectTab(tab.key)}
-            className={`pb-2.5 pt-1.5 sm:pt-0 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer ${
+            className={`inline-flex items-center min-h-[36px] sm:min-h-0 pb-2.5 pt-1.5 sm:pt-0 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer ${
               isSelected
                 ? 'border-blue-700 dark:border-blue-400 text-blue-800 dark:text-blue-300'
                 : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'

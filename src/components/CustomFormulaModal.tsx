@@ -1,4 +1,3 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Calculator, Plus, X } from 'lucide-react';
 import type {
   CompanyPeerData,
@@ -6,20 +5,15 @@ import type {
   MetricDefinition,
   MetricUnit,
 } from '../types/financial.ts';
-import {
-  BUILTIN_METRIC_KEYS,
-  buildAlignedPaneData,
-  buildMasterWeeklyTimeline,
-} from '../utils/valuation.ts';
-import {
-  CUSTOM_FORMULA_TEMPLATES,
-  createCustomMetricKey,
-  validateCustomFormula,
-} from '../utils/chartEnhancements.ts';
+import { useCustomFormulaBuilder } from '../hooks/useCustomFormulaBuilder.ts';
 import {
   CustomFormulaPreview,
   SavedCustomRatiosList,
 } from './charts/SavedCustomRatiosList.tsx';
+import {
+  CustomFormulaOperandPicker,
+  CustomFormulaTemplates,
+} from './charts/CustomFormulaOperandPicker.tsx';
 
 interface CustomFormulaModalProps {
   isOpen: boolean;
@@ -51,121 +45,38 @@ export function CustomFormulaModal({
   onDeleteCustomMetric,
   onAddPaneWithMetric,
 }: CustomFormulaModalProps) {
-  const [label, setLabel] = useState('');
-  const [shortLabel, setShortLabel] = useState('');
-  const [formula, setFormula] = useState('val_q_pe / ratio_roe');
-  const [unit, setUnit] = useState<MetricUnit>('x');
-  const [description, setDescription] = useState('');
-  const [operandFilter, setOperandFilter] = useState('');
-  const [addToChart, setAddToChart] = useState(true);
-  const [formError, setFormError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
-
-  const validation = useMemo(() => validateCustomFormula(formula, BUILTIN_METRIC_KEYS), [formula]);
-
-  const filteredOperands = useMemo(() => {
-    const q = operandFilter.trim().toLowerCase();
-    return availableBuiltInOptions
-      .filter((opt) => !opt.key.startsWith('custom_'))
-      .filter((opt) => !q || opt.key.toLowerCase().includes(q) || opt.shortLabel.toLowerCase().includes(q) || opt.label.toLowerCase().includes(q) || opt.category.toLowerCase().includes(q))
-      .slice(0, 24);
-  }, [availableBuiltInOptions, operandFilter]);
-
-  const livePreviewByTicker = useMemo(() => {
-    if (!isOpen || !validation.valid || peers.length === 0) return [];
-    const timeline = buildMasterWeeklyTimeline(peers, '3y', null);
-    if (timeline.length === 0) return [];
-    const tempMetric: CustomFormulaMetric = {
-      id: 'preview',
-      key: 'custom_preview',
-      label: label.trim() || 'Preview',
-      shortLabel: shortLabel.trim() || 'Preview',
-      formula: formula.trim(),
-      unit,
-      createdAt: '',
-    };
-    const rows = buildAlignedPaneData({
-      peers,
-      timeline,
-      metric: tempMetric.key,
-      fairComparison: false,
-      reportingLagDays,
-      customMetrics: [tempMetric],
-    });
-    return peers.map((peer) => {
-      let latest: number | null = null;
-      for (let i = rows.length - 1; i >= 0; i--) {
-        const v = rows[i][peer.ticker];
-        if (typeof v === 'number' && Number.isFinite(v)) {
-          latest = v;
-          break;
-        }
-      }
-      return { ticker: peer.ticker, value: latest };
-    });
-  }, [isOpen, validation.valid, peers, label, shortLabel, formula, unit, reportingLagDays]);
+  const {
+    label,
+    setLabel,
+    shortLabel,
+    setShortLabel,
+    formula,
+    setFormula,
+    unit,
+    setUnit,
+    operandFilter,
+    setOperandFilter,
+    addToChart,
+    setAddToChart,
+    formError,
+    setFormError,
+    validation,
+    filteredOperands,
+    livePreviewByTicker,
+    applyTemplate,
+    appendOperand,
+    handleSubmit,
+  } = useCustomFormulaBuilder({
+    isOpen,
+    peers,
+    availableBuiltInOptions,
+    reportingLagDays,
+    onClose,
+    onSaveCustomMetric,
+    onAddPaneWithMetric,
+  });
 
   if (!isOpen) return null;
-
-  const applyTemplate = (tpl: (typeof CUSTOM_FORMULA_TEMPLATES)[number]) => {
-    setLabel(tpl.label);
-    setShortLabel(tpl.shortLabel);
-    setFormula(tpl.formula);
-    setUnit(tpl.unit);
-    setDescription(tpl.description);
-    setFormError(null);
-  };
-
-  const appendOperand = (key: string) => {
-    setFormula((prev) => {
-      const trimmed = prev.trimEnd();
-      if (!trimmed) return key;
-      if (/[+\-*/(]$/.test(trimmed)) return `${trimmed} ${key}`;
-      return `${trimmed} / ${key}`;
-    });
-  };
-
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    const cleanLabel = label.trim();
-    if (!cleanLabel) {
-      setFormError('Enter a clear ratio name (e.g. "P/E ÷ ROE" or "FCF Conversion %").');
-      return;
-    }
-    if (!validation.valid) {
-      setFormError(validation.error ?? 'Invalid formula expression.');
-      return;
-    }
-
-    const key = createCustomMetricKey(cleanLabel);
-    const created: CustomFormulaMetric = {
-      id: key,
-      key,
-      label: cleanLabel,
-      shortLabel: shortLabel.trim() || cleanLabel.slice(0, 18),
-      formula: formula.trim(),
-      unit,
-      ...(description.trim() ? { description: description.trim() } : {}),
-      createdAt: new Date().toISOString(),
-    };
-
-    onSaveCustomMetric(created);
-    if (addToChart && onAddPaneWithMetric) {
-      onAddPaneWithMetric(created.key);
-    }
-
-    setLabel('');
-    setShortLabel('');
-    setDescription('');
-    setFormError(null);
-    onClose();
-  };
 
   return (
     <div
@@ -202,30 +113,14 @@ export function CustomFormulaModal({
             type="button"
             onClick={onClose}
             aria-label="Close custom formula builder"
-            className="p-2 sm:p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer"
+            className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-2 sm:p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Quick Institutional Templates
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {CUSTOM_FORMULA_TEMPLATES.map((tpl) => (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  onClick={() => applyTemplate(tpl)}
-                  className="px-2.5 py-1.5 sm:py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-blue-400 dark:hover:border-blue-500 hover:text-blue-800 dark:hover:text-blue-300 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 transition-colors cursor-pointer"
-                >
-                  {tpl.shortLabel}
-                </button>
-              ))}
-            </div>
-          </div>
+          <CustomFormulaTemplates onApplyTemplate={applyTemplate} />
 
           <form onSubmit={handleSubmit} className="space-y-3.5">
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
@@ -275,7 +170,7 @@ export function CustomFormulaModal({
                   id="custom-ratio-unit"
                   value={unit}
                   onChange={(e) => setUnit(e.target.value as MetricUnit)}
-                  className="w-full h-9 sm:h-8 px-2 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-9 sm:h-8 px-2 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                 >
                   {UNIT_OPTIONS.map((u) => (
                     <option key={u.value} value={u.value}>
@@ -312,37 +207,12 @@ export function CustomFormulaModal({
               )}
             </div>
 
-            <div className="p-3 rounded border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Click any metric key to insert into formula
-                </span>
-                <input
-                  type="text"
-                  value={operandFilter}
-                  onChange={(e) => setOperandFilter(e.target.value)}
-                  aria-label="Filter metric keys"
-                  placeholder="Filter keys (e.g. roe, sales, pe)..."
-                  className="h-7 sm:h-6 px-2 text-[11px] bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded w-48 focus:outline-none focus:ring-1 focus:ring-blue-600"
-                />
-              </div>
-              <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
-                {filteredOperands.map((opt) => (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => appendOperand(opt.key)}
-                    title={`${opt.label} (${opt.category})`}
-                    className="inline-flex items-center gap-1 px-2 py-1 sm:py-0.5 text-[11px] font-mono text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-blue-500 hover:text-blue-700 dark:hover:text-blue-300 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer"
-                  >
-                    <span>{opt.key}</span>
-                    <span className="font-sans text-[10px] text-slate-400 dark:text-slate-500">
-                      ({opt.shortLabel})
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
+            <CustomFormulaOperandPicker
+              operandFilter={operandFilter}
+              filteredOperands={filteredOperands}
+              onOperandFilterChange={setOperandFilter}
+              onAppendOperand={appendOperand}
+            />
 
             {validation.valid && (
               <CustomFormulaPreview items={livePreviewByTicker} unit={unit} />
@@ -369,7 +239,7 @@ export function CustomFormulaModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="h-9 sm:h-8 px-3 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 cursor-pointer"
+                  className="min-h-[36px] sm:min-h-0 sm:h-8 px-3 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -377,7 +247,7 @@ export function CustomFormulaModal({
                   type="submit"
                   data-testid="save-custom-ratio-btn"
                   disabled={!validation.valid || !label.trim()}
-                  className="inline-flex items-center gap-1.5 h-9 sm:h-8 px-3.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 cursor-pointer disabled:cursor-not-allowed"
+                  className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 sm:h-8 px-3.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 cursor-pointer disabled:cursor-not-allowed"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Save Custom Ratio</span>

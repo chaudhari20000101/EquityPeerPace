@@ -1,7 +1,7 @@
 # EquityPeerPace — User Manual (UM)
 
 **Document ID:** EPP-UM-001  
-**Version:** 4.5  
+**Version:** 5.2  
 **Product:** EquityPeerPace — Indian Equity Peer Comparison Workbench
 
 ---
@@ -51,7 +51,8 @@
     - **Refetch All:** Updates both fundamentals and weekly prices sequentially.
   - Check the inline readout beside the buttons (`TRENT: Fund 28 Nov · Prices 28 Nov · Guid 26 Nov`) to see exact fetch dates per domain, or click **Sync Local (N) → DB** to upload existing local browser stocks into the shared database with zero scraping.
 
-### Backing Up, Printing & Sharing (`Save JSON` / `Load JSON` / `Share HTML` / `Export PDF`)
+### Backing Up, Printing & Sharing (`Copy Link` / `Save JSON` / `Load JSON` / `Share HTML` / `Export PDF`)
+- **Copy Link (Shareable Study URL):** Click **Copy Link** in the active basket toolbar to copy the exact browser link (`?tickers=...&tab=...&focal=...`) encoding your current stocks, active Peer Matrix tab, and focal company. Opening that URL directly restores the full study view immediately; clicking **Home** clears the URL query string back to the launcher.
 - **Save JSON / Load JSON:** Exports or restores a complete `.json` snapshot (cached stocks, active basket, guidance history, and saved peer lists) portable across browsers or machines.
 - **Share HTML (Read-Only Interactive Report):** Downloads a zero-dependency offline `.html` snapshot with synchronized hover crosshairs, zoom sliders, Fair Comparison, Multi Y-Axis, Peer Matrix & Radar summary, Guidance Heatmap/Drift toggles, read-only Trail drawer, and Financial Statement tabs.
 - **Export PDF (Vector Multi-Page Report):** Downloads a crisp A4 landscape vector PDF (`EquityPeerPace_Charts_<TICKERS>_<YYYY-MM-DD>.pdf`, 2 panes per page) preserving active filters, derivation notes, latest values, and guidance overlays.
@@ -80,7 +81,7 @@
 
 ## 5. Side-by-Side Peer Matrix, Relative Valuation, Cash & WC, Scenarios, Thesis Memo & D3 Correlation
 
-The **Side-by-Side Peer Matrix** section (`#comparison`) opens with a compact **Valuation Percentile Strip** (when 2+ peers are loaded) directly above **seven synchronized tabs** plus global toolbar tools. The strip highlights your focused stock's percentile standing across **P/E**, **EV/EBITDA**, **Fwd P/E**, **Fwd EV/EB**, **OPM**, and **ROCE** (`Cheap`, `Rich`, `Strong`, `Lagging`, or `Mid`)—click any chip to jump straight to the matching analysis tab.
+The **Side-by-Side Peer Matrix** section (`#comparison`) opens with a compact **Valuation Percentile Strip** (when 2+ peers are loaded) directly above **eight synchronized tabs** plus global toolbar tools. The strip highlights your focused stock's percentile standing across **P/E**, **EV/EBITDA**, **Fwd P/E**, **Fwd EV/EB**, **OPM**, and **ROCE** (`Cheap`, `Rich`, `Strong`, `Lagging`, or `Mid`)—click any chip to jump straight to the matching analysis tab.
 
 ### Tab 1: `Metrics & Radar`
 - **Left Panel (Metrics Table) + `Heatmap` Toggle:** Compares Market Cap, CMP, P/E, TTM Sales, TTM OPM, TTM PAT, ROCE/ROE, Guided Sales %, and Management Credibility—displaying inline conviction badges (`H`/`M`/`L`/`W`) beside tickers when set in **Thesis & Memo**. Click **`Heatmap`** (with 2+ peers) to shade cells across 5 basket-relative quintile tiers (`Bottom 0–19th` crimson → `Mid 40–59th` amber → `Top 80–100th` emerald). **P/E** is automatically inverted (`lower = greener`), and hovering any shaded cell reveals its exact percentile rank.
@@ -89,28 +90,33 @@ The **Side-by-Side Peer Matrix** section (`#comparison`) opens with a compact **
   - **`vs Peer Avg` (Default):** Benchmarks your selected focal stock directly against the dashed **Peer Group Average** polygon, displaying exact `%` deltas and how many of the 5 metrics beat the peer average.
   - **`All Peers`:** Overlays every stock in the basket on one chart. Hover axes for exact `%` values and `0–100` scores; click any legend chip to switch the focal company.
 
-### Tab 2: `Valuation vs Growth`
+### Tab 2: `Radar Matrix` (Multi-Axis Peer Radar Matrix)
+- Compare all peers simultaneously across **Valuation** (P/E, EV/EBITDA), **Return on Capital** (RoCE %, ROE %), **Margin Trends** (TTM OPM %, YoY `4Q vs Prior 4Q` expansion), and **Guidance Reliability** (Hit Rate %, evaluated quarters, style).
+- Switch between **`4 Pillars`** and **`7 Sub-Metrics`** granularity and **`Side-by-Side`** small-multiple cards vs. **`Overlay`** multi-peer chart.
+- Customize **Composite Weights** via one-click presets (**Equal**, **Quality & Moat**, **Value Bias**, **Guidance Focus**) or click **Custom** to drag individual pillar weight sliders (unrated pillars never penalize composite scores, and active weights persist automatically in `localStorage` and your signed-in Google cloud account), sort any column in the breakdown table, export formula-safe **CSV** or landscape **PDF Scorecard**, and view both the Radar Matrix summary table and active composite weight mix inside exported **`Share HTML`** snapshots.
+
+### Tab 3: `Valuation vs Growth`
 - Choose from **5 quick presets** (`P/E vs Sales YoY`, `Fwd P/E vs Guided Sales`, `EV/EBITDA vs OPM %`, `P/B vs ROE %`, `P/E vs 3Y PAT CAGR`) or pick any of 15 X/Y metrics across Valuation, Growth, and Profitability.
 - Bubbles scale by `sqrt(Market Cap)` across basket-median quadrant crosshairs. Check the omitted-ticker note when any peer lacks data, click any bubble to focus that company, or click **CSV** to download coordinates.
 
-### Tab 3: `Bull / Base / Bear`
+### Tab 4: `Bull / Base / Bear`
 - Switch between **`Forward P/E`** and **`Forward EV/EBITDA`** exit modes (banks/NBFCs are automatically excluded in EV/EBITDA mode).
 - Edit Bear, Base, or Bull growth `%` and exit multiples inline (saved locally and synced to your signed-in Google account with a live status indicator), compare CMP against the visual **Bear–Base–Bull range bar**, review the **Risk/Reward ratio**, reset individual rows or all overrides, and export **CSV** or a landscape **PDF**.
 
-### Tab 4: `Relative Ratio`
+### Tab 5: `Relative Ratio`
 - Select **Stock A** (numerator) and **Stock B** (denominator), click the **Swap A↔B** icon anytime, switch between **P/E**, **EV/EBITDA**, **P/B**, and **MCap/Sales**, and adjust lookback (**`1Y` | `3Y` | `5Y` | `All`**).
 - Inspect the summary strip (**Current**, **Median**, **`-1σ / +1σ`**, **Z-Score**, **% vs Median**, and rich/cheap verdict), hover points for exact individual multiples and spread, and click **CSV** to export the aligned series.
 
-### Tab 5: `Cash & WC`
+### Tab 6: `Cash & WC`
 - Review the sortable latest-FY table covering **CFO**, **Capex\***, **FCF**, **CFO/EBITDA %**, **CFO/PAT %**, **3Y Avg CFO/PAT**, **FCF/PAT %**, **Debtor**, **Inventory**, **Payable**, **CCC** (with YoY Δ badge), and **WC Days** (banks/NBFCs are excluded from WC benchmarks).
 - Compare peers via the **Cash Conversion Benchmark** bar chart, click any row to inspect that stock's multi-year **CFO / Capex / FCF + CCC Trend** chart, and click **CSV** to export.
 
-### Tab 6: `Thesis & Memo` & Global `Notes & Buy-Zone Hub`
+### Tab 7: `Thesis & Memo` & Global `Notes & Buy-Zone Hub`
 - Record per-stock **Conviction** (`High` / `Medium` / `Low` / `Watchlist` / `None`), **Stance** (`Bullish` / `Neutral` / `Bearish`), **Buy Zone**, and **Exit Target** (with Bear/Base/Bull quick-fill target buttons and live `%` distance to CMP), plus structured **Core Thesis**, **Key Catalysts**, and **Key Risks** notes (saved locally and synced per stock to Firestore when signed in).
 - Open the cross-basket **Notes & Buy-Zone Hub** from the Top Bar **Notes** link (or the sticky mobile bottom bar on Home) to see every noted stock across all baskets, KPIs (`Noted Stocks`, `In Buy Zone`, `High Conviction`, `Avg Exit Upside`), buy-zone filters, sorting, **Add Stock Note**, **Export CSV**, and one-click jump into any stock's Study view.
 - Review the live scenario & guidance context strip, export a **Basket CSV**, or download a one-page per-stock **Research Memo PDF** (`equitypeerpace-memo-<ticker>.pdf`).
 
-### Tab 7: `Correlation Matrix` (D3 Heatmap)
+### Tab 8: `Correlation Matrix` (D3 Heatmap)
 - Switch to **`Correlation Matrix`** to inspect an interactive **D3.js** heatmap of pairwise weekly return correlations (**Pearson `r`, `-1.00` to `+1.00`**) anchored on ISO-week Monday closes:
   - **Reading Colors:** Deep **Emerald (`+1.0`)** means two stocks tend to move up and down together in the same weeks; **Slate (`0.0`)** means uncorrelated movement; deep **Crimson (`-1.0`)** means inverse weekly movement (potential portfolio diversifiers).
   - **Order Switcher:** Toggle between **`Basket`** (current ticker order), **`Clustered`** (automatically groups strongly co-moving stocks into green blocks along the diagonal with smooth 300ms animations), and **`Avg r`** (ranks stocks from highest to lowest average correlation).

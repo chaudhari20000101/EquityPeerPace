@@ -14,10 +14,9 @@ import { getPeerColor } from '../utils/formatters.ts';
 import { useTheme } from '../context/ThemeContext.tsx';
 import {
   PeerRadarTooltip,
-  formatAxisRawPct,
-  formatDeltaPct,
   type RadarViewMode,
 } from './peerMatrix/PeerRadarTooltip.tsx';
+import { PeerRadarSummaryGrid } from './peerMatrix/PeerRadarSummaryGrid.tsx';
 
 interface PeerRadarChartProps {
   peers: CompanyPeerData[];
@@ -70,7 +69,7 @@ export function PeerRadarChart({
                 onClick={() => setViewMode('focal_vs_avg')}
                 aria-pressed={effectiveMode === 'focal_vs_avg'}
                 data-testid="radar-mode-focal-vs-avg"
-                className={`px-2.5 sm:px-2 py-1 sm:py-0.5 text-[11px] font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 ${
+                className={`min-h-[36px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 text-[11px] font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 ${
                   effectiveMode === 'focal_vs_avg'
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
@@ -83,7 +82,7 @@ export function PeerRadarChart({
                 onClick={() => setViewMode('all_peers')}
                 aria-pressed={effectiveMode === 'all_peers'}
                 data-testid="radar-mode-all-peers"
-                className={`px-2.5 sm:px-2 py-1 sm:py-0.5 text-[11px] font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 ${
+                className={`min-h-[36px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 text-[11px] font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 ${
                   effectiveMode === 'all_peers'
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
@@ -120,7 +119,7 @@ export function PeerRadarChart({
                 onClick={() => onFocusPeer(peer.ticker)}
                 aria-pressed={isActiveFocal}
                 data-testid={`radar-peer-chip-${peer.ticker}`}
-                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-2 py-1.5 sm:py-1 text-xs rounded border transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 ${
+                className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-2.5 sm:px-2 py-1.5 sm:py-1 text-xs rounded border transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 ${
                   isActiveFocal
                     ? 'bg-blue-50/80 dark:bg-blue-950/60 border-blue-300 dark:border-blue-700 text-slate-900 dark:text-slate-100 font-semibold'
                     : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100'
@@ -253,65 +252,7 @@ export function PeerRadarChart({
         </div>
       )}
 
-      {/* 5-Axis Focal vs Peer Group Average Comparison Breakdown */}
-      <div
-        className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2"
-        data-testid="radar-metric-summary"
-      >
-        {!radarData.isSinglePeer && radarData.comparableMetricCount > 0 && (
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="font-semibold text-slate-700 dark:text-slate-200">
-              {radarData.focalTicker} vs Peer Avg
-            </span>
-            <span className="font-mono text-slate-500 dark:text-slate-400 tabular-nums">
-              Above avg on{' '}
-              <strong className="text-slate-900 dark:text-slate-100">
-                {radarData.beatsPeerAvgCount}/{radarData.comparableMetricCount}
-              </strong>{' '}
-              metrics
-            </span>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-[11px]">
-          {radarData.axes.map((axis) => {
-            const deltaClass =
-              axis.deltaRaw === null
-                ? 'text-slate-400 dark:text-slate-500'
-                : axis.deltaRaw > 0
-                  ? 'text-emerald-700 dark:text-emerald-400'
-                  : axis.deltaRaw < 0
-                    ? 'text-rose-700 dark:text-rose-400'
-                    : 'text-slate-500 dark:text-slate-400';
-
-            return (
-              <div
-                key={axis.axisKey}
-                className="flex items-center justify-between gap-2 min-w-0"
-              >
-                <span className="text-slate-500 dark:text-slate-400 truncate">
-                  {axis.shortLabel}
-                </span>
-                <span className="font-mono tabular-nums whitespace-nowrap flex items-center gap-1.5">
-                  <strong className="text-slate-900 dark:text-slate-100">
-                    {formatAxisRawPct(axis.focalRaw, axis.isGrowth)}
-                  </strong>
-                  {!radarData.isSinglePeer && axis.peerAvgHasData && (
-                    <>
-                      <span className="text-slate-400 dark:text-slate-500">
-                        / {formatAxisRawPct(axis.peerAvgRaw, axis.isGrowth)}
-                      </span>
-                      <span className={`font-semibold ${deltaClass}`}>
-                        ({formatDeltaPct(axis.deltaRaw)})
-                      </span>
-                    </>
-                  )}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      <PeerRadarSummaryGrid radarData={radarData} />
     </div>
   );
 }

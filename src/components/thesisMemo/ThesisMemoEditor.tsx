@@ -1,17 +1,16 @@
 import { memo } from 'react';
-import { FileText, Loader2, Trash2 } from 'lucide-react';
 import type { CompanyPeerData, GuidanceCredibilitySummary } from '../../types/financial.ts';
-import { formatCurrencyInr, formatPercent } from '../../utils/formatters.ts';
+import { formatPercent } from '../../utils/formatters.ts';
 import type { computePeerScenarioRow } from '../../utils/valuationScenarios.ts';
 import {
   computePriceDistancePct,
   CONVICTION_OPTIONS,
-  hasThesisContent,
   STANCE_OPTIONS,
   type ConvictionLevel,
   type ResearchStance,
   type StockThesisNote,
 } from '../../utils/researchThesis.ts';
+import { ThesisMemoEditorHeader } from './ThesisMemoEditorHeader.tsx';
 
 interface ThesisMemoEditorProps {
   selectedPeer: CompanyPeerData;
@@ -44,74 +43,17 @@ export const ThesisMemoEditor = memo(function ThesisMemoEditor({
 
   return (
     <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md overflow-hidden">
-      <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="text-sm font-display font-bold text-slate-900 dark:text-slate-100">
-            {selectedPeer.ticker} · Research Memo
-          </h3>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            {selectedPeer.companyName} · CMP {formatCurrencyInr(selectedCmp, 1)}
-            {selectedCred?.hitRatePct != null
-              ? ` · Guidance Hit Rate ${selectedCred.hitRatePct}%`
-              : ''}
-            {selectedNote.updatedAt ? ` · Updated ${selectedNote.updatedAt.slice(0, 10)}` : ''}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          {hasThesisContent(selectedNote) &&
-            (confirmClearTicker === selectedPeer.ticker ? (
-              <div className="inline-flex items-center gap-1 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded px-1.5 h-7">
-                <span className="text-[10px] font-semibold text-red-700 dark:text-red-300">
-                  Clear?
-                </span>
-                <button
-                  type="button"
-                  data-testid="confirm-clear-thesis-btn"
-                  onClick={() => {
-                    onClearNote(selectedPeer.ticker);
-                    onSetConfirmClearTicker(null);
-                  }}
-                  className="px-1.5 py-0.5 text-[10px] font-bold text-white bg-red-600 hover:bg-red-700 rounded cursor-pointer"
-                >
-                  Yes
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSetConfirmClearTicker(null)}
-                  className="px-1 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                >
-                  No
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                data-testid="clear-thesis-btn"
-                aria-label={`Clear thesis note for ${selectedPeer.ticker}`}
-                onClick={() => onSetConfirmClearTicker(selectedPeer.ticker)}
-                title={`Clear thesis note for ${selectedPeer.ticker}`}
-                className="inline-flex items-center gap-1 h-7 px-2 text-xs font-medium text-slate-500 hover:text-red-700 dark:text-slate-400 dark:hover:text-red-400 border border-slate-200 dark:border-slate-700 rounded cursor-pointer"
-              >
-                <Trash2 className="w-3 h-3" aria-hidden="true" />
-              </button>
-            ))}
-          <button
-            type="button"
-            data-testid="export-memo-pdf-btn"
-            disabled={exportingPdfTicker === selectedPeer.ticker}
-            onClick={() => onDownloadMemoPdf(selectedPeer)}
-            className="inline-flex items-center gap-1.5 h-7 px-3 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-70 rounded cursor-pointer whitespace-nowrap"
-          >
-            {exportingPdfTicker === selectedPeer.ticker ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-            ) : (
-              <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-            )}
-            <span>Export Memo PDF</span>
-          </button>
-        </div>
-      </div>
+      <ThesisMemoEditorHeader
+        selectedPeer={selectedPeer}
+        selectedCmp={selectedCmp}
+        selectedNote={selectedNote}
+        selectedCred={selectedCred}
+        confirmClearTicker={confirmClearTicker}
+        exportingPdfTicker={exportingPdfTicker}
+        onClearNote={onClearNote}
+        onSetConfirmClearTicker={onSetConfirmClearTicker}
+        onDownloadMemoPdf={onDownloadMemoPdf}
+      />
 
       <div className="p-4 space-y-3.5">
         {selectedScenario && (
@@ -127,7 +69,7 @@ export const ThesisMemoEditor = memo(function ThesisMemoEditor({
                   targetBuyPrice: Math.round(selectedScenario.bear.impliedPrice),
                 })
               }
-              className="text-red-700 dark:text-red-400 hover:underline cursor-pointer"
+              className="inline-flex items-center min-h-[36px] sm:min-h-0 px-1.5 sm:px-0 text-red-700 dark:text-red-400 hover:underline rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               Bear ₹{selectedScenario.bear.impliedPrice}
             </button>
@@ -139,7 +81,7 @@ export const ThesisMemoEditor = memo(function ThesisMemoEditor({
                   targetExitPrice: Math.round(selectedScenario.base.impliedPrice),
                 })
               }
-              className="font-bold text-slate-900 dark:text-slate-100 hover:underline cursor-pointer"
+              className="inline-flex items-center min-h-[36px] sm:min-h-0 px-1.5 sm:px-0 font-bold text-slate-900 dark:text-slate-100 hover:underline rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               Base ₹{selectedScenario.base.impliedPrice}
             </button>
@@ -151,7 +93,7 @@ export const ThesisMemoEditor = memo(function ThesisMemoEditor({
                   targetExitPrice: Math.round(selectedScenario.bull.impliedPrice),
                 })
               }
-              className="text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+              className="inline-flex items-center min-h-[36px] sm:min-h-0 px-1.5 sm:px-0 text-emerald-700 dark:text-emerald-400 hover:underline rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               Bull ₹{selectedScenario.bull.impliedPrice}
             </button>
@@ -175,7 +117,7 @@ export const ThesisMemoEditor = memo(function ThesisMemoEditor({
                   conviction: e.target.value as ConvictionLevel,
                 })
               }
-              className="w-full h-8 px-2 text-xs font-medium bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full h-9 sm:h-8 px-2 text-xs font-medium bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               {CONVICTION_OPTIONS.map((c) => (
                 <option key={c} value={c}>
@@ -201,7 +143,7 @@ export const ThesisMemoEditor = memo(function ThesisMemoEditor({
                   stance: e.target.value as ResearchStance,
                 })
               }
-              className="w-full h-8 px-2 text-xs font-medium bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full h-9 sm:h-8 px-2 text-xs font-medium bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               {STANCE_OPTIONS.map((s) => (
                 <option key={s} value={s}>
@@ -231,7 +173,7 @@ export const ThesisMemoEditor = memo(function ThesisMemoEditor({
                 });
               }}
               placeholder="Target"
-              className="w-full h-8 px-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full h-9 sm:h-8 px-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             />
             {selectedBuyDist !== null && (
               <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
@@ -260,7 +202,7 @@ export const ThesisMemoEditor = memo(function ThesisMemoEditor({
                 });
               }}
               placeholder="Target"
-              className="w-full h-8 px-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full h-9 sm:h-8 px-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             />
             {selectedExitDist !== null && (
               <div

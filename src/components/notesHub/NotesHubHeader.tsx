@@ -57,7 +57,7 @@ export const NotesHubHeader = memo(function NotesHubHeader({
             <button
               type="button"
               onClick={onBackHome}
-              className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
+              className="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 px-1.5 sm:px-0 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Home</span>
@@ -70,7 +70,7 @@ export const NotesHubHeader = memo(function NotesHubHeader({
                 <button
                   type="button"
                   onClick={onBackToStudy}
-                  className="text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline cursor-pointer"
+                  className="inline-flex items-center min-h-[36px] sm:min-h-0 px-1.5 sm:px-0 text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                 >
                   Back to Active Study ({activePeerCount})
                 </button>
@@ -126,7 +126,7 @@ export const NotesHubHeader = memo(function NotesHubHeader({
             data-testid="notes-hub-add-stock-btn"
             aria-expanded={showAddPicker}
             onClick={onToggleAddPicker}
-            className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 h-9 sm:h-8 px-3 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Add Stock Note</span>
@@ -136,7 +136,7 @@ export const NotesHubHeader = memo(function NotesHubHeader({
             data-testid="notes-hub-export-csv-btn"
             disabled={visibleRowCount === 0}
             onClick={onExportCsv}
-            className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 disabled:opacity-50 rounded-md cursor-pointer whitespace-nowrap disabled:cursor-not-allowed"
+            className="inline-flex items-center gap-1.5 h-9 sm:h-8 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 disabled:opacity-50 rounded-md cursor-pointer whitespace-nowrap disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             {csvExported ? (
               <>
@@ -165,7 +165,7 @@ export const NotesHubHeader = memo(function NotesHubHeader({
             <button
               type="button"
               onClick={onCloseAddPicker}
-              className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+              className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               aria-label="Close stock picker"
             >
               <X className="w-3.5 h-3.5" aria-hidden="true" />
@@ -184,7 +184,7 @@ export const NotesHubHeader = memo(function NotesHubHeader({
               aria-label="Search ticker or company name to add note"
               placeholder="Search ticker or company name (e.g., TCS, HDFCBANK, DIVISLAB)..."
               autoFocus
-              className="w-full h-8 pl-8 pr-3 text-xs bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full h-9 sm:h-8 pl-8 pr-3 text-xs bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             />
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -200,7 +200,7 @@ export const NotesHubHeader = memo(function NotesHubHeader({
                     key={peer.ticker}
                     type="button"
                     onClick={() => onPickStock(peer.ticker)}
-                    className={`inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-medium rounded border cursor-pointer transition-colors ${
+                    className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-2.5 sm:px-2 py-1 text-[11px] font-medium rounded border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                       existing
                         ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
                         : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'

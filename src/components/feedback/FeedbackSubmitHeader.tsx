@@ -57,7 +57,7 @@ export function FeedbackSubmitHeader({
                   <button
                     type="button"
                     onClick={clearAuthError}
-                    className="underline shrink-0 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600"
+                    className="inline-flex items-center min-h-[36px] sm:min-h-0 px-2 sm:px-0 underline shrink-0 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600"
                   >
                     Dismiss
                   </button>
@@ -117,7 +117,7 @@ export function FeedbackSubmitHeader({
                 aria-pressed={selected}
                 data-testid={`feedback-cat-${cat}`}
                 onClick={() => onSelectCategory(cat)}
-                className={`inline-flex items-center gap-1.5 h-9 sm:h-8 px-3 rounded-md border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 h-9 sm:h-8 px-3 rounded-md border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                   selected
                     ? 'bg-blue-700 dark:bg-blue-600 border-blue-700 dark:border-blue-600 text-white'
                     : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'

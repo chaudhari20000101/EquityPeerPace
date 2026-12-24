@@ -94,7 +94,7 @@ export const GuidanceDriversTab = memo(function GuidanceDriversTab({
                         href={drv.sourceUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-0.5 text-blue-700 dark:text-blue-400 hover:underline"
+                        className="inline-flex items-center gap-0.5 min-h-[36px] sm:min-h-0 px-1 sm:px-0 text-blue-700 dark:text-blue-400 hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                       >
                         <span>Link</span>
                         <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -107,7 +107,7 @@ export const GuidanceDriversTab = memo(function GuidanceDriversTab({
                     type="button"
                     onClick={() => onDeleteGuidanceDriver(ticker, drv.id)}
                     aria-label={`Delete unit driver ${drv.driverName}`}
-                    className="p-1 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 rounded transition-colors cursor-pointer"
+                    className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
                   >
                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>

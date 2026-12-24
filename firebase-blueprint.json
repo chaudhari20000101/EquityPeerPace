@@ -250,6 +250,10 @@
           "type": "object",
           "description": "Per-ticker Bull/Base/Bear growth and multiple override map (max 200 entries)."
         },
+        "radarWeights": {
+          "type": "object",
+          "description": "Persisted 4-pillar Multi-Axis Peer Radar Matrix weights (valuation, capital_return, margin_trend, guidance, each 0 to 100)."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",

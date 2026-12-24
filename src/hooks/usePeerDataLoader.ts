@@ -9,15 +9,12 @@ import type {
   PeerFetchProgressState,
   RefetchScope,
 } from '../types/financial.ts';
-import {
-  getSummaryOnlyTickers,
-  isFullCachedPeer,
-} from '../utils/stockSummaryHydration.ts';
-import { IDLE_PROGRESS_STATE, orderPeersByTickers } from '../utils/appWorkspaceHelpers.ts';
+import { IDLE_PROGRESS_STATE } from '../utils/appWorkspaceHelpers.ts';
 import { usePeerHydration } from './peerData/usePeerHydration.ts';
 import { usePeerBatchActions } from './peerData/usePeerBatchActions.ts';
 import { useGranularPeerRefetch } from './peerData/useGranularPeerRefetch.ts';
 import { runLoadPeersQueue } from './peerData/loadPeersRunner.ts';
+import { preparePeerLoadQueue } from './peerData/peerLoadPlan.ts';
 
 interface UsePeerDataLoaderParams {
   tickers: string[];
@@ -163,51 +160,22 @@ export function usePeerDataLoader({
         return;
       }
 
-      const targetSet = new Set(targetTickers);
-      const currentPeers = peersRef.current.filter((p) => targetSet.has(p.ticker));
-      const existingMap = new Map(currentPeers.map((p) => [p.ticker, p]));
-
-      if (!refresh && !onlyTickers) {
-        const summaryTickers = getSummaryOnlyTickers(targetTickers, localCacheByTickerRef.current);
-        void hydrateGuidanceForTickers(targetTickers);
-        if (summaryTickers.length > 0) {
-          setIsLoadingPeers(true);
-          await hydrateFullStocksFromServer(summaryTickers);
-          if (reqId !== activeRequestIdRef.current) return;
-        }
-        for (const t of targetTickers) {
-          const cached = localCacheByTickerRef.current[t];
-          if (!existingMap.has(t) && isFullCachedPeer(cached)) {
-            existingMap.set(t, cached);
-          }
-        }
-      }
-
-      const retainedPeers = orderPeersByTickers(Array.from(existingMap.values()), targetTickers);
-      setPeers(retainedPeers);
-      peersRef.current = retainedPeers;
-
-      if (retainedPeers.length > 0) {
-        setFocalTicker((prev) =>
-          prev && retainedPeers.some((p) => p.ticker === prev) ? prev : retainedPeers[0].ticker,
-        );
-      }
-
-      let queueTickers: string[];
-      if (onlyTickers && onlyTickers.length > 0) {
-        queueTickers = onlyTickers.filter((t) => targetSet.has(t));
-      } else if (refresh) {
-        queueTickers = targetTickers.filter(
-          (t) => existingMap.get(t)?.dataSource !== 'screener_html',
-        );
-      } else {
-        queueTickers = targetTickers.filter((t) => !existingMap.has(t));
-      }
-
-      const queueSet = new Set(queueTickers);
-      setFetchErrors((prev) =>
-        prev.filter((err) => targetSet.has(err.ticker) && !queueSet.has(err.ticker)),
-      );
+      const { aborted, retainedPeers, queueTickers } = await preparePeerLoadQueue({
+        targetTickers,
+        refresh,
+        onlyTickers,
+        reqId,
+        activeRequestIdRef,
+        peersRef,
+        localCacheByTickerRef,
+        hydrateFullStocksFromServer,
+        hydrateGuidanceForTickers,
+        setPeers,
+        setFetchErrors,
+        setIsLoadingPeers,
+        setFocalTicker,
+      });
+      if (aborted) return;
 
       if (queueTickers.length === 0) {
         setIsLoadingPeers(false);

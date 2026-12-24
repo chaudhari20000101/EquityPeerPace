@@ -69,7 +69,7 @@ export const FeedbackStockQueueTab = memo(function FeedbackStockQueueTab({
               onClick={onSignInWithGoogle}
               disabled={isSigningIn}
               data-testid="stock-queue-login-btn"
-              className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 h-9 sm:h-7 px-2.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1"
             >
               <LogIn className="w-3 h-3" aria-hidden="true" />
               <span>{isSigningIn ? 'Signing in…' : 'Sign in with Google'}</span>
@@ -86,7 +86,7 @@ export const FeedbackStockQueueTab = memo(function FeedbackStockQueueTab({
             required
             disabled={!isLoggedIn}
             data-testid="quick-stock-request-ticker"
-            className="sm:w-40 h-8 px-2.5 text-xs font-mono uppercase bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-60"
+            className="sm:w-40 h-9 sm:h-8 px-2.5 text-xs font-mono uppercase bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-60"
           />
           <input
             type="text"
@@ -96,13 +96,13 @@ export const FeedbackStockQueueTab = memo(function FeedbackStockQueueTab({
             placeholder="Optional note (e.g. Retail peer comparison)"
             maxLength={240}
             disabled={!isLoggedIn}
-            className="flex-1 h-8 px-2.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-60"
+            className="flex-1 h-9 sm:h-8 px-2.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-60"
           />
           <button
             type="submit"
             disabled={!isLoggedIn || quickSubmitting || !quickTickerInput.trim()}
             data-testid="quick-stock-request-submit"
-            className="inline-flex items-center justify-center gap-1.5 h-8 px-3.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed rounded whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[36px] sm:min-h-0 h-9 sm:h-8 px-3.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed rounded whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1"
           >
             {quickSubmitting ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -201,7 +201,7 @@ export const FeedbackStockQueueTab = memo(function FeedbackStockQueueTab({
                   <button
                     type="button"
                     onClick={() => onLoadInStudy(reqItem.ticker)}
-                    className="h-7 px-2.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded cursor-pointer whitespace-nowrap"
+                    className="min-h-[36px] sm:min-h-0 h-9 sm:h-7 px-2.5 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1"
                   >
                     Load in Study
                   </button>

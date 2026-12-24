@@ -9,18 +9,11 @@ import type {
   TimeframeRange,
   UserChartSettings,
 } from '../../types/financial.ts';
-import {
-  saveChartLayoutsToStorage,
-  saveCollapsedSectionsToStorage,
-  saveCustomMetricsToStorage,
-} from '../../utils/chartEnhancements.ts';
 import { shouldAdoptSavedChartPanes } from '../../utils/valuation.ts';
 import { saveStoredGuidanceMap } from '../../utils/guidance.ts';
+import type { RadarMatrixPillarWeights } from '../../utils/peerRadarMatrix.ts';
 import type { SyncedUserResearchState } from '../../lib/firebase.ts';
-import {
-  hydrateCloudResearchPayload,
-  readLocalResearchFallback,
-} from './persistenceHelpers.ts';
+import { useCloudResearchSync } from './useCloudResearchSync.ts';
 
 interface UseWorkspaceCloudSyncParams {
   user: User | null;
@@ -41,6 +34,7 @@ interface UseWorkspaceCloudSyncParams {
   customMetrics: CustomFormulaMetric[];
   savedLayouts: SavedChartLayout[];
   collapsedSections: Partial<Record<StudySectionId, boolean>>;
+  radarWeights: RadarMatrixPillarWeights;
   guidanceByTicker: Record<string, ManagementGuidance>;
   getFreshIdToken: () => Promise<string | null>;
   saveUserChartSettingsInCloud: (settings: UserChartSettings) => Promise<void>;
@@ -55,6 +49,7 @@ interface UseWorkspaceCloudSyncParams {
   setCustomMetrics: Dispatch<SetStateAction<CustomFormulaMetric[]>>;
   setSavedLayouts: Dispatch<SetStateAction<SavedChartLayout[]>>;
   setCollapsedSections: Dispatch<SetStateAction<Partial<Record<StudySectionId, boolean>>>>;
+  setRadarWeights: Dispatch<SetStateAction<RadarMatrixPillarWeights>>;
   setAdminTokenState: (nextToken: string | null) => void;
   refreshAdminStatusFromServer: (tokenOverride?: string | null) => Promise<void>;
 }
@@ -78,6 +73,7 @@ export function useWorkspaceCloudSync({
   customMetrics,
   savedLayouts,
   collapsedSections,
+  radarWeights,
   guidanceByTicker,
   getFreshIdToken,
   saveUserChartSettingsInCloud,
@@ -92,12 +88,26 @@ export function useWorkspaceCloudSync({
   setCustomMetrics,
   setSavedLayouts,
   setCollapsedSections,
+  setRadarWeights,
   setAdminTokenState,
   refreshAdminStatusFromServer,
 }: UseWorkspaceCloudSyncParams) {
   const appliedCloudSettingsUidRef = useRef<string | null>(null);
-  const appliedCloudResearchUidRef = useRef<string | null>(null);
-  const skipNextResearchPatchRef = useRef<boolean>(false);
+
+  useCloudResearchSync({
+    user,
+    cloudResearchState,
+    cloudResearchLoaded,
+    customMetrics,
+    savedLayouts,
+    collapsedSections,
+    radarWeights,
+    patchUserResearchStateInCloud,
+    setCustomMetrics,
+    setSavedLayouts,
+    setCollapsedSections,
+    setRadarWeights,
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -159,81 +169,6 @@ export function useWorkspaceCloudSync({
     setMultiYAxis,
     setReportingLagEnabled,
     setShowGuidanceOverlay,
-  ]);
-
-  useEffect(() => {
-    if (!user) {
-      appliedCloudResearchUidRef.current = null;
-      return;
-    }
-    if (!cloudResearchLoaded) return;
-    if (appliedCloudResearchUidRef.current === user.uid) return;
-    appliedCloudResearchUidRef.current = user.uid;
-
-    if (cloudResearchState) {
-      skipNextResearchPatchRef.current = true;
-      const hydrated = hydrateCloudResearchPayload(cloudResearchState);
-      setCustomMetrics(hydrated.customMetrics);
-      saveCustomMetricsToStorage(hydrated.customMetrics);
-      setSavedLayouts(hydrated.savedLayouts);
-      saveChartLayoutsToStorage(hydrated.savedLayouts);
-      setCollapsedSections(cloudResearchState.collapsedSections);
-      saveCollapsedSectionsToStorage(cloudResearchState.collapsedSections);
-    } else {
-      const { localShowEvents, localScenarios, localPromptPrefs } = readLocalResearchFallback();
-      const hasAnyLocal =
-        customMetrics.length > 0 ||
-        savedLayouts.length > 0 ||
-        Object.keys(collapsedSections).length > 0 ||
-        Object.keys(localScenarios).length > 0 ||
-        !localShowEvents ||
-        localPromptPrefs.sectorOverride !== 'auto' ||
-        localPromptPrefs.customFocus.length > 0;
-      if (hasAnyLocal) {
-        void patchUserResearchStateInCloud({
-          customMetrics,
-          savedLayouts,
-          collapsedSections,
-          showChartEvents: localShowEvents,
-          promptPrefs: localPromptPrefs,
-          scenarioOverrides: localScenarios,
-        });
-      }
-    }
-  }, [
-    user,
-    cloudResearchLoaded,
-    cloudResearchState,
-    customMetrics,
-    savedLayouts,
-    collapsedSections,
-    patchUserResearchStateInCloud,
-    setCustomMetrics,
-    setSavedLayouts,
-    setCollapsedSections,
-  ]);
-
-  useEffect(() => {
-    if (!user || !cloudResearchLoaded || appliedCloudResearchUidRef.current !== user.uid) return;
-    if (skipNextResearchPatchRef.current) {
-      skipNextResearchPatchRef.current = false;
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      void patchUserResearchStateInCloud({
-        customMetrics,
-        savedLayouts,
-        collapsedSections,
-      });
-    }, 1000);
-    return () => window.clearTimeout(timer);
-  }, [
-    user,
-    cloudResearchLoaded,
-    customMetrics,
-    savedLayouts,
-    collapsedSections,
-    patchUserResearchStateInCloud,
   ]);
 
   useEffect(() => {

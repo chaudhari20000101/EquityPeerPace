@@ -186,7 +186,7 @@ export function ScreenerControlsBar({
                   ? 'Tighter row padding to view more quarters/years at once'
                   : 'Standard row spacing'
               }
-              className={`h-8 sm:h-7 px-2.5 text-xs font-medium rounded transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+              className={`min-h-[36px] sm:min-h-0 h-9 sm:h-7 px-2.5 text-xs font-medium rounded transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                 density === opt.key
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100'
@@ -216,7 +216,7 @@ export function ScreenerControlsBar({
               data-testid={`screener-mode-${opt.key}-btn`}
               onClick={() => onDisplayModeChange(opt.key)}
               aria-pressed={displayMode === opt.key}
-              className={`h-8 sm:h-7 px-2.5 text-xs font-mono font-semibold rounded transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+              className={`min-h-[36px] sm:min-h-0 h-9 sm:h-7 px-2.5 text-xs font-mono font-semibold rounded transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                 displayMode === opt.key
                   ? 'bg-blue-700 text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100'

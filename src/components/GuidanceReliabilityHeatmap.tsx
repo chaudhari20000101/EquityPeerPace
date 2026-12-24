@@ -226,7 +226,7 @@ export function GuidanceReliabilityHeatmap({
                               </div>
                             </div>
                           ) : (
-                            <div className="h-full min-h-[34px] flex items-center justify-center text-[11px] font-mono text-slate-400 dark:text-slate-500 group-hover:text-blue-700 dark:group-hover:text-blue-400">
+                            <div className="h-full min-h-[36px] flex items-center justify-center text-[11px] font-mono text-slate-400 dark:text-slate-500 group-hover:text-blue-700 dark:group-hover:text-blue-400">
                               <span className="group-hover:hidden">—</span>
                               <span className="hidden group-hover:inline font-sans font-medium">
                                 + Log

@@ -24,7 +24,7 @@ export function WorkspaceFooter({
             type="button"
             data-testid="footer-shortcuts-btn"
             onClick={onOpenShortcuts}
-            className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-400 font-medium cursor-pointer"
+            className="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 px-1.5 sm:px-0 rounded text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-400 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
           >
             <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Shortcuts (?)</span>
@@ -33,7 +33,7 @@ export function WorkspaceFooter({
           <button
             type="button"
             onClick={onOpenRoadmap}
-            className="text-blue-700 dark:text-blue-400 hover:underline font-medium cursor-pointer"
+            className="inline-flex items-center min-h-[36px] sm:min-h-0 px-1.5 sm:px-0 rounded text-blue-700 dark:text-blue-400 hover:underline font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
           >
             Feedback &amp; Roadmap
           </button>

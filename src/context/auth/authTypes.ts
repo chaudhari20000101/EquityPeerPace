@@ -68,6 +68,12 @@ export const DEFAULT_RESEARCH_STATE: SyncedUserResearchState = {
     customFocus: '',
   },
   scenarioOverrides: {},
+  radarWeights: {
+    valuation: 25,
+    capital_return: 25,
+    margin_trend: 25,
+    guidance: 25,
+  },
 };
 
 export function formatAuthPopupError(err: unknown): string {

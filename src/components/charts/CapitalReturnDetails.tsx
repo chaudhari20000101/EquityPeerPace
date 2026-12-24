@@ -137,7 +137,7 @@ export function CapitalReturnSummaryTable({
                     type="button"
                     aria-pressed={isFocal}
                     onClick={() => onSelectFocalTicker?.(s.ticker)}
-                    className={`font-mono font-semibold text-left rounded px-1 -mx-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                    className={`inline-flex items-center min-h-[36px] sm:min-h-0 font-mono font-semibold text-left rounded px-1.5 sm:px-1 -mx-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                       isFocal
                         ? 'text-blue-700 dark:text-blue-300'
                         : 'text-slate-900 dark:text-slate-100 hover:text-blue-700 dark:hover:text-blue-300'

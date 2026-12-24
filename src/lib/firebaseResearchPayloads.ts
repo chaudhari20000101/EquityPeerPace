@@ -1,9 +1,15 @@
 import type { TimeframeRange } from '../types/financial.ts';
-import { sanitizeFirestoreId, timestampToIso } from './firebasePayloads.ts';
+import { sanitizeFirestoreId } from './firebasePayloads.ts';
+
+export {
+  buildFirestoreUserStockThesisPayload,
+  hydrateUserStockThesisFromFirestore,
+  sanitizeTickerDocId,
+  type FirestoreUserStockThesisFields,
+  type SyncedStockThesisInput,
+} from './firebaseThesisPayloads.ts';
 
 const ALLOWED_TIMEFRAMES = new Set<TimeframeRange>(['1y', '3y', '5y']);
-const ALLOWED_CONVICTIONS = new Set(['High', 'Medium', 'Low', 'Watchlist', 'None']);
-const ALLOWED_STANCES = new Set(['Bullish', 'Neutral', 'Bearish']);
 const ALLOWED_SECTION_IDS = new Set(['charts', 'comparison', 'guidance', 'financials']);
 
 export interface SyncedPromptPrefs {
@@ -12,6 +18,13 @@ export interface SyncedPromptPrefs {
   includePast4Q: boolean;
   horizonYears: 2 | 3;
   customFocus: string;
+}
+
+export interface SyncedRadarWeights {
+  valuation: number;
+  capital_return: number;
+  margin_trend: number;
+  guidance: number;
 }
 
 export interface SyncedUserResearchState {
@@ -49,43 +62,14 @@ export interface SyncedUserResearchState {
       bullMultiple?: number | null;
     }
   >;
+  radarWeights?: SyncedRadarWeights;
 }
 
 export interface FirestoreUserResearchStateFields extends SyncedUserResearchState {
   ownerId: string;
 }
 
-export interface SyncedStockThesisInput {
-  ticker: string;
-  conviction: 'High' | 'Medium' | 'Low' | 'Watchlist' | 'None';
-  stance: 'Bullish' | 'Neutral' | 'Bearish';
-  targetBuyPrice: number | null;
-  targetExitPrice: number | null;
-  thesis: string;
-  catalysts: string;
-  risks: string;
-}
 
-export interface FirestoreUserStockThesisFields extends SyncedStockThesisInput {
-  ownerId: string;
-  tickerId: string;
-}
-
-export function sanitizeTickerDocId(ticker: string): string {
-  const cleaned = ticker
-    .trim()
-    .toUpperCase()
-    .replace(/\.(NS|BO)$/i, '')
-    .replace(/[^A-Z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40);
-  return cleaned.length >= 1 ? cleaned : 'UNKNOWN';
-}
-
-function clampFiniteNumberOrNull(v: unknown, min = -1000, max = 10000000): number | null {
-  if (typeof v !== 'number' || !Number.isFinite(v)) return null;
-  return Math.max(min, Math.min(max, v));
-}
 
 export function buildFirestoreUserResearchPayload(
   ownerId: string,
@@ -188,6 +172,16 @@ export function buildFirestoreUserResearchPayload(
     }
   }
 
+  const rawWeights = state.radarWeights;
+  const clampWeight = (v: unknown, fallback = 25): number =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : fallback;
+  const radarWeights: SyncedRadarWeights = {
+    valuation: clampWeight(rawWeights?.valuation),
+    capital_return: clampWeight(rawWeights?.capital_return),
+    margin_trend: clampWeight(rawWeights?.margin_trend),
+    guidance: clampWeight(rawWeights?.guidance),
+  };
+
   return {
     ownerId: cleanOwnerId,
     customMetrics,
@@ -196,6 +190,7 @@ export function buildFirestoreUserResearchPayload(
     showChartEvents: Boolean(state.showChartEvents),
     promptPrefs,
     scenarioOverrides,
+    radarWeights,
   };
 }
 
@@ -231,6 +226,10 @@ export function hydrateUserResearchStateFromFirestore(
         raw.scenarioOverrides && typeof raw.scenarioOverrides === 'object'
           ? (raw.scenarioOverrides as SyncedUserResearchState['scenarioOverrides'])
           : {},
+      radarWeights:
+        raw.radarWeights && typeof raw.radarWeights === 'object'
+          ? (raw.radarWeights as SyncedRadarWeights)
+          : undefined,
     },
   );
   return {
@@ -240,57 +239,6 @@ export function hydrateUserResearchStateFromFirestore(
     showChartEvents: payload.showChartEvents,
     promptPrefs: payload.promptPrefs,
     scenarioOverrides: payload.scenarioOverrides,
-  };
-}
-
-export function buildFirestoreUserStockThesisPayload(
-  ownerId: string,
-  input: SyncedStockThesisInput,
-): FirestoreUserStockThesisFields {
-  const cleanOwnerId = sanitizeFirestoreId(ownerId, 'user');
-  const ticker = input.ticker.trim().toUpperCase().replace(/\.(NS|BO)$/i, '').slice(0, 24);
-  if (!ticker) {
-    throw new Error('A valid stock ticker is required to save a thesis note.');
-  }
-  const tickerId = sanitizeTickerDocId(ticker);
-  const conviction = ALLOWED_CONVICTIONS.has(input.conviction) ? input.conviction : 'None';
-  const stance = ALLOWED_STANCES.has(input.stance) ? input.stance : 'Neutral';
-
-  return {
-    ownerId: cleanOwnerId,
-    tickerId,
-    ticker,
-    conviction: conviction as FirestoreUserStockThesisFields['conviction'],
-    stance: stance as FirestoreUserStockThesisFields['stance'],
-    targetBuyPrice: clampFiniteNumberOrNull(input.targetBuyPrice, 0, 10000000),
-    targetExitPrice: clampFiniteNumberOrNull(input.targetExitPrice, 0, 10000000),
-    thesis: (input.thesis ?? '').slice(0, 4000),
-    catalysts: (input.catalysts ?? '').slice(0, 2000),
-    risks: (input.risks ?? '').slice(0, 2000),
-  };
-}
-
-export function hydrateUserStockThesisFromFirestore(
-  raw: Record<string, unknown>,
-): (SyncedStockThesisInput & { updatedAt: string }) | null {
-  const ticker = typeof raw.ticker === 'string' ? raw.ticker.trim().toUpperCase() : '';
-  if (!ticker) return null;
-  const conviction = typeof raw.conviction === 'string' && ALLOWED_CONVICTIONS.has(raw.conviction)
-    ? (raw.conviction as SyncedStockThesisInput['conviction'])
-    : 'None';
-  const stance = typeof raw.stance === 'string' && ALLOWED_STANCES.has(raw.stance)
-    ? (raw.stance as SyncedStockThesisInput['stance'])
-    : 'Neutral';
-
-  return {
-    ticker,
-    conviction,
-    stance,
-    targetBuyPrice: clampFiniteNumberOrNull(raw.targetBuyPrice, 0, 10000000),
-    targetExitPrice: clampFiniteNumberOrNull(raw.targetExitPrice, 0, 10000000),
-    thesis: typeof raw.thesis === 'string' ? raw.thesis : '',
-    catalysts: typeof raw.catalysts === 'string' ? raw.catalysts : '',
-    risks: typeof raw.risks === 'string' ? raw.risks : '',
-    updatedAt: timestampToIso(raw.updatedAt),
+    radarWeights: payload.radarWeights,
   };
 }

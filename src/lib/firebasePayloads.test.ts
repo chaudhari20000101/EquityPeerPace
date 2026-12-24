@@ -130,6 +130,12 @@ describe('firebasePayloads', () => {
       scenarioOverrides: {
         'TRENT:pe': { bullGrowthPct: 999, bearMultiple: -5, baseGrowthPct: null },
       },
+      radarWeights: {
+        valuation: -10,
+        capital_return: 150,
+        margin_trend: 30,
+        guidance: 15,
+      },
     });
     assert.equal(research.ownerId, 'owner-1');
     assert.equal(research.customMetrics.length, 1);
@@ -139,6 +145,12 @@ describe('firebasePayloads', () => {
       bearMultiple: 0,
       baseGrowthPct: null,
     });
+    assert.deepEqual(research.radarWeights, {
+      valuation: 0,
+      capital_return: 100,
+      margin_trend: 30,
+      guidance: 15,
+    });
 
     const hydratedResearch = hydrateUserResearchStateFromFirestore({
       ...research,
@@ -146,6 +158,22 @@ describe('firebasePayloads', () => {
     });
     assert.ok(hydratedResearch);
     assert.equal(hydratedResearch.promptPrefs.horizonYears, 3);
+    assert.deepEqual(hydratedResearch.radarWeights, {
+      valuation: 0,
+      capital_return: 100,
+      margin_trend: 30,
+      guidance: 15,
+    });
+
+    const hydratedDefaultWeights = hydrateUserResearchStateFromFirestore({
+      ownerId: 'owner-1',
+    });
+    assert.deepEqual(hydratedDefaultWeights?.radarWeights, {
+      valuation: 25,
+      capital_return: 25,
+      margin_trend: 25,
+      guidance: 25,
+    });
 
     const thesis = buildFirestoreUserStockThesisPayload('owner 1', {
       ticker: 'trent.ns',

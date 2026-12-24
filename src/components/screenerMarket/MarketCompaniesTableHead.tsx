@@ -75,7 +75,7 @@ export function MarketCompaniesTableHead({
               type="button"
               onClick={() => onToggleSort('name')}
               data-testid="sort-col-name"
-              className={`group inline-flex items-center gap-1 uppercase font-semibold cursor-pointer hover:text-slate-900 dark:hover:text-slate-100 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+              className={`group inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 uppercase font-semibold cursor-pointer hover:text-slate-900 dark:hover:text-slate-100 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                 companySort?.column === 'name' ? 'text-blue-700 dark:text-blue-400' : ''
               }`}
             >
@@ -87,7 +87,7 @@ export function MarketCompaniesTableHead({
               onClick={() => onOpenFilterForColumn('name')}
               title="Filter by company name or ticker"
               aria-label="Filter by company name or ticker"
-              className={`p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+              className={`inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                 companySearch.trim()
                   ? 'text-blue-700 dark:text-blue-400'
                   : 'opacity-45 hover:opacity-100'
@@ -119,7 +119,7 @@ export function MarketCompaniesTableHead({
                   type="button"
                   onClick={() => onToggleSort(col.key)}
                   data-testid={`sort-col-${col.key}`}
-                  className={`group inline-flex items-center gap-0.5 uppercase font-semibold cursor-pointer hover:text-slate-900 dark:hover:text-slate-100 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                  className={`group inline-flex items-center gap-0.5 min-h-[36px] sm:min-h-0 uppercase font-semibold cursor-pointer hover:text-slate-900 dark:hover:text-slate-100 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                     isSorted ? 'text-blue-700 dark:text-blue-400' : ''
                   }`}
                 >
@@ -132,7 +132,7 @@ export function MarketCompaniesTableHead({
                   data-testid={`filter-trigger-${col.key}`}
                   title={`Filter ${col.label} (min / max)`}
                   aria-label={`Filter ${col.label}`}
-                  className={`p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                  className={`inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                     isFiltered
                       ? 'text-blue-700 dark:text-blue-400'
                       : 'opacity-45 hover:opacity-100'
@@ -163,7 +163,7 @@ export function MarketCompaniesTableHead({
               placeholder="Name / ticker..."
               aria-label="Filter by company name or ticker"
               data-testid="col-filter-name"
-              className="w-full h-7 sm:h-6 px-1.5 text-[11px] bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-600"
+              className="w-full h-9 sm:h-6 px-1.5 text-[11px] bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-600"
             />
           </td>
           {MARKET_NUMERIC_COLUMNS.map((col) => {
@@ -180,7 +180,7 @@ export function MarketCompaniesTableHead({
                     placeholder="Min"
                     aria-label={`Minimum ${col.label}`}
                     data-testid={`col-filter-${col.key}-min`}
-                    className="w-full h-6 sm:h-5 px-1 text-[11px] font-mono text-right bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-600 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    className="w-full h-9 sm:h-5 px-1 text-[11px] font-mono text-right bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-600 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
                   <input
                     type="number"
@@ -190,7 +190,7 @@ export function MarketCompaniesTableHead({
                     placeholder="Max"
                     aria-label={`Maximum ${col.label}`}
                     data-testid={`col-filter-${col.key}-max`}
-                    className="w-full h-6 sm:h-5 px-1 text-[11px] font-mono text-right bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-600 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    className="w-full h-9 sm:h-5 px-1 text-[11px] font-mono text-right bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-600 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
                 </div>
               </td>

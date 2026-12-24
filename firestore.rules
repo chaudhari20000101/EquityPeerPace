@@ -177,6 +177,24 @@ service cloud.firestore {
         && data.grantedAt is timestamp;
     }
 
+    function isValidRadarWeights(weights) {
+      return weights is map
+        && weights.keys().hasAll(['valuation', 'capital_return', 'margin_trend', 'guidance'])
+        && weights.keys().hasOnly(['valuation', 'capital_return', 'margin_trend', 'guidance'])
+        && weights.valuation is number
+        && weights.valuation >= 0
+        && weights.valuation <= 100
+        && weights.capital_return is number
+        && weights.capital_return >= 0
+        && weights.capital_return <= 100
+        && weights.margin_trend is number
+        && weights.margin_trend >= 0
+        && weights.margin_trend <= 100
+        && weights.guidance is number
+        && weights.guidance >= 0
+        && weights.guidance <= 100;
+    }
+
     function isValidUserResearchState(data, userId) {
       return data.keys().hasAll([
           'ownerId',
@@ -196,6 +214,7 @@ service cloud.firestore {
           'showChartEvents',
           'promptPrefs',
           'scenarioOverrides',
+          'radarWeights',
           'updatedAt'
         ])
         && data.ownerId is string
@@ -215,6 +234,7 @@ service cloud.firestore {
         && data.promptPrefs.keys().size() <= 8
         && data.scenarioOverrides is map
         && data.scenarioOverrides.keys().size() <= 200
+        && (!('radarWeights' in data) || isValidRadarWeights(data.radarWeights))
         && data.updatedAt is timestamp;
     }
 
@@ -416,6 +436,7 @@ service cloud.firestore {
           'showChartEvents',
           'promptPrefs',
           'scenarioOverrides',
+          'radarWeights',
           'updatedAt'
         ]);
       allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);

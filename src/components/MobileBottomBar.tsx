@@ -24,7 +24,7 @@ export function MobileBottomBar({
   onOpenNotes,
 }: MobileBottomBarProps) {
   const itemClass = (active: boolean) =>
-    `flex-1 flex flex-col items-center justify-center gap-0.5 h-14 text-[10px] font-semibold transition-colors cursor-pointer relative ${
+    `flex-1 flex flex-col items-center justify-center gap-0.5 h-14 text-[10px] font-semibold transition-colors cursor-pointer relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 ${
       active
         ? 'text-blue-700 dark:text-blue-400'
         : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'

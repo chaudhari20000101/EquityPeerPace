@@ -230,7 +230,7 @@ export function GlobalNotesHub({
           <button
             type="button"
             onClick={() => setShowAddPicker(true)}
-            className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[36px] h-9 px-4 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Add First Stock Note</span>

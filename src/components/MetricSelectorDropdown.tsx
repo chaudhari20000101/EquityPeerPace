@@ -50,7 +50,7 @@ export function MetricSelectorDropdown({
         data-testid={`pane-metric-trigger-${paneNumber - 1}`}
         onClick={() => (c.isOpen ? c.closeDropdown(false) : c.openDropdown())}
         onKeyDown={c.handleTriggerKeyDown}
-        className={`h-8 pl-2.5 pr-2 text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border rounded-md transition-colors inline-flex items-center justify-between gap-2 cursor-pointer max-w-[240px] sm:max-w-[300px] focus:outline-none focus:ring-2 focus:ring-blue-600 ${
+        className={`h-9 sm:h-8 pl-2.5 pr-2 text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border rounded-md transition-colors inline-flex items-center justify-between gap-2 cursor-pointer max-w-[230px] sm:max-w-[300px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
           c.isOpen
             ? 'border-blue-600 dark:border-blue-500 ring-2 ring-blue-600/20'
             : 'border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/80'
@@ -89,7 +89,7 @@ export function MetricSelectorDropdown({
           c.setInfoPinnedOpen((prev) => !prev);
           c.setInfoHoverOpen(false);
         }}
-        className={`h-8 w-8 inline-flex items-center justify-center rounded-md border transition-colors cursor-pointer shrink-0 focus:outline-none focus:ring-2 focus:ring-blue-600 ${
+        className={`h-9 w-9 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-md border transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
           c.isInfoVisible
             ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-500 dark:border-blue-500 text-blue-700 dark:text-blue-300'
             : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-blue-700 dark:hover:text-blue-300 hover:border-blue-300 dark:hover:border-blue-600 hover:bg-slate-50 dark:hover:bg-slate-700/80'

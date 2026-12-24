@@ -8,6 +8,7 @@ import type {
 } from '../../types/financial.ts';
 import type { PeerHeatmapScores } from '../../utils/peerMatrixHeatmap.ts';
 import type { StockThesisNote, ThesisNotesMap } from '../../utils/researchThesis.ts';
+import type { RadarMatrixPillarWeights } from '../../utils/peerRadarMatrix.ts';
 import type { PeerMatrixTab } from '../PeerComparisonMatrix.tsx';
 import { PeerRadarChart } from '../PeerRadarChart.tsx';
 import { PeerMatrixMetricsTable } from './PeerMatrixMetricsTable.tsx';
@@ -29,6 +30,9 @@ const CashConversionPanel = lazy(() =>
 );
 const ThesisMemoPanel = lazy(() =>
   import('../ThesisMemoPanel.tsx').then((m) => ({ default: m.ThesisMemoPanel })),
+);
+const PeerRadarMatrixView = lazy(() =>
+  import('../PeerRadarMatrixView.tsx').then((m) => ({ default: m.PeerRadarMatrixView })),
 );
 
 function PeerMatrixTabFallback() {
@@ -61,6 +65,8 @@ interface PeerMatrixTabPanelsProps {
   onOpenNotesForTicker: (ticker: string) => void;
   onUpdateThesisNote: (ticker: string, patch: Partial<StockThesisNote>) => void;
   onClearThesisNote: (ticker: string) => void;
+  radarWeights?: RadarMatrixPillarWeights;
+  onChangeRadarWeights?: (next: RadarMatrixPillarWeights) => void;
 }
 
 export function PeerMatrixTabPanels({
@@ -80,6 +86,8 @@ export function PeerMatrixTabPanels({
   onOpenNotesForTicker,
   onUpdateThesisNote,
   onClearThesisNote,
+  radarWeights,
+  onChangeRadarWeights,
 }: PeerMatrixTabPanelsProps) {
   if (activeTab === 'metrics') {
     return (
@@ -110,6 +118,28 @@ export function PeerMatrixTabPanels({
             onFocusPeer={onFocusPeer}
           />
         </div>
+      </div>
+    );
+  }
+
+  if (activeTab === 'radar_matrix') {
+    return (
+      <div
+        id="peer-matrix-panel-radar-matrix"
+        role="tabpanel"
+        aria-labelledby="peer-matrix-tab-radar-matrix"
+      >
+        <Suspense fallback={<PeerMatrixTabFallback />}>
+          <PeerRadarMatrixView
+            peers={peers}
+            credibilityByTicker={credibilityByTicker}
+            guidanceByTicker={guidanceByTicker}
+            focalTicker={focalTicker}
+            onFocusPeer={onFocusPeer}
+            weights={radarWeights}
+            onChangeWeights={onChangeRadarWeights}
+          />
+        </Suspense>
       </div>
     );
   }

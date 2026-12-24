@@ -63,7 +63,7 @@ export function GuidanceRevisionMatrixTab({
                     <button
                       type="button"
                       onClick={() => onOpenGuidanceTrail(ticker, entry.id)}
-                      className="text-left hover:text-blue-700 dark:hover:text-blue-400 cursor-pointer"
+                      className="inline-flex flex-col justify-center min-h-[36px] sm:min-h-0 text-left hover:text-blue-700 dark:hover:text-blue-400 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer"
                     >
                       <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                         {entry.periodLabel}
@@ -111,7 +111,7 @@ export function GuidanceRevisionMatrixTab({
                     <button
                       type="button"
                       onClick={() => onOpenGuidanceTrail(ticker, entry.id)}
-                      className={`text-xs font-semibold hover:underline cursor-pointer ${latestDir.className}`}
+                      className={`inline-flex items-center min-h-[36px] sm:min-h-0 px-1.5 sm:px-0 text-xs font-semibold hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer ${latestDir.className}`}
                     >
                       {latestDir.text}
                     </button>

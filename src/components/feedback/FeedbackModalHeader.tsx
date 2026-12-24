@@ -45,7 +45,7 @@ export function FeedbackModalHeader({
               onClick={onGoHome}
               data-testid="feedback-modal-home-btn"
               title="Close and go to Home"
-              className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer"
+              className="inline-flex items-center gap-1 min-h-[36px] min-w-[36px] sm:min-w-0 sm:min-h-0 h-9 sm:h-8 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer"
             >
               <Home className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Home</span>
@@ -55,7 +55,7 @@ export function FeedbackModalHeader({
             type="button"
             onClick={onClose}
             aria-label="Close feedback modal"
-            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer"
+            className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -82,7 +82,7 @@ export function FeedbackModalHeader({
           aria-selected={activeTab === 'submit'}
           data-testid="feedback-tab-submit"
           onClick={() => onSelectTab('submit')}
-          className={`inline-flex items-center gap-1.5 pb-2.5 pt-1 sm:pt-0 px-2.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 pb-2.5 pt-1 sm:pt-0 px-2.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer ${
             activeTab === 'submit'
               ? 'border-blue-700 dark:border-blue-400 text-blue-700 dark:text-blue-400'
               : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -98,7 +98,7 @@ export function FeedbackModalHeader({
           aria-selected={activeTab === 'roadmap'}
           data-testid="feedback-tab-roadmap"
           onClick={() => onSelectTab('roadmap')}
-          className={`inline-flex items-center gap-1.5 pb-2.5 pt-1 sm:pt-0 px-2.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 pb-2.5 pt-1 sm:pt-0 px-2.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer ${
             activeTab === 'roadmap'
               ? 'border-blue-700 dark:border-blue-400 text-blue-700 dark:text-blue-400'
               : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -117,7 +117,7 @@ export function FeedbackModalHeader({
           aria-selected={activeTab === 'stock_queue'}
           data-testid="feedback-tab-stock-queue"
           onClick={() => onSelectTab('stock_queue')}
-          className={`inline-flex items-center gap-1.5 pb-2.5 pt-1 sm:pt-0 px-2.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 pb-2.5 pt-1 sm:pt-0 px-2.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 cursor-pointer ${
             activeTab === 'stock_queue'
               ? 'border-blue-700 dark:border-blue-400 text-blue-700 dark:text-blue-400'
               : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
