@@ -10,6 +10,8 @@ import { formatNotesPreview, getStanceTone } from './notesHubHelpers.ts';
 interface NotesHubMobileCardsProps {
   visibleRows: NotesHubRow[];
   activeTicker: string | null;
+  selectedTickers: ReadonlySet<string>;
+  onToggleRowSelect: (ticker: string) => void;
   onSelectRow: (ticker: string) => void;
   onRowKeyDown: (e: KeyboardEvent<HTMLElement>, ticker: string) => void;
 }
@@ -17,6 +19,8 @@ interface NotesHubMobileCardsProps {
 export const NotesHubMobileCards = memo(function NotesHubMobileCards({
   visibleRows,
   activeTicker,
+  selectedTickers,
+  onToggleRowSelect,
   onSelectRow,
   onRowKeyDown,
 }: NotesHubMobileCardsProps) {
@@ -24,6 +28,7 @@ export const NotesHubMobileCards = memo(function NotesHubMobileCards({
     <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
       {visibleRows.map((row) => {
         const isSelected = row.ticker === activeTicker;
+        const isChecked = selectedTickers.has(row.ticker);
         const tags = normalizeThesisTags(row.note.tags);
         return (
           <div
@@ -40,26 +45,37 @@ export const NotesHubMobileCards = memo(function NotesHubMobileCards({
             }`}
           >
             <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100">
-                    {row.ticker}
-                  </span>
-                  {row.note.conviction !== 'None' && (
-                    <span
-                      className={`px-1.5 py-0.5 text-[10px] font-semibold rounded border ${getConvictionTone(
-                        row.note.conviction,
-                      )}`}
-                    >
-                      {row.note.conviction}
+              <div className="flex items-start gap-2.5 min-w-0">
+                <input
+                  type="checkbox"
+                  checked={isChecked}
+                  data-testid={`notes-hub-select-mobile-${row.ticker}`}
+                  aria-label={`Select ${row.ticker} for bulk actions`}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={() => onToggleRowSelect(row.ticker)}
+                  className="mt-1 h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600 cursor-pointer shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100">
+                      {row.ticker}
                     </span>
-                  )}
-                  <span className={`text-[11px] font-semibold ${getStanceTone(row.note.stance)}`}>
-                    {row.note.stance}
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  {row.companyName}
+                    {row.note.conviction !== 'None' && (
+                      <span
+                        className={`px-1.5 py-0.5 text-[10px] font-semibold rounded border ${getConvictionTone(
+                          row.note.conviction,
+                        )}`}
+                      >
+                        {row.note.conviction}
+                      </span>
+                    )}
+                    <span className={`text-[11px] font-semibold ${getStanceTone(row.note.stance)}`}>
+                      {row.note.stance}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {row.companyName}
+                  </div>
                 </div>
               </div>
               <div className="text-right font-mono tabular-nums shrink-0">

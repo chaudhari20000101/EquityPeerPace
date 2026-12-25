@@ -1,7 +1,7 @@
 # EquityPeerPace — Design Specification (DS)
 
 **Document ID:** EPP-DS-001  
-**Version:** 5.4  
+**Version:** 5.5  
 **Product:** EquityPeerPace  
 **Stack:** React 19, TypeScript, Vite, Tailwind CSS v4, Recharts 3, D3.js 7, jsPDF, Express.js, Model Context Protocol (`@modelcontextprotocol/sdk`), Drizzle ORM + libSQL (SQLite / Turso), Firebase Auth & Firestore, Cheerio
 
@@ -28,8 +28,9 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
 │             + CommunityFeedbackModal (273 → feedback/* · Submit/Map/Queue)   │
 │             + ThemeContext + DocumentationModal (/docs/*.md via React AST) │
 │                                                                            │
-│  GlobalNotesHub (notesHub/* · Tags · Quick Edit · KPI · CSV · PDF)         │
-│  GuidanceScreenerHub (272 → screener/* · Lazy FundamentalScreenerView)     │
+│  GlobalNotesHub (notesHub/* · Tags · Quick Edit · Bulk · KPI · CSV · PDF)  │
+│  GuidanceScreenerHub (272 → screener/* · Lazy FundamentalScreenerView +    │
+│    Presets & Zero-Match Tips)                                              │
 │  PeerStudyLauncher (launcher/LauncherHeroCard + gallery/templates)         │
 │  ├── PeerGroupDirectory (250+ lists · Table/Cards · Sector Rail · A–Z)     │
 │  └── PeerBasketBar (234 → peerBasket/* · BasketWorkspaceActions · CopyLink)│
@@ -358,6 +359,10 @@ EquityPeerPace uses a **Shared-Cache Hybrid Architecture** combining instant cli
   - Added **Shareable Study Deep Links** via pure URL serializer/parser `src/utils/studyUrlParams.ts` (`107` lines, `sanitizeUrlTicker`, `parseStudyUrlParams`, `buildStudyUrlSearch`, `buildShareableStudyUrl`), `src/hooks/useStudyUrlSync.ts` (`124` lines, live `window.history.replaceState` synchronization, React StrictMode-safe initial deep-link commit & abort guards, automatic `?` reset on **Home**), `src/hooks/useStudyListOpener.ts` (`179` lines, setting `preferredFocal` immediately before async `/api/stocks/batch` hydration), and a 1-click **Copy Link** (`copy-study-link-btn`) button inside `src/components/peerBasket/BasketWorkspaceActions.tsx` (`210` lines).
   - Completed **100% sub-300-line codebase modularization** (`find src server -type f \( -name '*.ts' -o -name '*.tsx' \) ! -name '*.test.*'` returns **0 files exceeding 300 lines**), decomposing oversized modules into focused companions including `src/App.tsx` (`164`) + `src/components/workspace/AppWorkspaceMain.tsx` (`189`) + `WorkspaceTopChrome.tsx` (`181`), `src/components/PeerComparisonMatrix.tsx` (`212`) + `src/components/peerMatrix/PeerMatrixHeader.tsx` (`159`) + `PeerMatrixTabPanels.tsx` (`237`), `src/components/PeerBasketBar.tsx` (`234`) + `BasketWorkspaceActions.tsx` (`210`) + `SaveBasketListForm.tsx` (`99`), `src/components/charts/ChartPaneCard.tsx` (`267`) + `ChartPaneHeaderActions.tsx` (`204`) + `chartPaneDerived.ts` (`154`), `src/hooks/useGuidanceSnapshotActions.ts` (`117`), `src/hooks/useChartLayoutActions.ts` (`151`), `src/hooks/useRelativeValuationState.ts`, `src/hooks/workspacePersistence/useCloudResearchSync.ts` (`149`), and `server/mcp/registerPrompts.ts` (`100`).
   - Added `src/utils/studyUrlParams.test.ts`, bringing automated unit verification to **91 test files / 386 passing tests across `61` node:test suites** alongside E2E **TC-36** (`tests/e2e/smoke.mjs`).
+- **v5.5 Notes Hub Bulk Actions, Screener Strategy Presets & Zero-Match Tips:**
+  - Added **Notes Hub Bulk Actions** via `src/utils/globalNotesBulk.ts`, `src/components/notesHub/NotesHubBulkBar.tsx`, `useNotesHubBulk.ts`, `useNotesHubExports.ts`, and `NotesHubEmptyState.tsx` (per-row/mobile-card/select-all checkboxes, bulk add/remove tag, set conviction/stance, **Study (N)**, inline `Clear (N)` confirmation, live feedback banner, and `>= 36px` mobile touch targets).
+  - Added **Fundamental Screener Strategy Presets & Zero-Match Diagnostic Tips** via `src/utils/fundamentalScreenerPresets.ts`, `src/components/fundamentalScreener/ScreenerStrategyPresetsBar.tsx`, and `useFundamentalScreenerState.ts` (`Value`, `Quality`, `Growth`, `Dividend` presets, `diagnoseZeroMatchFilters` flagging statement-derived `summary_gap` metrics with 1-click **Remove** and **Reset all filters**).
+  - Preserved **0 non-test `.ts`/`.tsx` files > 300 lines** across **`530`** non-test files, and added `globalNotesBulk.test.ts` + `fundamentalScreenerPresets.test.ts` (**94 test files / 398 passing tests across `61` suites**) alongside E2E **TC-39**.
 
 ### 4.9 Research Thesis Memo & Screener Growth Engine (`src/utils/researchThesis.ts`)
 - **Thesis & Conviction Tracker (`ThesisMemoPanel.tsx`):** Manages `conviction`, `stance`, Buy Zone / Exit Target `%` distances to CMP, structured notes (`Core Thesis`, `Key Catalysts`, `Key Risks`), basket CSV export, one-page A4 `jsPDF` Research Memo export (`equitypeerpace-memo-<ticker>.pdf`), and per-ticker Firestore sync (`/userResearch/{uid}/theses/{tickerId}` via `sanitizeTickerDocId`).

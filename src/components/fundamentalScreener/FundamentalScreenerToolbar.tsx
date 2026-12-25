@@ -11,6 +11,8 @@ import {
   FundamentalScreenerCustomRanges,
   FundamentalScreenerKpiStrip,
 } from './ScreenerKpiAndRanges.tsx';
+import { ScreenerStrategyPresetsBar } from './ScreenerStrategyPresetsBar.tsx';
+import type { ScreenerStrategyPreset } from '../../utils/fundamentalScreenerPresets.ts';
 
 const FILTER_OPTIONS: Array<{ key: FundamentalScreenerFilter; label: string }> = [
   { key: 'all', label: 'All stocks' },
@@ -60,6 +62,8 @@ interface FundamentalScreenerToolbarProps {
   minSalesCagrInput: string;
   filteredCount: number;
   csvExported: boolean;
+  activePresetId: ScreenerStrategyPreset['id'] | null;
+  onApplyPreset: (preset: ScreenerStrategyPreset) => void;
   onSearchChange: (val: string) => void;
   onFilterChange: (next: FundamentalScreenerFilter) => void;
   onSortChange: (next: FundamentalScreenerSort) => void;
@@ -97,6 +101,8 @@ export const FundamentalScreenerToolbar = memo(function FundamentalScreenerToolb
   minSalesCagrInput,
   filteredCount,
   csvExported,
+  activePresetId,
+  onApplyPreset,
   onSearchChange,
   onFilterChange,
   onSortChange,
@@ -245,6 +251,13 @@ export const FundamentalScreenerToolbar = memo(function FundamentalScreenerToolb
               </select>
             </label>
           </div>
+        </div>
+
+        <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+          <ScreenerStrategyPresetsBar
+            activePresetId={activePresetId}
+            onApplyPreset={onApplyPreset}
+          />
         </div>
 
         {showCustomFilters && (

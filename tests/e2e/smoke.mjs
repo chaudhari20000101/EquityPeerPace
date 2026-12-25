@@ -949,12 +949,35 @@ async function run() {
     await deepPage.waitForSelector('[data-testid=guidance-screener-export-csv-btn]', { timeout: 10000 });
     const hasGuidOpenVisible = await deepPage.isVisible('[data-testid=guidance-screener-open-visible-btn]');
 
+    // v5.5 Screener strategy presets + zero-match inline tips check
+    await deepPage.goto(`${BASE_URL}/?view=screener&screener=fundamentals`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30000,
+    });
+    await deepPage.waitForSelector('[data-testid=fund-screener-preset-value]', { timeout: 15000 });
+    await deepPage.click('[data-testid=fund-screener-preset-value]');
+    await deepPage.waitForTimeout(200);
+    const valuePresetPressed = await deepPage.getAttribute(
+      '[data-testid=fund-screener-preset-value]',
+      'aria-pressed',
+    );
+    await deepPage.click('[data-testid=fund-screener-preset-growth]');
+    await deepPage.waitForTimeout(150);
+    await deepPage.fill('[data-testid=fund-screener-min-opm]', '99');
+    await deepPage.waitForSelector('[data-testid=fund-screener-zero-tips]', { timeout: 5000 });
+    const hasZeroTips = await deepPage.isVisible('[data-testid=fund-screener-zero-tips]');
+    await deepPage.click('[data-testid=fund-screener-tip-remove-range-minOpm]');
+    await deepPage.waitForTimeout(150);
+    await deepPage.click('[data-testid=fund-screener-clear-filters]');
+    await deepPage.waitForTimeout(150);
+
     await deepPage.goto(`${BASE_URL}/?view=notes`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await deepPage.waitForSelector('[data-testid=notes-hub-open-visible-btn]', { timeout: 15000 });
     const hasNotesOpenVisible = await deepPage.isVisible('[data-testid=notes-hub-open-visible-btn]');
 
-    // v5.4 Notes Hub tags & quick-edit smoke check (if a note exists or via quick tag suggestion)
+    // v5.4/v5.5 Notes Hub tags & bulk bar smoke check
     let notesTagsOk = false;
+    let notesBulkOk = false;
     if (await deepPage.isVisible('[data-testid=notes-hub-tag-suggest-compounder]')) {
       await deepPage.click('[data-testid=notes-hub-tag-suggest-compounder]');
       await deepPage.waitForSelector('[data-testid=notes-hub-tag-filter-compounder]', { timeout: 5000 });
@@ -962,6 +985,19 @@ async function run() {
       await deepPage.waitForTimeout(150);
       await deepPage.click('[data-testid=notes-hub-tag-filter-all]');
       notesTagsOk = true;
+    }
+    if (await deepPage.isVisible('[data-testid=notes-hub-select-all]')) {
+      await deepPage.check('[data-testid=notes-hub-select-all]');
+      await deepPage.waitForSelector('[data-testid=notes-hub-bulk-bar]', { timeout: 5000 });
+      await deepPage.fill('[data-testid=notes-hub-bulk-tag-input]', 'BulkTest');
+      await deepPage.click('[data-testid=notes-hub-bulk-add-tag-btn]');
+      await deepPage.waitForSelector('[data-testid=notes-hub-bulk-feedback]', { timeout: 5000 });
+      await deepPage.selectOption('[data-testid=notes-hub-bulk-conviction]', 'High');
+      await deepPage.waitForTimeout(100);
+      await deepPage.selectOption('[data-testid=notes-hub-bulk-remove-tag]', 'BulkTest');
+      await deepPage.waitForTimeout(100);
+      await deepPage.uncheck('[data-testid=notes-hub-select-all]');
+      notesBulkOk = true;
     }
 
     await deepPage.click('[data-testid=topbar-home-btn]');
@@ -973,12 +1009,12 @@ async function run() {
     const hasDirCsv = await deepPage.isVisible('[data-testid=directory-export-csv-btn]');
     if (!hasFundCsv || !hasGuidOpenVisible || !hasNotesOpenVisible) {
       throw new Error(
-        `Missing v5.3/v5.4 screener/notes actions: fundCsv=${hasFundCsv}, guidOpen=${hasGuidOpenVisible}, notesOpen=${hasNotesOpenVisible}`,
+        `Missing v5.3/v5.4/v5.5 screener/notes actions: fundCsv=${hasFundCsv}, guidOpen=${hasGuidOpenVisible}, notesOpen=${hasNotesOpenVisible}`,
       );
     }
     await deepPage.close();
 
-    console.log('DESKTOP URL DEEP LINKS (TC-36, TC-37 & TC-38):', {
+    console.log('DESKTOP URL DEEP LINKS (TC-36..TC-39):', {
       syncedSearch,
       deepRadarSelected,
       deepFocalText,
@@ -989,9 +1025,12 @@ async function run() {
       snapshotThemeToggleOk: true,
       hasFundCsv,
       hasNewRanges,
+      valuePresetPressed,
+      hasZeroTips,
       hasGuidOpenVisible,
       hasNotesOpenVisible,
       notesTagsOk,
+      notesBulkOk,
       hasDirCsv,
     });
 

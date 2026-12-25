@@ -17,6 +17,10 @@ import { NotesHubMobileCards } from './NotesHubMobileCards.tsx';
 interface NotesHubRowsListProps {
   visibleRows: NotesHubRow[];
   activeTicker: string | null;
+  selectedTickers: ReadonlySet<string>;
+  allVisibleSelected: boolean;
+  onToggleRowSelect: (ticker: string) => void;
+  onToggleSelectAllVisible: () => void;
   onSelectRow: (ticker: string) => void;
   onUpdateNote: (ticker: string, patch: Partial<StockThesisNote>) => void;
   onOpenTickerInStudy: (ticker: string) => void;
@@ -26,6 +30,10 @@ interface NotesHubRowsListProps {
 export const NotesHubRowsList = memo(function NotesHubRowsList({
   visibleRows,
   activeTicker,
+  selectedTickers,
+  allVisibleSelected,
+  onToggleRowSelect,
+  onToggleSelectAllVisible,
   onSelectRow,
   onUpdateNote,
   onOpenTickerInStudy,
@@ -57,6 +65,8 @@ export const NotesHubRowsList = memo(function NotesHubRowsList({
           <NotesHubMobileCards
             visibleRows={visibleRows}
             activeTicker={activeTicker}
+            selectedTickers={selectedTickers}
+            onToggleRowSelect={onToggleRowSelect}
             onSelectRow={onSelectRow}
             onRowKeyDown={handleRowKeyDown}
           />
@@ -65,7 +75,17 @@ export const NotesHubRowsList = memo(function NotesHubRowsList({
             <table className="w-full text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
-                  <th scope="col" className="py-2.5 pl-4 pr-2 text-left font-semibold whitespace-nowrap">
+                  <th scope="col" className="py-2.5 pl-3 pr-1 w-8 text-center">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      data-testid="notes-hub-select-all"
+                      aria-label="Select all visible noted stocks"
+                      onChange={onToggleSelectAllVisible}
+                      className="h-3.5 w-3.5 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600 cursor-pointer"
+                    />
+                  </th>
+                  <th scope="col" className="py-2.5 pl-2 pr-2 text-left font-semibold whitespace-nowrap">
                     Stock &amp; Tags
                   </th>
                   <th scope="col" className="py-2.5 px-2 text-left font-semibold whitespace-nowrap">
@@ -103,12 +123,23 @@ export const NotesHubRowsList = memo(function NotesHubRowsList({
                       }`}
                     >
                       <td
-                        className={`py-2.5 pl-4 pr-2 ${
+                        className={`py-2.5 pl-3 pr-1 text-center ${
                           isSelected
-                            ? 'border-l-2 border-l-blue-600 dark:border-l-blue-400 pl-3.5'
+                            ? 'border-l-2 border-l-blue-600 dark:border-l-blue-400 pl-2.5'
                             : ''
                         }`}
+                        onClick={(e) => e.stopPropagation()}
                       >
+                        <input
+                          type="checkbox"
+                          checked={selectedTickers.has(row.ticker)}
+                          data-testid={`notes-hub-select-${row.ticker}`}
+                          aria-label={`Select ${row.ticker} for bulk actions`}
+                          onChange={() => onToggleRowSelect(row.ticker)}
+                          className="h-3.5 w-3.5 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600 cursor-pointer"
+                        />
+                      </td>
+                      <td className="py-2.5 pl-2 pr-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
                             {row.ticker}
