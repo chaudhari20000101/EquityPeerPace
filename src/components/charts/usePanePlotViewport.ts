@@ -9,9 +9,24 @@ export function usePanePlotViewport(params: {
 }) {
   const { idx, data, isStepSeries, hasGuidanceSeries } = params;
   const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const [surfaceWidth, setSurfaceWidth] = useState<number>(640);
   const [isNearViewport, setIsNearViewport] = useState<boolean>(
     () => idx < 2 || typeof IntersectionObserver === 'undefined',
   );
+
+  useEffect(() => {
+    const el = surfaceRef.current;
+    if (!el) return;
+    const measure = () => {
+      const next = Math.round(el.clientWidth / 40) * 40;
+      if (next > 0) setSurfaceWidth((prev) => (prev === next ? prev : next));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     if (idx < 2 || typeof IntersectionObserver === 'undefined') {
@@ -55,6 +70,7 @@ export function usePanePlotViewport(params: {
 
   return {
     surfaceRef,
+    surfaceWidth,
     isNearViewport,
     tickersWithActualDots,
     tickersWithGuidMarkers,

@@ -4,6 +4,14 @@ import type { CompanyPeerData, MetricDefinition, ValuationBandStats } from '../.
 import type { AlignedChartRow } from '../../utils/valuation.ts';
 import type { ChartEventMarker } from '../../utils/valuationScenarios.ts';
 import { formatMultiple, getPeerColor } from '../../utils/formatters.ts';
+import type {
+  EventLabelLayout,
+  EventLabelPlacement,
+} from './chartEventLabelLayout.ts';
+import {
+  EVENT_LABEL_BASE_OFFSET,
+  EVENT_LABEL_ROW_HEIGHT,
+} from './chartEventLabelLayout.ts';
 
 export { renderPeerGuidanceLines } from './ChartPaneGuidanceLines.tsx';
 
@@ -79,11 +87,68 @@ export function renderValuationBandReferenceLines(
   ];
 }
 
+interface EventLabelRenderProps {
+  viewBox?: { x?: number; y?: number; width?: number; height?: number };
+}
+
+function renderEventMarkerLabel(params: {
+  marker: ChartEventMarker;
+  placement?: EventLabelPlacement;
+  strokeColor: string;
+  haloColor: string;
+}) {
+  const { marker, placement, strokeColor, haloColor } = params;
+  return (props: EventLabelRenderProps) => {
+    const x = props.viewBox?.x;
+    const y = props.viewBox?.y;
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) {
+      return null as unknown as ReactElement;
+    }
+    const row = placement?.row ?? 0;
+    const textAnchor = placement?.textAnchor ?? 'middle';
+    const xOffset = placement?.xOffset ?? 0;
+    const baselineY = y - EVENT_LABEL_BASE_OFFSET - row * EVENT_LABEL_ROW_HEIGHT;
+    return (
+      <g className="recharts-reference-line-label">
+        <title>{`${marker.title}${marker.detail ? ` — ${marker.detail}` : ''}`}</title>
+        {row > 0 && (
+          <line
+            x1={x}
+            y1={y}
+            x2={x}
+            y2={baselineY + 2}
+            stroke={strokeColor}
+            strokeOpacity={0.5}
+            strokeWidth={1}
+          />
+        )}
+        <text
+          x={x + xOffset}
+          y={baselineY}
+          textAnchor={textAnchor}
+          fill={strokeColor}
+          stroke={haloColor}
+          strokeWidth={3.5}
+          strokeLinejoin="round"
+          paintOrder="stroke"
+          fontSize={9.5}
+          fontWeight={700}
+          fontFamily="IBM Plex Mono, ui-monospace, monospace"
+        >
+          {marker.label}
+        </text>
+      </g>
+    );
+  };
+}
+
 export function renderEventMarkerReferenceLines(
   paneEventMarkers: ChartEventMarker[],
   boundaryYAxisId: string | undefined,
   isDark: boolean,
+  labelLayout?: EventLabelLayout,
 ) {
+  const haloColor = isDark ? '#0F172A' : '#FFFFFF';
   return paneEventMarkers.map((em) => {
     const isRev = em.kind === 'guidance_revision';
     const strokeColor = isRev
@@ -109,14 +174,23 @@ export function renderEventMarkerReferenceLines(
         stroke={strokeColor}
         strokeOpacity={isRev ? 0.85 : 0.45}
         strokeDasharray={isRev ? '4 2' : '2 4'}
-        label={{
-          value: em.label,
-          position: isRev ? 'top' : 'insideBottomLeft',
-          fill: strokeColor,
-          fontSize: 9,
-          fontWeight: isRev ? 700 : 500,
-          fontFamily: 'IBM Plex Mono',
-        }}
+        label={
+          isRev
+            ? renderEventMarkerLabel({
+                marker: em,
+                placement: labelLayout?.byId[em.id],
+                strokeColor,
+                haloColor,
+              })
+            : {
+                value: em.label,
+                position: 'insideBottomLeft',
+                fill: strokeColor,
+                fontSize: 9,
+                fontWeight: 500,
+                fontFamily: 'IBM Plex Mono',
+              }
+        }
       />
     );
   });

@@ -27,6 +27,7 @@ import {
   renderPeerGuidanceLines,
   renderValuationBandReferenceLines,
 } from './ChartPaneLines.tsx';
+import { computeEventLabelLayout } from './chartEventLabelLayout.ts';
 import { usePanePlotViewport } from './usePanePlotViewport.ts';
 
 interface ChartPanePlotSurfaceProps {
@@ -101,13 +102,32 @@ export function ChartPanePlotSurface({
   onUpdateVerticalWindow,
   onOpenGuidanceTrail,
 }: ChartPanePlotSurfaceProps) {
-  const { surfaceRef, isNearViewport, tickersWithActualDots, tickersWithGuidMarkers } =
-    usePanePlotViewport({
-      idx,
-      data,
-      isStepSeries: metricDef.isStepSeries,
-      hasGuidanceSeries,
-    });
+  const {
+    surfaceRef,
+    surfaceWidth,
+    isNearViewport,
+    tickersWithActualDots,
+    tickersWithGuidMarkers,
+  } = usePanePlotViewport({
+    idx,
+    data,
+    isStepSeries: metricDef.isStepSeries,
+    hasGuidanceSeries,
+  });
+
+  const firstRowTs = data.length > 0 ? data[0].timestamp : null;
+  const lastRowTs = data.length > 0 ? data[data.length - 1].timestamp : null;
+  const approxPlotWidth = Math.max(220, surfaceWidth - (useMultiYAxis ? 116 : 86));
+  const eventLabelLayout = showEvents
+    ? computeEventLabelLayout(
+        paneEventMarkers,
+        firstRowTs,
+        lastRowTs,
+        undefined,
+        approxPlotWidth,
+      )
+    : undefined;
+  const topMargin = eventLabelLayout ? eventLabelLayout.recommendedTopMargin : 10;
 
   return (
     <div
@@ -118,7 +138,7 @@ export function ChartPanePlotSurface({
       onWheel={(e) => onPaneWheel(paneId, e)}
       className={`flex items-stretch ${paneHeightClass}`}
     >
-      <div className="flex-1 min-w-0 pl-1 pr-1.5 pt-3 pb-2">
+      <div className="flex-1 min-w-0 pl-1 pr-1.5 pt-2 pb-2">
         {!isNearViewport ? (
           <div
             aria-hidden="true"
@@ -129,7 +149,7 @@ export function ChartPanePlotSurface({
           <LineChart
             data={data}
             syncId="peer-lens-weekly"
-            margin={{ top: 8, right: useMultiYAxis ? 6 : 16, left: 2, bottom: 4 }}
+            margin={{ top: topMargin, right: useMultiYAxis ? 6 : 16, left: 2, bottom: 4 }}
             onClick={(chartState) => {
               const activePayload = (
                 chartState as {
@@ -230,7 +250,12 @@ export function ChartPanePlotSurface({
             )}
 
             {showEvents &&
-              renderEventMarkerReferenceLines(paneEventMarkers, boundaryYAxisId, isDark)}
+              renderEventMarkerReferenceLines(
+                paneEventMarkers,
+                boundaryYAxisId,
+                isDark,
+                eventLabelLayout,
+              )}
 
             {renderPeerActualLines({
               visiblePeersWithIdx,
